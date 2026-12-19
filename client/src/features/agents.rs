@@ -259,6 +259,7 @@ fn AgentFields(
                             let mut w = form.write();
                             if w.preset != p {
                                 w.preset = p;
+                                if p == Preset::Forja { api_key.set(String::new()); }
                                 w.base_url = p.base_url().into();
                                 w.model = p.default_model().into();
                                 models.set(Vec::new());
@@ -280,6 +281,8 @@ fn AgentFields(
                         oninput: move |e| form.write().acp_command = e.value(),
                     }
                 }
+            } else if f.preset == Preset::Forja {
+                p { class: "text-xs text-[var(--text-dim)]", {crate::agents::provider::instructions()} }
             } else {
             div {
                 div { class: LABEL, {crate::i18n::text("Model", &[])} }
@@ -317,7 +320,7 @@ fn AgentFields(
                 }
             }
         }
-        if f.preset != Preset::Acp {
+        if !matches!(f.preset, Preset::Acp | Preset::Forja) {
         div {
             div { class: LABEL, {crate::i18n::text("API key", &[])} }
             input {

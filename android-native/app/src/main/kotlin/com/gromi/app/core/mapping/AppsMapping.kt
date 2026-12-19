@@ -154,6 +154,7 @@ fun agentPreset(p: FfiAgentPreset) = when (p) {
     FfiAgentPreset.OLLAMA -> AgentPreset.Ollama
     FfiAgentPreset.CUSTOM -> AgentPreset.Custom
     FfiAgentPreset.ACP -> AgentPreset.Acp
+    FfiAgentPreset.FORJA -> AgentPreset.Forja
 }
 
 fun ffiAgentPreset(p: AgentPreset) = when (p) {
@@ -164,6 +165,7 @@ fun ffiAgentPreset(p: AgentPreset) = when (p) {
     AgentPreset.Ollama -> FfiAgentPreset.OLLAMA
     AgentPreset.Custom -> FfiAgentPreset.CUSTOM
     AgentPreset.Acp -> FfiAgentPreset.ACP
+    AgentPreset.Forja -> FfiAgentPreset.FORJA
 }
 
 fun agentLight(l: FfiAgentLight) = when (l) {

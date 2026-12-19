@@ -5,7 +5,7 @@ import androidx.compose.runtime.Immutable
 // The FFI's agent records, one to one; `UInt` is `Int`, `ULong` is `Long`.
 
 /** `agents::Preset`; phones are never offered [Acp], and the core's lists already leave it out. */
-enum class AgentPreset { Anthropic, OpenAi, OpenRouter, Groq, Ollama, Custom, Acp }
+enum class AgentPreset { Anthropic, OpenAi, OpenRouter, Groq, Ollama, Custom, Acp, Forja }
 
 enum class AgentLight { Off, Busy, On, Failed }
 

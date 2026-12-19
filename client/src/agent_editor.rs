@@ -24,6 +24,7 @@ pub fn preset_label(p: Preset) -> String {
         Preset::Groq => "Groq".into(),
         Preset::Ollama => crate::i18n::text("Ollama (this computer)", &[]),
         Preset::Custom => crate::i18n::text("Other (OpenAI-compatible)", &[]),
+        Preset::Forja => "Forja 50".into(),
         Preset::Acp => crate::i18n::text("Coding agent on this computer (ACP)", &[]),
     }
 }
@@ -330,7 +331,9 @@ pub async fn try_reply(
             Err(e) => Err(gromi_agent::HarnessError::Network(e)),
         }
     } else {
-        Http::new(config.model.clone()).reply(prompt).await
+        crate::agents::provider::Chat::new(draft.preset, config.model)
+            .reply(prompt)
+            .await
     };
     reply.map(|r| r.text).map_err(|e| e.to_string())
 }

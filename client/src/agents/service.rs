@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use gromi_agent::{ApiKey, Http, Status};
+use gromi_agent::{ApiKey, Status};
 use gromi_bot::BotIdentity;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -382,11 +382,11 @@ async fn serve(
                         }
                     }
                 } else {
-                    let http = Http::new(config.model.clone());
+                    let provider = super::provider::Chat::new(entry.preset, config.model.clone());
                     tokio::spawn(super::dms::answer_dms(
                         secret,
                         config,
-                        http,
+                        provider,
                         allowed,
                         setup.relays.clone(),
                         picture,
@@ -437,12 +437,12 @@ async fn serve(
                     }
                 }
             } else {
-                let http = Http::new(config.model.clone());
+                let provider = super::provider::Chat::new(entry.preset, config.model.clone());
                 tokio::spawn(gromi_agent::run_forever(
                     url.clone(),
                     identity,
                     config,
-                    http,
+                    provider,
                     report,
                 ))
             };

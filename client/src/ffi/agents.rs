@@ -26,6 +26,7 @@ pub enum AgentPreset {
     Custom,
     /// A coding agent on this computer; never offered on a phone or for a server agent.
     Acp,
+    Forja,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -561,6 +562,7 @@ pub(crate) fn preset_record(p: Preset) -> AgentPreset {
         Preset::Ollama => AgentPreset::Ollama,
         Preset::Custom => AgentPreset::Custom,
         Preset::Acp => AgentPreset::Acp,
+        Preset::Forja => AgentPreset::Forja,
     }
 }
 
@@ -573,6 +575,7 @@ fn preset_of(p: AgentPreset) -> Preset {
         AgentPreset::Ollama => Preset::Ollama,
         AgentPreset::Custom => Preset::Custom,
         AgentPreset::Acp => Preset::Acp,
+        AgentPreset::Forja => Preset::Forja,
     }
 }
 
