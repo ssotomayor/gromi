@@ -215,7 +215,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Who can read my messages?",
-    a: "Guild channels are stored by whoever runs that server, so its operator can read them. DMs are encrypted for the people in them and travel through Nostr relays. Voice and screen share are encrypted end to end.",
+    a: "Your DMs: only you and the person you're writing to. They're encrypted on your device before they leave it, so no server, relay or anyone at Gromi can read them; a relay learns only that somebody messaged you. Discord works the other way: it keeps every message on its own servers without end to end encryption, so Discord can read them. Guild channels are stored by whoever runs that server, so its operator can read those. Voice and screen share are encrypted end to end.",
   },
   {
     q: "What if I lose my key?",
