@@ -2,6 +2,7 @@
 //! `gromi-agent`; this holds where they are kept and what keeps them running.
 
 pub mod dms;
+pub(crate) mod provider;
 pub mod service;
 pub mod store;
 

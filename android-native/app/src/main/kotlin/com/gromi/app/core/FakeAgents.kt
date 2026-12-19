@@ -386,6 +386,7 @@ internal class FakeAgents(
             AgentPreset.OpenAi -> "OpenAI"
             AgentPreset.OpenRouter -> "OpenRouter"
             AgentPreset.Groq -> "Groq"
+            AgentPreset.Forja -> "Forja 50 (local)"
             AgentPreset.Acp -> "a coding agent on its creator's computer"
             AgentPreset.Ollama, AgentPreset.Custom -> runCatching { URI(baseUrl.trim()).host }.getOrNull()?.takeIf { it.isNotEmpty() } ?: "a custom server"
         }
