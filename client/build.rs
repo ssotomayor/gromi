@@ -16,19 +16,13 @@ fn main() -> std::io::Result<()> {
     Ok(())
 }
 
-const LEGACY_PREFIX: &str = "DISCORDIA_";
-
-/// `GROMI_<name>`, else the name a Discordia build pipeline set.
 fn build_env(name: &str) -> Option<String> {
-    let new = format!("GROMI_{name}");
-    let old = format!("{LEGACY_PREFIX}{name}");
-    println!("cargo::rerun-if-env-changed={new}");
-    println!("cargo::rerun-if-env-changed={old}");
-    [new, old]
-        .into_iter()
-        .filter_map(|var| std::env::var(var).ok())
+    let var = format!("GROMI_{name}");
+    println!("cargo::rerun-if-env-changed={var}");
+    std::env::var(var)
+        .ok()
         .map(|v| v.trim().to_string())
-        .find(|v| !v.is_empty())
+        .filter(|v| !v.is_empty())
 }
 
 fn export_android_webrtc() -> std::io::Result<()> {

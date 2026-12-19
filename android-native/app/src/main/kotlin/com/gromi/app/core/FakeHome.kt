@@ -141,7 +141,7 @@ internal class FakeHome(private val people: List<FakePerson>) {
     }
 
     companion object {
-        const val RENDEZVOUS = "wss://rendezvous.discordia.world"
+        const val RENDEZVOUS = "wss://rendezvous.usegromi.xyz"
         const val LAN_RENDEZVOUS = "ws://192.168.0.61:7700"
 
         /** Opens the protected sample backup. */

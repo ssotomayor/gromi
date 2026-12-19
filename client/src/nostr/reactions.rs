@@ -7,7 +7,6 @@ use super::{
 use crate::{protocol::Id, state::AppState};
 
 const TAG: &str = "gromi-reaction";
-const LEGACY_TAG: &str = "discordia-reaction";
 
 pub const KIND: u16 = 7;
 const MAX_ENTRIES: usize = 4096;
@@ -117,7 +116,7 @@ pub fn receive(state: &mut AppState, ours: &str, rumor: &Rumor) -> bool {
     if state.mutes.contains(peer) || state.dm_deleted_ids.contains(target) {
         return true;
     }
-    let added = match rumor.tag(TAG).or_else(|| rumor.tag(LEGACY_TAG)) {
+    let added = match rumor.tag(TAG) {
         None | Some("add") => true,
         Some("remove") => false,
         _ => return true,

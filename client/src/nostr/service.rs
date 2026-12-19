@@ -216,13 +216,11 @@ pub fn spawn_nostr(
                     kinds: Some(vec![xp::KIND_APP_DATA]),
                     authors: Some(vec![our_pubkey.clone()]),
                     d: Some(
-                        [xp::D_TAGS, profile::D_TAGS, read_marks::D_TAGS]
-                            .concat()
-                            .into_iter()
+                        [xp::D_TAG, profile::D_TAG, read_marks::D_TAG]
                             .map(str::to_string)
-                            .collect(),
+                            .to_vec(),
                     ),
-                    limit: Some(6),
+                    limit: Some(3),
                     ..Default::default()
                 },
             ],
@@ -682,8 +680,8 @@ pub fn spawn_nostr(
                             vec![Filter {
                                 kinds: Some(vec![crate::protocol::APP_MANIFEST_KIND as u16]),
                                 authors: Some(vec![author]),
-                                d: Some(crate::protocol::APP_MANIFEST_DS.map(str::to_string).to_vec()),
-                                limit: Some(2),
+                                d: Some(vec![crate::protocol::APP_MANIFEST_D.to_string()]),
+                                limit: Some(1),
                                 ..Default::default()
                             }],
                         );
@@ -695,7 +693,7 @@ pub fn spawn_nostr(
                                 vec![Filter {
                                     kinds: Some(vec![crate::protocol::APP_BLOCKLIST_KIND as u16]),
                                     authors: Some(authors),
-                                    d: Some(crate::protocol::APP_BLOCKLIST_DS.map(str::to_string).to_vec()),
+                                    d: Some(vec![crate::protocol::APP_BLOCKLIST_D.to_string()]),
                                     ..Default::default()
                                 }],
                             );
@@ -906,7 +904,7 @@ pub fn spawn_nostr(
                             }
                         }
                         k if u32::from(k) == crate::protocol::APP_MANIFEST_KIND
-                            && event.tag("d").is_some_and(|d| crate::protocol::APP_MANIFEST_DS.contains(&d)) =>
+                            && event.tag("d") == Some(crate::protocol::APP_MANIFEST_D) =>
                         {
                             let newer = state
                                 .peek()
@@ -921,7 +919,7 @@ pub fn spawn_nostr(
                             }
                         }
                         k if u32::from(k) == crate::protocol::APP_BLOCKLIST_KIND
-                            && event.tag("d").is_some_and(|d| crate::protocol::APP_BLOCKLIST_DS.contains(&d)) =>
+                            && event.tag("d") == Some(crate::protocol::APP_BLOCKLIST_D) =>
                         {
                             let newer = state
                                 .peek()
@@ -936,7 +934,7 @@ pub fn spawn_nostr(
                             }
                         }
                         profile::KIND_APP_DATA
-                            if event.tag("d").is_some_and(|d| profile::D_TAGS.contains(&d)) => {
+                            if event.tag("d") == Some(profile::D_TAG) => {
                             // A far-future copy would beat every later edit for good.
                             if event.created_at > now() + 600 {
                                 continue;
@@ -951,7 +949,7 @@ pub fn spawn_nostr(
                             adopt_profile(theirs, our_pubkey.clone(), state);
                         }
                         read_marks::KIND_APP_DATA
-                            if event.tag("d").is_some_and(|d| read_marks::D_TAGS.contains(&d)) => {
+                            if event.tag("d") == Some(read_marks::D_TAG) => {
                             if event.created_at > now() + 600 {
                                 continue;
                             }
@@ -1360,7 +1358,7 @@ fn request_names(
             Filter {
                 kinds: Some(vec![xp::KIND_APP_DATA]),
                 authors: Some(want),
-                d: Some(xp::D_TAGS.iter().map(|d| d.to_string()).collect()),
+                d: Some(vec![xp::D_TAG.to_string()]),
                 ..Default::default()
             },
         ],

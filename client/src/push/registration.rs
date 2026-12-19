@@ -12,9 +12,8 @@ use sha2::{Digest, Sha256};
 
 use crate::identity::Identity;
 use crate::protocol::push::{
-    CreateHandle, DEFAULT_PUSH_RELAY, DeviceRegistered, HandleCreated, LEGACY_PUSH_RELAY,
-    PUBKEY_HEADER, RegisterDevice, SIGNATURE_HEADER, TIME_HEADER, UnregisterDevice, push_audience,
-    request_payload,
+    CreateHandle, DeviceRegistered, HandleCreated, PUBKEY_HEADER, RegisterDevice, SIGNATURE_HEADER,
+    TIME_HEADER, UnregisterDevice, push_audience, request_payload,
 };
 
 pub use crate::push_relay::{RELAY_URL_ENV, relay_url};
@@ -23,7 +22,7 @@ const TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// One relay under two spellings: scheme and host in any case, default port
-/// or not, with or without a trailing `/`, and the official relay's old address.
+/// or not, with or without a trailing `/`.
 pub fn same_relay(a: &str, b: &str) -> bool {
     fn parts(raw: &str) -> Option<(String, String, u16, String)> {
         let url = url::Url::parse(raw.trim()).ok()?;
@@ -34,14 +33,7 @@ pub fn same_relay(a: &str, b: &str) -> bool {
             url.path().trim_end_matches('/').to_owned(),
         ))
     }
-    fn canonical(raw: &str) -> Option<(String, String, u16, String)> {
-        let found = parts(raw)?;
-        if parts(LEGACY_PUSH_RELAY).as_ref() == Some(&found) {
-            return parts(DEFAULT_PUSH_RELAY);
-        }
-        Some(found)
-    }
-    canonical(a).is_some_and(|a| canonical(b) == Some(a))
+    parts(a).is_some_and(|a| parts(b) == Some(a))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -332,10 +324,19 @@ impl std::fmt::Debug for PushState {
 
 impl PushState {
     pub fn load(dir: &Path) -> Self {
-        std::fs::read_to_string(dir.join(STATE_FILE))
+        let mut state: Self = std::fs::read_to_string(dir.join(STATE_FILE))
             .ok()
             .and_then(|content| serde_json::from_str(&content).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let mut moved = crate::address_move::origin_keys(&mut state.servers);
+        if let Some(relay) = state.relay.as_deref().and_then(crate::address_move::url) {
+            state.relay = Some(relay);
+            moved = true;
+        }
+        if moved {
+            let _ = state.save(dir);
+        }
+        state
     }
 
     pub fn save(&self, dir: &Path) -> Result<(), String> {
@@ -609,27 +610,6 @@ pub(crate) mod tests {
             assert!(!same_relay(other, ours), "{other}");
         }
         assert!(!same_relay("off", "off"), "only a URL is a relay");
-    }
-
-    #[test]
-    fn the_official_relay_is_one_relay_under_its_old_and_new_address() {
-        for (a, b) in [
-            (LEGACY_PUSH_RELAY, DEFAULT_PUSH_RELAY),
-            (DEFAULT_PUSH_RELAY, LEGACY_PUSH_RELAY),
-            (
-                "https://Push.Discordia.World/",
-                "https://push.usegromi.xyz:443",
-            ),
-        ] {
-            assert!(same_relay(a, b), "{a} {b}");
-        }
-        for other in [
-            "http://push.discordia.world",
-            "https://push.discordia.world/v2",
-            "https://push.example",
-        ] {
-            assert!(!same_relay(other, DEFAULT_PUSH_RELAY), "{other}");
-        }
     }
 
     #[test]

@@ -158,10 +158,34 @@ fn path() -> PathBuf {
 }
 
 pub fn load() -> Vec<KnownServer> {
-    std::fs::read_to_string(path())
+    let mut list: Vec<KnownServer> = std::fs::read_to_string(path())
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if move_addresses(&mut list) {
+        save(&list);
+    }
+    list
+}
+
+fn move_addresses(list: &mut Vec<KnownServer>) -> bool {
+    let mut changed = false;
+    for server in list.iter_mut() {
+        changed |= crate::address_move::mode(&mut server.mode);
+        if let Some(new) = server
+            .origin
+            .as_deref()
+            .and_then(crate::address_move::origin)
+        {
+            server.origin = Some(new);
+            changed = true;
+        }
+    }
+    if changed {
+        let mut seen = std::collections::HashSet::new();
+        list.retain(|server| seen.insert(server.key()));
+    }
+    changed
 }
 
 pub fn save(list: &[KnownServer]) {

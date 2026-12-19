@@ -78,7 +78,6 @@ impl Signal {
 }
 
 const D_TAG: &str = "gromi/voice-call/1";
-const LEGACY_D_TAG: &str = "discordia/voice-call/1";
 
 pub fn rumor(author: &str, recipient: &str, signal: &Signal) -> Result<Rumor, String> {
     signal.validate(signal.sent_at)?;
@@ -97,9 +96,7 @@ pub fn rumor(author: &str, recipient: &str, signal: &Signal) -> Result<Rumor, St
 pub fn open(rumor: &Rumor, recipient: &str, now: i64) -> Result<Signal, String> {
     if rumor.kind != KIND_CALL
         || rumor.tag("p") != Some(recipient)
-        || !rumor
-            .tag("d")
-            .is_some_and(|d| d == D_TAG || d == LEGACY_D_TAG)
+        || rumor.tag("d") != Some(D_TAG)
         || rumor.content.len() > MAX_SDP * 2 + 1024
     {
         return Err("Not a voice call addressed to us".into());

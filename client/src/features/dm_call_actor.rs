@@ -730,10 +730,9 @@ struct ServerConfig {
 }
 
 fn ice_configuration() -> Result<RtcConfiguration, String> {
-    let raw = crate::protocol::legacy::var("GROMI_DM_ICE_SERVERS")
+    let raw = std::env::var("GROMI_DM_ICE_SERVERS")
         .unwrap_or_else(|_| "[{\"urls\":[\"stun:stun.cloudflare.com:3478\"]}]".into());
-    let relay_only =
-        crate::protocol::legacy::var("GROMI_DM_RELAY_ONLY").is_ok_and(|value| value == "1");
+    let relay_only = std::env::var("GROMI_DM_RELAY_ONLY").is_ok_and(|value| value == "1");
     parse_ice_configuration(&raw, relay_only)
 }
 

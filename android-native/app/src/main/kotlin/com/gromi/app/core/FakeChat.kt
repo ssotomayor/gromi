@@ -647,14 +647,14 @@ internal class FakeChat(
         add(
             row(
                 "${channel.id}-markdown", channel.id, bruno.first, bruno.second, 0,
-                "## Release notes\nSee [the site](https://discordia.world) and run `dx serve`.\n\n- one\n- two\n\n3. three\n4. four\n\n> quoted\n\n```\nfn main() {}\n```\n\n---",
+                "## Release notes\nSee [the site](https://usegromi.xyz) and run `dx serve`.\n\n- one\n- two\n\n3. three\n4. four\n\n> quoted\n\n```\nfn main() {}\n```\n\n---",
                 markdown = true,
                 nodes = listOf(
                     Node.Heading(2, listOf(Node.Text("Release notes"))),
                     Node.Paragraph(
                         listOf(
                             Node.Text("See "),
-                            Node.Link("https://discordia.world", listOf(Node.Text("the site"))),
+                            Node.Link("https://usegromi.xyz", listOf(Node.Text("the site"))),
                             Node.Text(" and run "),
                             Node.Code("dx serve"),
                             Node.Text("."),
@@ -668,7 +668,7 @@ internal class FakeChat(
                 ),
             ),
         )
-        add(row("${channel.id}-rich", channel.id, chiara.first, chiara.second, 0, "@${ana.second} have you seen https://discordia.world :party: 🔥"))
+        add(row("${channel.id}-rich", channel.id, chiara.first, chiara.second, 0, "@${ana.second} have you seen https://usegromi.xyz :party: 🔥"))
         add(
             row("${channel.id}-reply", channel.id, ana.first, ana.second, 0, "yes, that one",
                 reply = quote(earlier)),

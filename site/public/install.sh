@@ -28,7 +28,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 command -v curl >/dev/null || die "curl is required"
-tag=${GROMI_VERSION:-${DISCORDIA_VERSION:-}}
+tag=${GROMI_VERSION:-}
 if ! command -v minisign >/dev/null || { [ -z "$tag" ] && ! command -v jq >/dev/null; }; then
   if command -v apt-get >/dev/null; then
     say "installing jq and minisign to find and verify the server"

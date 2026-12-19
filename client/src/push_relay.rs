@@ -4,7 +4,7 @@ pub const RELAY_URL_ENV: &str = "GROMI_PUSH_RELAY_URL";
 
 /// Build-time default, overridable at run time like `GIPHY_API_KEY`.
 pub fn relay_url() -> String {
-    crate::protocol::legacy::var(RELAY_URL_ENV)
+    std::env::var(RELAY_URL_ENV)
         .ok()
         .or_else(|| option_env!("GROMI_PUSH_RELAY_URL").map(str::to_owned))
         .map(|url| url.trim().trim_end_matches('/').to_owned())

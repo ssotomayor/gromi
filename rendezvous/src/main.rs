@@ -16,16 +16,11 @@ struct Cli {
 }
 
 fn main() {
-    // SAFETY: first thing in main, before any thread exists.
-    let adopted = unsafe { gromi_protocol::legacy::adopt_legacy_env() };
     drop_empty_env(&Cli::command());
     let cli = Cli::parse();
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
-    if !adopted.is_empty() {
-        tracing::info!("read old DISCORDIA_* variables as {}", adopted.join(", "));
-    }
     let file = match cli.config.as_deref().map(Options::from_file).transpose() {
         Ok(file) => file.unwrap_or_default(),
         Err(e) => {

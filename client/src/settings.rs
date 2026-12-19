@@ -320,7 +320,7 @@ fn default_pattern() -> String {
 }
 
 pub fn default_rendezvous_url() -> String {
-    crate::protocol::legacy::var("GROMI_RENDEZVOUS_URL")
+    std::env::var("GROMI_RENDEZVOUS_URL")
         .unwrap_or_else(|_| "ws://rendezvous.usegromi.xyz:7700".into())
 }
 
@@ -697,22 +697,35 @@ pub fn load_or_default() -> ClientSettings {
         }),
         Err(_) => ClientSettings::default(),
     };
-    if let Some(theme) = retired_theme(&settings.theme) {
-        tracing::info!(from = %settings.theme, to = theme, "saved theme was retired with the rename");
-        settings.theme = theme.into();
+    if move_signpost(&mut settings) {
+        tracing::info!("moved a saved Signpost to usegromi.xyz");
         save(&settings);
     }
     settings
 }
 
-/// Discordia's themes and the Gromi ones that replaced them.
-const RETIRED_THEMES: [(&str, &str); 2] = [("ember", "burrow"), ("daylight", "meadow")];
-
-pub(crate) fn retired_theme(id: &str) -> Option<&'static str> {
-    RETIRED_THEMES
-        .iter()
-        .find(|(old, _)| *old == id)
-        .map(|(_, new)| *new)
+fn move_signpost(settings: &mut ClientSettings) -> bool {
+    let moved = crate::address_move::url;
+    let mut changed = false;
+    let mut servers: Vec<String> = Vec::new();
+    for url in std::mem::take(&mut settings.rendezvous_servers) {
+        let url = match moved(&url) {
+            Some(new) => {
+                changed = true;
+                new
+            }
+            None => url,
+        };
+        if !servers.contains(&url) {
+            servers.push(url);
+        }
+    }
+    settings.rendezvous_servers = servers;
+    if let Some(new) = settings.publish_rendezvous.as_deref().and_then(moved) {
+        settings.publish_rendezvous = Some(new);
+        changed = true;
+    }
+    changed
 }
 
 /// One field that no longer parses costs that field, not the file: a whole-file
@@ -811,29 +824,56 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_retired_theme_is_mapped_and_saved_once() {
+    fn the_old_signpost_becomes_the_new_one_and_nothing_else_moves() {
+        let mut settings = ClientSettings {
+            rendezvous_servers: vec![
+                "ws://rendezvous.discordia.world:7700".into(),
+                "ws://rendezvous.usegromi.xyz:7700".into(),
+                "wss://Rendezvous.Discordia.World".into(),
+                "ws://friends.example:7700".into(),
+            ],
+            publish_rendezvous: Some("ws://rendezvous.discordia.world:7700".into()),
+            ..ClientSettings::default()
+        };
+        assert!(move_signpost(&mut settings));
+        assert_eq!(
+            settings.rendezvous_servers,
+            [
+                "ws://rendezvous.usegromi.xyz:7700",
+                "wss://rendezvous.usegromi.xyz",
+                "ws://friends.example:7700",
+            ]
+        );
+        assert_eq!(
+            settings.publish_rendezvous.as_deref(),
+            Some("ws://rendezvous.usegromi.xyz:7700")
+        );
+        assert!(
+            !move_signpost(&mut settings),
+            "a second pass changes nothing"
+        );
+        assert!(!move_signpost(&mut ClientSettings::default()));
+    }
+
+    #[test]
+    fn loading_saves_the_moved_signpost_once() {
         let dir = crate::identity::test_config_dir();
-        for (old, new) in RETIRED_THEMES {
-            let saved = ClientSettings {
-                theme: old.into(),
-                ..ClientSettings::default()
-            };
-            save_in(&dir, &saved).unwrap();
-            assert_eq!(load_or_default().theme, new);
-            let on_disk = std::fs::read_to_string(dir.join("settings.json")).unwrap();
-            assert_eq!(parse(&on_disk).unwrap().theme, new, "written back");
-            assert_eq!(
-                load_or_default().theme,
-                new,
-                "a second load changes nothing"
-            );
-            assert_eq!(
-                std::fs::read_to_string(dir.join("settings.json")).unwrap(),
-                on_disk
-            );
-        }
-        assert_eq!(retired_theme("solarized"), None);
-        assert_eq!(ClientSettings::default().theme, "burrow");
+        let old = ClientSettings {
+            rendezvous_servers: vec!["ws://rendezvous.discordia.world:7700".into()],
+            ..ClientSettings::default()
+        };
+        save_in(&dir, &old).unwrap();
+        assert_eq!(
+            load_or_default().rendezvous_servers,
+            ["ws://rendezvous.usegromi.xyz:7700"]
+        );
+        let on_disk = std::fs::read_to_string(dir.join("settings.json")).unwrap();
+        assert!(!on_disk.contains("discordia"), "written back");
+        load_or_default();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("settings.json")).unwrap(),
+            on_disk
+        );
     }
 
     #[test]
