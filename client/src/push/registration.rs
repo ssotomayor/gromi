@@ -324,10 +324,19 @@ impl std::fmt::Debug for PushState {
 
 impl PushState {
     pub fn load(dir: &Path) -> Self {
-        std::fs::read_to_string(dir.join(STATE_FILE))
+        let mut state: Self = std::fs::read_to_string(dir.join(STATE_FILE))
             .ok()
             .and_then(|content| serde_json::from_str(&content).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let mut moved = crate::address_move::origin_keys(&mut state.servers);
+        if let Some(relay) = state.relay.as_deref().and_then(crate::address_move::url) {
+            state.relay = Some(relay);
+            moved = true;
+        }
+        if moved {
+            let _ = state.save(dir);
+        }
+        state
     }
 
     pub fn save(&self, dir: &Path) -> Result<(), String> {

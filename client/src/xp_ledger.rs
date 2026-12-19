@@ -95,7 +95,13 @@ pub fn load(owner: &str) -> Ledger {
         return Ledger::default();
     };
     match serde_json::from_str::<Stored>(&content) {
-        Ok(stored) if stored.version == FILE_VERSION => stored.ledger,
+        Ok(stored) if stored.version == FILE_VERSION => {
+            let mut ledger = stored.ledger;
+            if crate::address_move::origin_keys(&mut ledger.by_server) {
+                let _ = save(owner, &ledger);
+            }
+            ledger
+        }
         _ => Ledger::default(),
     }
 }

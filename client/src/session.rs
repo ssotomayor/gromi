@@ -114,7 +114,11 @@ pub fn load() -> Result<Option<SavedSession>, String> {
     if stored.version != FILE_VERSION {
         return Ok(None);
     }
-    Ok(Some(stored.session))
+    let mut session = stored.session;
+    if crate::address_move::mode(&mut session.mode) {
+        let _ = save(&session);
+    }
+    Ok(Some(session))
 }
 
 pub fn clear() -> Result<(), String> {

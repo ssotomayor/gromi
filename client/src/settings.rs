@@ -698,25 +698,14 @@ pub fn load_or_default() -> ClientSettings {
         Err(_) => ClientSettings::default(),
     };
     if move_signpost(&mut settings) {
-        tracing::info!("moved the saved Signpost to {}", MOVED_SIGNPOST.1);
+        tracing::info!("moved a saved Signpost to usegromi.xyz");
         save(&settings);
     }
     settings
 }
 
-// The VPS no longer answers to the old name; drop this after one release (#697).
-const MOVED_SIGNPOST: (&str, &str) = ("rendezvous.discordia.world", "rendezvous.usegromi.xyz");
-
 fn move_signpost(settings: &mut ClientSettings) -> bool {
-    let moved = |url: &str| {
-        let parts = split_rendezvous(url)?;
-        let secure = parts.secure.unwrap_or(false);
-        let port = parts.port.unwrap_or(default_rendezvous_port(secure));
-        parts
-            .host
-            .eq_ignore_ascii_case(MOVED_SIGNPOST.0)
-            .then(|| rendezvous_url(secure, MOVED_SIGNPOST.1, port))
-    };
+    let moved = crate::address_move::url;
     let mut changed = false;
     let mut servers: Vec<String> = Vec::new();
     for url in std::mem::take(&mut settings.rendezvous_servers) {

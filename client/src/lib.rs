@@ -12,6 +12,7 @@ mod account_state;
 mod activity_bundle;
 #[cfg(feature = "ui")]
 mod activity_window;
+mod address_move;
 mod agc;
 mod agent_editor;
 mod agents;
