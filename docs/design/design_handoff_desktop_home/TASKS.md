@@ -99,7 +99,7 @@ Work top to bottom. Tick each box when it's done and committed. Paths are relati
 > - **2d.** Escape puts back every panel as the drag found it.
 
 - [x] **2e, Appearance panel.** Replace the `AppearancePanel` popover with a panel that docks where Members was, so the chat stays visible and changes preview live. It has no Done button; × closes it. Sections, in order:
-  - **Theme:** two groups, "Discordia" (Ember, Midnight, Violet, Forest, Day) and "Editor classics" (GitHub Dark, One Dark Pro, Dracula, Ayu Mirage, Monokai Pro). Each tile is a small picture of the app in that theme, drawn from its real colours in `themes.rs`.
+  - **Theme:** two groups, "Gromi" (Ember, Midnight, Violet, Forest, Day) and "Editor classics" (GitHub Dark, One Dark Pro, Dracula, Ayu Mirage, Monokai Pro). Each tile is a small picture of the app in that theme, drawn from its real colours in `themes.rs`.
   - **Accent:** Theme default, swatches and a custom colour. Then "Use my accent in every guild" (the existing "Keep my accent everywhere" setting) with its one-line note.
   - **Background:** Grid, Dots, Aurora, Mesh, Sunset and None, plus "Your image" as one more tile (the existing custom image flow).
   - **Layout:** the existing `LAYOUT_TEMPLATES`, show/hide for the Channels and Members panels and the guild banner, the "Rearrange by hand…" toggle, and Reset.

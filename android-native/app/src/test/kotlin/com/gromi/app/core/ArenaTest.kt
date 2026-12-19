@@ -34,14 +34,14 @@ class ArenaTest {
             ArenaNode(ArenaKind.Heading, level = 2, firstChild = 3, childCount = 1),
             ArenaNode(ArenaKind.List, start = 3, firstChild = 4, childCount = 1),
             ArenaNode(ArenaKind.CodeBlock, text = "fn main() {}", firstChild = 5),
-            ArenaNode(ArenaKind.Link, href = "https://discordia.world", firstChild = 5, childCount = 1),
+            ArenaNode(ArenaKind.Link, href = "https://usegromi.xyz", firstChild = 5, childCount = 1),
             ArenaNode(ArenaKind.Item, firstChild = 6, childCount = 1),
             ArenaNode(ArenaKind.Text, text = "site", firstChild = 7),
             ArenaNode(ArenaKind.Code, text = "x", firstChild = 7),
         )
         assertEquals(
             listOf(
-                Node.Heading(2, listOf(Node.Link("https://discordia.world", listOf(Node.Text("site"))))),
+                Node.Heading(2, listOf(Node.Link("https://usegromi.xyz", listOf(Node.Text("site"))))),
                 Node.ListBlock(3, listOf(Node.Item(listOf(Node.Code("x"))))),
                 Node.CodeBlock("fn main() {}"),
             ),

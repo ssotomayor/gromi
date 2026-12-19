@@ -19,8 +19,8 @@ pub enum IdentitySource {
     Nsec(String),
 }
 
-// The old name, frozen: every client in a call must derive the same secret.
-const LEGACY_MEDIA_KEY_DOMAIN: &[u8] = b"discordia/media-key/v1";
+// Every client in a call must derive the same secret: a rename silences mixed-version calls.
+const MEDIA_KEY_DOMAIN: &[u8] = b"gromi/media-key/v1";
 
 #[derive(Clone)]
 pub struct Identity {
@@ -134,7 +134,7 @@ impl Identity {
     }
 
     pub fn shared_secret_with(&self, their_pubkey_hex: &str) -> Result<[u8; 32], String> {
-        self.secret_with_domain(their_pubkey_hex, LEGACY_MEDIA_KEY_DOMAIN)
+        self.secret_with_domain(their_pubkey_hex, MEDIA_KEY_DOMAIN)
     }
 
     fn secret_with_domain(
@@ -751,10 +751,12 @@ pub fn config_dir() -> PathBuf {
     }
     #[cfg(not(target_os = "android"))]
     {
-        if let Some(dir) = crate::protocol::legacy::var_os("GROMI_CONFIG_DIR") {
+        if let Some(dir) = std::env::var_os("GROMI_CONFIG_DIR") {
             return PathBuf::from(dir);
         }
-        crate::legacy_folder::resolve(&dirs::config_dir().unwrap_or_else(std::env::temp_dir))
+        dirs::config_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("gromi")
     }
 }
 
@@ -770,22 +772,6 @@ pub fn cache_dir() -> PathBuf {
     {
         config_dir()
     }
-}
-
-/// Runs before anything opens the folder; returns the line to log once
-/// logging is up.
-#[cfg(not(target_os = "android"))]
-pub fn migrate_legacy_config_dir() -> Option<String> {
-    if crate::protocol::legacy::var_os("GROMI_CONFIG_DIR").is_some() {
-        return None;
-    }
-    let base = dirs::config_dir()?;
-    let outcome = crate::legacy_folder::migrate(&base);
-    let line = outcome.describe(&base.join(crate::legacy_folder::FOLDER));
-    if let Some(line) = &line {
-        eprintln!("[gromi] {line}");
-    }
-    line
 }
 
 fn active_path() -> PathBuf {

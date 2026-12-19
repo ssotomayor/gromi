@@ -33,18 +33,10 @@ pub fn verify_identify(
         Signature::from_slice(&sig_bytes).map_err(|e| format!("invalid schnorr signature: {e}"))?;
 
     let secp = Secp256k1::verification_only();
-    let mut last = None;
-    for payload in crate::protocol::identify_payloads(nonce, origin, pubkey_hex, username) {
-        let digest: [u8; 32] = Sha256::digest(&payload).into();
-        match secp.verify_schnorr(&sig, &Message::from_digest(digest), &xonly) {
-            Ok(()) => return Ok(()),
-            Err(e) => last = Some(e),
-        }
-    }
-    Err(format!(
-        "signature did not verify: {}",
-        last.map(|e| e.to_string()).unwrap_or_default()
-    ))
+    let payload = crate::protocol::identify_payload(nonce, origin, pubkey_hex, username);
+    let digest: [u8; 32] = Sha256::digest(&payload).into();
+    secp.verify_schnorr(&sig, &Message::from_digest(digest), &xonly)
+        .map_err(|e| format!("signature did not verify: {e}"))
 }
 
 pub struct VerifiedManifest {
@@ -107,8 +99,8 @@ fn verify_event(
 
 /// The pin a manifest becomes is what decides an app's powers.
 pub fn verify_manifest_event(event_json: &str) -> Result<VerifiedManifest, String> {
-    use crate::protocol::{APP_MANIFEST_DS, APP_MANIFEST_KIND};
-    let ev = verify_event(event_json, APP_MANIFEST_KIND, &APP_MANIFEST_DS, "manifest")?;
+    use crate::protocol::{APP_MANIFEST_D, APP_MANIFEST_KIND};
+    let ev = verify_event(event_json, APP_MANIFEST_KIND, &[APP_MANIFEST_D], "manifest")?;
     let manifest: crate::protocol::AppManifest = serde_json::from_str(&ev.content)
         .map_err(|e| format!("manifest content is not a manifest: {e}"))?;
     Ok(VerifiedManifest {
@@ -120,11 +112,11 @@ pub fn verify_manifest_event(event_json: &str) -> Result<VerifiedManifest, Strin
 
 /// A curator's list of app keys, from its public `p` tags.
 pub fn verify_blocklist_event(event_json: &str) -> Result<crate::protocol::AppBlocklist, String> {
-    use crate::protocol::{APP_BLOCKLIST_DS, APP_BLOCKLIST_KIND, is_pubkey_hex};
+    use crate::protocol::{APP_BLOCKLIST_D, APP_BLOCKLIST_KIND, is_pubkey_hex};
     let ev = verify_event(
         event_json,
         APP_BLOCKLIST_KIND,
-        &APP_BLOCKLIST_DS,
+        &[APP_BLOCKLIST_D],
         "blocklist",
     )?;
     let mut blocked: Vec<String> = ev
@@ -182,7 +174,7 @@ mod tests {
     }
 
     #[test]
-    fn a_discordia_client_signature_still_verifies_and_nothing_else_does() {
+    fn another_apps_login_signature_does_not_verify() {
         let (secret, pubkey) = keypair();
         let secp = Secp256k1::new();
         let keypair = Keypair::from_secret_key(&secp, &secret);
@@ -194,8 +186,8 @@ mod tests {
                     .serialize(),
             )
         };
-        let legacy = sign_in(crate::protocol::LEGACY_IDENTIFY_DOMAIN);
-        assert!(verify_identify(&pubkey, &legacy, "n", "h:1", "alice").is_ok());
+        let ours = sign_in(crate::protocol::IDENTIFY_DOMAIN);
+        assert!(verify_identify(&pubkey, &ours, "n", "h:1", "alice").is_ok());
         let stranger = sign_in("other-app-identify-v2");
         assert!(verify_identify(&pubkey, &stranger, "n", "h:1", "alice").is_err());
     }

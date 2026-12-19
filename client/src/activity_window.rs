@@ -376,8 +376,6 @@ const SDK_JS: &str = r#"(function () {
   } });
   const bridge = Object.freeze({ call: call, on: on });
   Object.defineProperty(window, 'gromi', { value: bridge });
-  // LEGACY: activities published before the rename call `window.discordia`.
-  Object.defineProperty(window, 'discordia', { value: bridge });
 })();"#;
 
 #[cfg(target_os = "macos")]

@@ -648,7 +648,7 @@ window.dxScreen = window.dxScreen || (function () {
       if (room === thisRoom) qualityReports.delete(pub.trackSid);
     });
     thisRoom.on(lk.RoomEvent.DataReceived, function (bytes, participant, kind, topic) {
-      if (room !== thisRoom || !participant || (topic !== 'gromi.screen-quality.v1' && topic !== 'discordia.screen-quality.v1' /* LEGACY */) || bytes.length > 2048) return;
+      if (room !== thisRoom || !participant || (topic !== 'gromi.screen-quality.v1') || bytes.length > 2048) return;
       try {
         const status = JSON.parse(new TextDecoder().decode(bytes));
         if (!participant.trackPublications.has(status.sid)) return;

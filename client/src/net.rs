@@ -745,7 +745,7 @@ where
             let parsed: ServerMessage = serde_json::from_str(&text)
                 .map_err(|e| format!("bad server frame before Hello: {e}"))?;
             match parsed {
-                ServerMessage::Hello { nonce, gromi } => break Ok::<_, String>((nonce, gromi)),
+                ServerMessage::Hello { nonce, .. } => break Ok::<_, String>(nonce),
                 ServerMessage::Error { message } => return Err(format!("gateway admission: {message}")),
                 other => return Err(format!("expected Hello, got {other:?}")),
             }
@@ -756,9 +756,7 @@ where
 
     let username = crate::protocol::canonical_username(&params.identity.display_name);
     let pubkey = params.identity.pubkey.clone();
-    let (nonce, gromi_gateway) = nonce;
-    let to_sign =
-        crate::protocol::identify_payload_for(gromi_gateway, &nonce, &origin, &pubkey, &username);
+    let to_sign = crate::protocol::identify_payload(&nonce, &origin, &pubkey, &username);
     let signature = params.identity.sign_hex(&to_sign);
 
     let identify = ClientMessage::Identify {

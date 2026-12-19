@@ -22,8 +22,8 @@ pub struct HostKey {
     keypair: secp256k1::Keypair,
 }
 
-// The old name, frozen: a new one would cost a host its Signpost name.
-const LEGACY_NAME_KEY_DOMAIN: &[u8] = b"discordia:rendezvous-name-key";
+// Renaming it re-keys every host: each loses its Signpost name until the reservation expires.
+const NAME_KEY_DOMAIN: &[u8] = b"gromi:rendezvous-name-key";
 
 impl HostKey {
     /// Derived rather than stored, so `quic-secret` stays the one file to back
@@ -31,7 +31,7 @@ impl HostKey {
     pub fn derived_from(quic_secret: &iroh::SecretKey) -> Self {
         use sha2::Digest as _;
         let mut seed = sha2::Sha256::new();
-        seed.update(LEGACY_NAME_KEY_DOMAIN);
+        seed.update(NAME_KEY_DOMAIN);
         seed.update(quic_secret.to_bytes());
         let mut digest: [u8; 32] = seed.finalize().into();
         let secp = secp256k1::Secp256k1::new();

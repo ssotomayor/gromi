@@ -49,7 +49,7 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          # The Rust cache restores old bundles too, such as Discordia's; take the one this build wrote.
+          # The Rust cache restores bundles from older builds too; take the one this build wrote.
           $root = Get-ChildItem -Recurse -Directory target/dx |
                   Where-Object { $_.Name -eq 'windows' -and (Test-Path (Join-Path $_.FullName 'Gromi.exe')) } |
                   Select-Object -First 1

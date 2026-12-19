@@ -63,13 +63,7 @@ pub fn ports_from(raw: Option<&str>) -> LivekitPorts {
 
 pub fn ports() -> LivekitPorts {
     static PORTS: std::sync::OnceLock<LivekitPorts> = std::sync::OnceLock::new();
-    *PORTS.get_or_init(|| {
-        ports_from(
-            gromi_protocol::legacy::var(LIVEKIT_PORT_ENV)
-                .ok()
-                .as_deref(),
-        )
-    })
+    *PORTS.get_or_init(|| ports_from(std::env::var(LIVEKIT_PORT_ENV).ok().as_deref()))
 }
 
 pub const DEFAULT_LIVEKIT_TCP_PORT: u16 = 7881;
@@ -302,14 +296,7 @@ fn pid_file_name_for(port: u16) -> String {
 }
 
 fn bundled_image_name(name: &str) -> bool {
-    [
-        LIVEKIT_BIN_STEM,
-        LEGACY_BIN_STEM,
-        "Discordia-media",
-        "Discordia-RTC",
-    ]
-    .iter()
-    .any(|stem| {
+    [LIVEKIT_BIN_STEM, LEGACY_BIN_STEM].iter().any(|stem| {
         name.strip_prefix(stem)
             .is_some_and(|rest| rest.starts_with('-'))
     })

@@ -272,13 +272,13 @@ pub(crate) async fn serve(
     }
 }
 
-// The old name, frozen: a new one would lock away every saved bookmark.
-const LEGACY_KEY_DOMAIN: &[u8] = b"discordia/bookmarks/v1";
+// A rename locks away every saved bookmark.
+const KEY_DOMAIN: &[u8] = b"gromi/bookmarks/v1";
 
 pub(crate) fn key_for(identity: &Identity) -> Zeroizing<String> {
     let secret = Zeroizing::new(identity.secret_key().secret_bytes());
     let mut digest = Sha256::new();
-    digest.update(LEGACY_KEY_DOMAIN);
+    digest.update(KEY_DOMAIN);
     digest.update(secret.as_ref());
     Zeroizing::new(hex::encode(digest.finalize()))
 }
