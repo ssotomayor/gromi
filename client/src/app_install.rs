@@ -6,7 +6,7 @@ use crate::identity::pubkey_from_input;
 use crate::nostr::event::Event;
 use crate::nostr::service::{NostrCmd, NostrTx};
 use crate::protocol::{
-    APP_MANIFEST_DS, APP_MANIFEST_KIND, AppManifest, ClientMessage, Id, Intent, Permission,
+    APP_MANIFEST_D, APP_MANIFEST_KIND, AppManifest, ClientMessage, Id, Intent, Permission,
     validate_manifest,
 };
 use crate::state::{AppState, GatewayTx, SessionMode};
@@ -18,9 +18,7 @@ pub fn read_manifest(json: &str, author: &str) -> Result<AppManifest, String> {
     if ev.pubkey != author {
         return Err("signed by a different key".into());
     }
-    if u32::from(ev.kind) != APP_MANIFEST_KIND
-        || !ev.tag("d").is_some_and(|d| APP_MANIFEST_DS.contains(&d))
-    {
+    if u32::from(ev.kind) != APP_MANIFEST_KIND || ev.tag("d") != Some(APP_MANIFEST_D) {
         return Err("not an app manifest".into());
     }
     if !ev.verify() {

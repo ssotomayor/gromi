@@ -527,9 +527,9 @@ mod tests {
     use super::*;
 
     const REAL_SIGNATURE: &str = "untrusted comment: signature from minisign secret key\n\
-        RURC4u05WSE3oGJQqK+9DS0GcRx2CylPzBUsLnAj6CgqZx/ssJ4Xc6Ix0OQZZnVzRjKbvkiIqMguQDR9WpoSmK/FsAqSxCsesg8=\n\
-        trusted comment: discordia v0.1.0-pre.332 Discordia-macos-arm64.dmg\n\
-        EEn/Pl9c0ILDWdYWpVkHHRQ0ZEmwfAy/mqOS4KD31ZlRTYriAZhl4txFe3DDC4lm0gGp9tsVJYrlFFo1U3RrBg==\n";
+        RURC4u05WSE3oKQsNIFJ+HJhPPUtut2NEcCzbf2OeSF6jN3XYID5248c70736lIOGzazavwaFFrJbPdPLHd38jeraF9rUISidQc=\n\
+        trusted comment: gromi v0.1.0-pre.1592 Gromi-macos-arm64.dmg\n\
+        6UhvdS4RL04k3jFWcFRQYVGsJm5wfJVkWTz6JZ1h2TH2vZ2Bfc1F2T1kYPCGamhovFOLTQyD07PtWjENhxsHDA==\n";
 
     #[test]
     fn the_built_in_key_parses() {
@@ -569,14 +569,12 @@ mod tests {
         );
     }
 
-    const REAL_TAG: &str = "v0.1.0-pre.332";
+    const REAL_TAG: &str = "v0.1.0-pre.1592";
     const REAL_ASSET: &str = "Gromi-macos-arm64.dmg";
-    // Signed by the release key before the rename; swap in a Gromi release's once one exists.
-    const REAL_COMMENT: &str = "discordia v0.1.0-pre.332 Discordia-macos-arm64.dmg";
 
     #[test]
     fn content_that_was_not_signed_is_refused() {
-        let err = verify_comment(b"not the dmg", REAL_SIGNATURE, REAL_COMMENT).unwrap_err();
+        let err = verify(b"not the dmg", REAL_SIGNATURE, REAL_TAG, REAL_ASSET).unwrap_err();
         assert!(
             matches!(err, VerifyError::Mismatch(_)),
             "expected a mismatch, got {err:?}"
@@ -586,9 +584,8 @@ mod tests {
     #[test]
     fn a_genuine_signature_for_another_release_or_file_is_refused() {
         for (tag, asset) in [
-            (REAL_TAG, REAL_ASSET),
-            (REAL_TAG, "Discordia-macos-arm64.dmg"),
-            ("v0.1.0-pre.333", REAL_ASSET),
+            (REAL_TAG, "Gromi-macos-x86_64.dmg"),
+            ("v0.1.0-pre.1595", REAL_ASSET),
             (REAL_TAG, "Gromi-windows-setup.exe"),
         ] {
             let err = verify(b"anything", REAL_SIGNATURE, tag, asset).unwrap_err();
@@ -599,7 +596,7 @@ mod tests {
         }
         assert_eq!(
             trusted_comment(REAL_TAG, REAL_ASSET),
-            "gromi v0.1.0-pre.332 Gromi-macos-arm64.dmg",
+            "gromi v0.1.0-pre.1592 Gromi-macos-arm64.dmg",
             "must match what ci.yml passes to -t"
         );
     }

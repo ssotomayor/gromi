@@ -3,7 +3,7 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BASE_DIR="${GROMI_DEV_BASE:-${DISCORDIA_DEV_BASE:-/tmp/gromi-users}}"
+BASE_DIR="${GROMI_DEV_BASE:-/tmp/gromi-users}"
 
 if [[ $# -lt 1 || "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
   echo "usage: $(basename "$0") <username> [extra args...]" >&2

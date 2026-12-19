@@ -227,13 +227,13 @@ group (trap 14).
 | `GROMI_PUSH_DATA_DIR` | SQLite. |
 | `GROMI_PUSH_PUBLIC_HOSTS` | Accepted audiences. |
 | `GROMI_PUSH_TRUSTED_PROXIES` | Whose `X-Forwarded-For` to believe, as the gateway's `GROMI_TRUSTED_PROXIES`. nginx on the VPS fronts the relay, so without it every caller is one address to the limiter — under compose that address is the bridge gateway, not 127.0.0.1. |
-| `GROMI_PUSH_FCM_CREDENTIALS` | Path to the service-account JSON (on the VPS: `/opt/discordia/secrets/fcm-service-account.json`, mounted read-only). Unset: the relay starts, accepts registrations and logs sends instead of making them. |
+| `GROMI_PUSH_FCM_CREDENTIALS` | Path to the service-account JSON (on the VPS: `/opt/gromi/secrets/fcm-service-account.json`, mounted read-only). Unset: the relay starts, accepts registrations and logs sends instead of making them. |
 | `GROMI_PUSH_DM_RELAYS` | Relays the watcher may dial. Default: `relay::DEFAULT_RELAYS`. |
 
 ### 3 — Android plumbing and registration
 
 - `firebase-messaging` in the version catalog (`android-native/gradle/libs.versions.toml`), beside `play-services-auth`.
-- No `google-services` plugin: its JSON is not shipped. `app/build.gradle.kts` writes the four values as `resValue` strings (`google_app_id`, `google_api_key`, `gcm_defaultSenderId`, `project_id`) from env or `-P` — `FIREBASE_PROJECT_ID`, `FIREBASE_SENDER_ID`, `FIREBASE_API_KEY`, `FIREBASE_APP_ID`, `FIREBASE_APP_ID_DEBUG` — the release id for `com.gromi.app`, the `.debug` app's for the debug variant. Unset: the build ships without push and the setting is hidden, the `GIPHY_API_KEY` rule. Firebase lives in the Google Cloud project that already holds the Drive sign-in client (`discordia-513801`); the owner's `google-services*.json` at the repo root is git-ignored and is only where those five values come from.
+- No `google-services` plugin: its JSON is not shipped. `app/build.gradle.kts` writes the four values as `resValue` strings (`google_app_id`, `google_api_key`, `gcm_defaultSenderId`, `project_id`) from env or `-P` — `FIREBASE_PROJECT_ID`, `FIREBASE_SENDER_ID`, `FIREBASE_API_KEY`, `FIREBASE_APP_ID`, `FIREBASE_APP_ID_DEBUG` — the release id for `com.gromi.app`, the `.debug` app's for the debug variant. Unset: the build ships without push and the setting is hidden, the `GIPHY_API_KEY` rule. Firebase lives in the Google Cloud project `gromi-app`; the owner's `google-services*.json` at the repo root is git-ignored and is only where those five values come from.
 - `PushService` in the manifest (`com.google.firebase.MESSAGING_EVENT`, not exported).
 - `Notifier` (an `object`, Context only) creates channels, posts, dedups and holds `resumed`; `AndroidPlatform` keeps permission prompts and tap intents. Channel names come from Rust — `Notifier.saveLabels` persists the last localized names so a cold process has them.
 - Rust `push::registration`: relay URL from `option_env!("GROMI_PUSH_RELAY_URL")` with a runtime override, default `https://push.usegromi.xyz`. On account mount: token → `PUT /v1/devices`. On token rotation: PUT with `replaces`. On sign-out or switch: `DELETE` signed by the outgoing key *before* it is dropped. State in `<config_dir>/push.json` (token, per-origin handle and key), written atomically like `write_private`.
@@ -303,10 +303,10 @@ Client:
 
 | Step | State |
 |---|---|
-| Firebase in `discordia-513801`; Android apps `com.gromi.app` and `com.gromi.app.debug` | done |
+| Firebase in `gromi-app`; Android apps `com.gromi.app` and `com.gromi.app.debug` | done |
 | The five `FIREBASE_*` GitHub secrets | done |
 | Service account `push-relay` (Firebase Cloud Messaging API Admin only); key on the VPS at `/opt/gromi/secrets/fcm-service-account.json` | done |
-| `push.discordia.world`: DNS-only record, nginx vhost to `127.0.0.1:7720`, its own certificate | done; answers 502 until phase 2 deploys the relay |
+| `push.usegromi.xyz`: DNS-only record, nginx vhost to `127.0.0.1:7720`, its own certificate | done; answers 502 until phase 2 deploys the relay |
 | A physical Android phone with Play services, for phase 0 and phase 6 | repo owner |
 
 ## Later

@@ -221,7 +221,6 @@ mod tests {
             "https://push.usegromi.xyz",
             "https://push.usegromi.xyz/",
             "HTTPS://PUSH.usegromi.xyz",
-            "https://push.discordia.world",
         ] {
             assert_eq!(
                 step(&state, &me(), RELAY, &live(Some(advertised)), None),
@@ -232,7 +231,7 @@ mod tests {
         for advertised in [
             None,
             Some("https://push.other.example"),
-            Some("http://push.discordia.world"),
+            Some("http://push.usegromi.xyz"),
             Some("not a url"),
         ] {
             assert_eq!(

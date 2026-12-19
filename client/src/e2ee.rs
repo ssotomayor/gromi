@@ -9,7 +9,7 @@ pub fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
         let on = !matches!(
-            crate::protocol::legacy::var(OFF_VAR).ok().as_deref(),
+            std::env::var(OFF_VAR).ok().as_deref(),
             Some("0") | Some("off") | Some("false") | Some("no")
         );
         if !on {
@@ -61,7 +61,7 @@ pub async fn ensure_channel_key(
 pub fn shared_key() -> Option<&'static str> {
     static KEY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     KEY.get_or_init(|| {
-        let key = usable_key(crate::protocol::legacy::var(KEY_VAR).ok());
+        let key = usable_key(std::env::var(KEY_VAR).ok());
         match &key {
             Some(_) => eprintln!(
                 "[e2ee] {KEY_VAR} is set — media will be encrypted end to end. \
@@ -122,7 +122,7 @@ fn overlap_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
         let on = matches!(
-            crate::protocol::legacy::var(OVERLAP_VAR).ok().as_deref(),
+            std::env::var(OVERLAP_VAR).ok().as_deref(),
             Some("1") | Some("on") | Some("true") | Some("yes")
         );
         if on {

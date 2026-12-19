@@ -6,22 +6,14 @@ use serde::{Deserialize, Serialize};
 /// The relay official builds use; a server and a client must name the same one
 /// for a handle minted at one to mean anything to the other.
 pub const DEFAULT_PUSH_RELAY: &str = "https://push.usegromi.xyz";
-/// The same relay under its address before the move, still served: a phone
-/// and a server naming one each must agree they share it.
-pub const LEGACY_PUSH_RELAY: &str = "https://push.discordia.world";
 
 /// First in every signed relay request, so none can equal a login, a
 /// rendezvous ownership proof or a Nostr event id preimage.
 pub const PUSH_DOMAIN: &str = "gromi-push-v1";
-pub const LEGACY_PUSH_DOMAIN: &str = "discordia-push-v1";
 
 pub const PUBKEY_HEADER: &str = "X-Gromi-Pubkey";
 pub const TIME_HEADER: &str = "X-Gromi-Time";
 pub const SIGNATURE_HEADER: &str = "X-Gromi-Signature";
-/// What a Discordia client sends; a relay reads either set.
-pub const LEGACY_PUBKEY_HEADER: &str = "X-Discordia-Pubkey";
-pub const LEGACY_TIME_HEADER: &str = "X-Discordia-Time";
-pub const LEGACY_SIGNATURE_HEADER: &str = "X-Discordia-Signature";
 
 /// How far a signed request's time may sit from the relay's clock, either way.
 pub const SIGNED_REQUEST_WINDOW_SECS: u64 = 300;
@@ -58,46 +50,6 @@ pub fn request_payload(
     pubkey: &str,
     body_sha256_hex: &str,
 ) -> Option<Vec<u8>> {
-    request_payload_in(
-        PUSH_DOMAIN,
-        method,
-        path,
-        audience,
-        unix_secs,
-        pubkey,
-        body_sha256_hex,
-    )
-}
-
-/// `request_payload` as a Discordia client signed it.
-pub fn legacy_request_payload(
-    method: &str,
-    path: &str,
-    audience: &str,
-    unix_secs: u64,
-    pubkey: &str,
-    body_sha256_hex: &str,
-) -> Option<Vec<u8>> {
-    request_payload_in(
-        LEGACY_PUSH_DOMAIN,
-        method,
-        path,
-        audience,
-        unix_secs,
-        pubkey,
-        body_sha256_hex,
-    )
-}
-
-fn request_payload_in(
-    domain: &str,
-    method: &str,
-    path: &str,
-    audience: &str,
-    unix_secs: u64,
-    pubkey: &str,
-    body_sha256_hex: &str,
-) -> Option<Vec<u8>> {
     let framed = |s: &str| !s.is_empty() && !s.chars().any(|c| c.is_control() || c == ' ');
     let method_ok = !method.is_empty() && method.bytes().all(|b| b.is_ascii_uppercase());
     let hash_ok = body_sha256_hex.len() == 64
@@ -112,7 +64,7 @@ fn request_payload_in(
         && hash_ok)
         .then(|| {
             format!(
-                "{domain}\n{method}\n{path}\n{audience}\n{unix_secs}\n{pubkey}\n{body_sha256_hex}"
+                "{PUSH_DOMAIN}\n{method}\n{path}\n{audience}\n{unix_secs}\n{pubkey}\n{body_sha256_hex}"
             )
             .into_bytes()
         })

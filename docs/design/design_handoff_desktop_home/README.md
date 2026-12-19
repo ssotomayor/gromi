@@ -1,4 +1,4 @@
-# Handoff: Discordia desktop home, Add a server, rail and Appearance
+# Handoff: Gromi desktop home, Add a server, rail and Appearance
 
 Brief for a coding agent working unattended. Read this file once, then work through `TASKS.md` from top to bottom. Tick each box as you finish it, and keep going until every box is ticked. If a task is blocked, apply the default answer in **Open questions** below, note it in `TASKS.md`, and move on.
 

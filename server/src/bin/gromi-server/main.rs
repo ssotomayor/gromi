@@ -1,5 +1,4 @@
 mod archive;
-mod legacy;
 mod options;
 mod publish;
 mod serve;
@@ -50,22 +49,16 @@ enum Command {
 }
 
 fn main() {
-    // SAFETY: first thing in main, before any thread exists.
-    let adopted = unsafe { gromi_protocol::legacy::adopt_legacy_env() };
     drop_empty_env(&Cli::command());
     let cli = Cli::parse();
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
-    if !adopted.is_empty() {
-        tracing::info!("read old DISCORDIA_* variables as {}", adopted.join(", "));
-    }
 
     let config_path = cli.config.clone().or_else(|| {
-        legacy::system_config(
-            Path::new(SYSTEM_CONFIG),
-            Path::new(legacy::LEGACY_SYSTEM_CONFIG),
-        )
+        Path::new(SYSTEM_CONFIG)
+            .exists()
+            .then(|| SYSTEM_CONFIG.into())
     });
     let file = match config_path.as_deref().map(ConfigFile::load).transpose() {
         Ok(file) => file.unwrap_or_default(),
@@ -80,19 +73,7 @@ fn main() {
         return;
     }
 
-    let mut server = cli.server.or(file.server.clone().unwrap_or_default());
-    if server.data_dir.is_none() {
-        let (new, old) = (
-            Path::new(options::DEFAULT_DATA_DIR),
-            Path::new(legacy::LEGACY_DATA_DIR),
-        );
-        server.data_dir = Some(match cli.command {
-            None => legacy::default_data_dir(new, old),
-            // Only serving moves it; a one-off command reads it wherever it is.
-            _ if !new.exists() && old.is_dir() => old.to_path_buf(),
-            _ => new.to_path_buf(),
-        });
-    }
+    let server = cli.server.or(file.server.clone().unwrap_or_default());
     let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
     let result = runtime.block_on(async {
         match cli.command {

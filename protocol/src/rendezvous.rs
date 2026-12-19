@@ -57,8 +57,6 @@ pub enum HostToRendezvous {
 /// First in every ownership proof, so none can equal a login
 /// (`IDENTIFY_DOMAIN`) or a Nostr event id preimage, which begin otherwise.
 pub const OWNERSHIP_DOMAIN: &str = "gromi-rendezvous-ownership-v1";
-/// What a Discordia host signs; a rendezvous accepts either.
-pub const LEGACY_OWNERSHIP_DOMAIN: &str = "discordia-rendezvous-ownership-v1";
 
 /// What an ownership signature authorises. Without it a `Register` replayed as
 /// a `ReleaseName` freed the name for anyone.
@@ -105,35 +103,6 @@ pub fn ownership_payload(
     pubkey: &str,
     claimed: &str,
 ) -> Option<Vec<u8>> {
-    ownership_payload_in(OWNERSHIP_DOMAIN, proof, audience, nonce, pubkey, claimed)
-}
-
-/// `ownership_payload` as a Discordia host signed it.
-pub fn legacy_ownership_payload(
-    proof: Proof,
-    audience: &str,
-    nonce: &str,
-    pubkey: &str,
-    claimed: &str,
-) -> Option<Vec<u8>> {
-    ownership_payload_in(
-        LEGACY_OWNERSHIP_DOMAIN,
-        proof,
-        audience,
-        nonce,
-        pubkey,
-        claimed,
-    )
-}
-
-fn ownership_payload_in(
-    domain: &str,
-    proof: Proof,
-    audience: &str,
-    nonce: &str,
-    pubkey: &str,
-    claimed: &str,
-) -> Option<Vec<u8>> {
     let framed = |s: &str| !s.is_empty() && !s.chars().any(char::is_control);
     (framed(audience)
         && is_challenge_nonce(nonce)
@@ -141,7 +110,7 @@ fn ownership_payload_in(
         && !claimed.chars().any(char::is_control))
     .then(|| {
         format!(
-            "{domain}\n{}\n{audience}\n{nonce}\n{pubkey}\n{claimed}",
+            "{OWNERSHIP_DOMAIN}\n{}\n{audience}\n{nonce}\n{pubkey}\n{claimed}",
             proof.tag()
         )
         .into_bytes()

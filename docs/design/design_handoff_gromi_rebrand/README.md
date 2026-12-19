@@ -12,7 +12,7 @@ It also gets a gnome identity: a new logo, two new themes, new fonts and a few s
 
 Testers already have data under Discordia names. On first launch, Gromi looks for that data and moves it to the Gromi location. **No tester may lose their identity, keys, DMs, settings or XP.**
 
-Layout changes are a separate handoff, `design_handoff_discordia_desktop_home/`. This one covers name, logo, colours, fonts and the gnome moments.
+Layout changes are a separate handoff, `design_handoff_desktop_home/`. This one covers name, logo, colours, fonts and the gnome moments.
 
 ## Design files
 - `Gromi Brand.dc.html`: the brand page, with the logo at every size, colours, type, two recoloured app screens and the gnome moments. Open it in a browser with `support.js` from the design project's root next to it.

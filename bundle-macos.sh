@@ -9,7 +9,7 @@ fi
 
 # Signed here, not via `dx --codesign`: that flag signs the inner executable
 # only, leaving no CodeResources seal, and the identity is per-developer.
-identity="${GROMI_SIGNING_IDENTITY:-${DISCORDIA_SIGNING_IDENTITY:-}}"
+identity="${GROMI_SIGNING_IDENTITY:-}"
 
 if [[ -n "$identity" ]]; then
   if command -v xmllint >/dev/null 2>&1; then

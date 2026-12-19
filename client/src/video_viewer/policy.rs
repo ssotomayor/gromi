@@ -84,12 +84,10 @@ pub(crate) struct SenderStatus {
 }
 
 pub(crate) const QUALITY_TOPIC: &str = "gromi.screen-quality.v1";
-/// A Discordia publisher's, still read while a call mixes both.
-pub(crate) const LEGACY_QUALITY_TOPIC: &str = "discordia.screen-quality.v1";
 
 /// The `DataReceived` handler's checks: anything malformed is dropped whole.
 pub(crate) fn parse_status(topic: Option<&str>, bytes: &[u8]) -> Option<SenderStatus> {
-    if !matches!(topic, Some(QUALITY_TOPIC | LEGACY_QUALITY_TOPIC)) || bytes.len() > 2048 {
+    if !matches!(topic, Some(QUALITY_TOPIC)) || bytes.len() > 2048 {
         return None;
     }
     let status: Value = serde_json::from_slice(bytes).ok()?;

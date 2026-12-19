@@ -287,24 +287,6 @@ of the signaling URL; missing stats remain unknown. Click Voice for local
 endpoints and route reports from current callers, refreshed every five seconds.
 Only route labels are shared, only within that channel; reports are client telemetry.
 
-## Moving from Discordia
-
-There is no bridge release: a Discordia client looks for `Discordia-*` assets and never sees a Gromi release. Install Gromi by hand once; after that it updates itself.
-
-| What | Where it goes | How |
-|---|---|---|
-| Desktop data (`discordia` or `dioxusfun` config folder) | `gromi` | First launch: renamed, or copied, checked, then switched, with `MOVED-TO-GROMI.txt` left in the old folder |
-| Vault key (keychain `com.discordia.app`) | `com.gromi.app` | Copied and read back on first launch; the old entry stays |
-| `DISCORDIA_*` variables | `GROMI_*` | Read when the `GROMI_*` name is unset or empty, and logged |
-| Server config `/etc/discordia/discordia.toml` | `/etc/gromi/gromi.toml` | Copied at start; read in place if the copy fails |
-| Default data folder `./discordia-data` | `./gromi-data` | Moved when serving; an explicit `data_dir` stays where it is |
-| systemd units, `/var/lib/discordia`, the `discordia` user, `/opt/discordia` compose and volumes | the `gromi` names | `gromi-server setup` finds them and asks; under `--yes` only `--move-discordia` moves them. Old units are disabled, never deleted |
-| Docker images | `ghcr.io/<owner>/gromi-{server,rendezvous,push-relay}` | `discordia-*` images get no new tags: repin |
-| Android | `com.gromi.app`, a new app | It can't read the old app's data. Restore with the 12 words or the Drive backup ("Coming from Discordia?" on first run). Settings start fresh |
-| macOS | bundle `com.gromi.app` | Microphone, camera and screen recording prompt again |
-
-Synced data (Nostr profile, read marks, XP, reactions, call history, backups, links) is written under `gromi` names and read under both. Gromi servers, relays and Signposts accept Discordia logins and signatures. A Gromi client can't log in to a Discordia server, and a device still on Discordia doesn't see what Gromi wrote.
-
 ## Setting up a box
 
 On a Linux x86_64 VPS:
@@ -390,7 +372,6 @@ toolchain and cannot build, so `out/` is produced elsewhere and synced in.
 | `app.usegromi.xyz` | `wss://` gateway proxy to 127.0.0.1:9000 | nginx vhost `app.usegromi.xyz`, WebSocket upgrade, 1 h timeouts, `X-Forwarded-For` set; the gateway runs with `GROMI_TRUSTED_PROXIES=127.0.0.1` |
 | `rendezvous.usegromi.xyz` | plain `ws://…:7700`, no proxy, no TLS | bare A record; the rendezvous must see real peer addresses |
 | `push.usegromi.xyz` | the push relay, HTTPS | nginx vhost to 127.0.0.1:7720, `X-Forwarded-For` set; the relay trusts the bridge gateway it arrives from |
-| `*.discordia.world` | the same four, for Discordia clients and self-hosts | every name above under the old domain, in each `*_PUBLIC_HOSTS` beside the new one; `same_relay` counts both push names as one relay |
 
 DNS is Cloudflare, every record **DNS only**: a proxied record breaks the rendezvous, QUIC and the `wss://` login.
 

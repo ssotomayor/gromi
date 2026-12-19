@@ -7,7 +7,7 @@ import org.junit.Test
 class RendezvousAddressTest {
     @Test
     fun aRendezvousReadsAsItsHostUnlessItsPortIsUnusual() {
-        assertEquals("rendezvous.discordia.world", rendezvousLabel("ws://rendezvous.discordia.world:7700"))
+        assertEquals("rendezvous.usegromi.xyz", rendezvousLabel("ws://rendezvous.usegromi.xyz:7700"))
         assertEquals("r.example", rendezvousLabel("wss://r.example"))
         assertEquals("r.example:7700", rendezvousLabel("wss://r.example:7700"))
         assertEquals("192.168.0.61:7800", rendezvousLabel("ws://192.168.0.61:7800"))
