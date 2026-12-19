@@ -71,6 +71,18 @@ fun menuStats(stats: TrackStats?, pingMs: Int?): List<Stat> {
     }
 }
 
+internal fun estimatedReception(stats: TrackStats?): Pair<VoiceSignal, StringKey>? {
+    if (stats !is TrackStats.Inbound) return null
+    val loss = stats.recentLossPct ?: return null
+    val concealed = stats.concealedPct ?: return null
+    if (loss !in 0.0..<100.0 || concealed !in 0.0..100.0) return null
+    return if (loss >= 1.0 || concealed >= 1.0) {
+        VoiceSignal.Poor to StringKey("Estimated reception: Reduced")
+    } else {
+        VoiceSignal.Good to StringKey("Estimated reception: Good")
+    }
+}
+
 /** `occupant_diagnostics_tooltip`: what tapping the signal bars shows, line by line. */
 fun occupantDiagnostics(signal: VoiceSignal?, stats: TrackStats?, pingMs: Int?, isSelf: Boolean): List<Line> {
     val rated = signal != null && signal != VoiceSignal.Unknown
@@ -87,7 +99,7 @@ fun occupantDiagnostics(signal: VoiceSignal?, stats: TrackStats?, pingMs: Int?, 
             else -> Line(StringKey("Connection: Unavailable"))
         }
     }
-    if (!rated) lines += Line(StringKey("Quality rating: Not reported by server"))
+    if (!rated) lines += Line(estimatedReception(stats)?.second ?: StringKey("Quality rating: Not reported by server"))
     pingMs?.let { lines += Line(StringKey("Server ping: {0} ms"), listOf(it.toString())) }
     when (stats) {
         is TrackStats.Inbound -> {

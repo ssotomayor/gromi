@@ -400,6 +400,8 @@
   "Connection: Receiving audio": ["Conexión: Recibiendo audio", "Conexão: Recebendo áudio", "连接：正在接收音频", "接続：音声を受信中"],
   "Connection: Sending audio": ["Conexión: Enviando audio", "Conexão: Enviando áudio", "连接：正在发送音频", "接続：音声を送信中"],
   "Quality rating: Not reported by server": ["Calidad: El servidor no la informó", "Qualidade: Não informada pelo servidor", "质量评级：服务器未报告", "品質評価：サーバーからの報告なし"],
+  "Estimated reception: Good": ["Recepción estimada: Buena", "Recepção estimada: Boa", "估计接收质量：良好", "推定受信品質：良好"],
+  "Estimated reception: Reduced": ["Recepción estimada: Reducida", "Recepção estimada: Reduzida", "估计接收质量：较差", "推定受信品質：低下"],
   "Server ping: {0} ms": ["Ping al servidor: {0} ms", "Ping ao servidor: {0} ms", "服务器延迟：{0} ms", "サーバー遅延：{0} ms"],
   "Your ping to server: {0} ms": ["Tu ping al servidor: {0} ms", "Seu ping ao servidor: {0} ms", "您对服务器的 ping：{0} 毫秒", "サーバーへの ping: {0} ミリ秒"],
   "Your ping: {0}ms": ["Tu latencia: {0} ms", "Sua latência: {0} ms", "你的延迟：{0} 毫秒", "通信遅延：{0} ミリ秒"],

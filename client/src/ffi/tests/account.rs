@@ -331,6 +331,17 @@ fn requests_the_pane_pictures_and_the_call_panel_go_through_the_exported_core() 
     // The selected conversation counts as unread until the screen says it is on it.
     let channel = inbox.channel_id.clone();
     front.call(front.core.open_dm(channel.clone()));
+    let found = front.call(front.core.search_messages(
+        channel.clone(),
+        SearchQuery {
+            text: "HI FROM".into(),
+            ..Default::default()
+        },
+        0,
+    ));
+    assert_eq!(found.rows.len(), 1);
+    assert_eq!(found.rows[0].content, "hi from ben");
+    assert_eq!(found.rows[0].channel_id, channel);
     front.call(front.core.set_dm_pane_open(false));
     say(&ben, "are you there");
     dm_rows(&front, "unread while the pane is closed", |r| {

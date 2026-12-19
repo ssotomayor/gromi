@@ -48,6 +48,7 @@ import com.gromi.app.ui.components.DxIcons
 import com.gromi.app.ui.components.PressPoint
 import com.gromi.app.ui.components.TouchTarget
 import com.gromi.app.ui.components.trackPress
+import com.gromi.app.ui.voice.estimatedReception
 import com.gromi.app.ui.voice.opensVoiceMenu
 
 /**
@@ -199,7 +200,7 @@ private fun VoiceOccupantRow(occupant: VoiceOccupant, inThisCall: Boolean, actio
             val (label, enabled) = cameraButton(occupant, inThisCall)
             WatchButton(DxIcons.Camera, t(label), occupant.watchingCamera, enabled) { actions.onWatchCamera(occupant.pubkey) }
         }
-        occupant.signal?.let { signal -> SignalButton(signal, occupant.isSelf) { at -> actions.onSignal(occupant.pubkey, at) } }
+        occupant.signal?.let { signal -> SignalButton(signal, occupant) { at -> actions.onSignal(occupant.pubkey, at) } }
     }
 }
 
@@ -283,15 +284,16 @@ private fun AnchoredIconButton(icon: ImageVector, label: String, tint: Color, on
 
 /** `VoiceQualitySignal`: bars by health; a tap shows the diagnostics its tooltip held. */
 @Composable
-private fun SignalButton(signal: VoiceSignal, isSelf: Boolean, onClick: (Offset) -> Unit) {
+private fun SignalButton(signal: VoiceSignal, occupant: VoiceOccupant, onClick: (Offset) -> Unit) {
     val colors = Gromi.colors
-    val (icon, tint) = when (signal) {
+    val estimate = if (signal == VoiceSignal.Unknown) estimatedReception(occupant.stats) else null
+    val (icon, tint) = when (estimate?.first ?: signal) {
         VoiceSignal.Excellent, VoiceSignal.Good -> DxIcons.SignalGood to colors.success
         VoiceSignal.Poor -> DxIcons.SignalPoor to colors.warn
         VoiceSignal.Lost -> DxIcons.SignalLost to colors.danger
         VoiceSignal.Unknown -> DxIcons.SignalGood to colors.textDim
     }
     Box(Modifier.alpha(0.7f)) {
-        AnchoredIconButton(icon, t(signalLabel(signal, isSelf)), tint, onClick)
+        AnchoredIconButton(icon, t(estimate?.second ?: signalLabel(signal, occupant.isSelf)), tint, onClick)
     }
 }

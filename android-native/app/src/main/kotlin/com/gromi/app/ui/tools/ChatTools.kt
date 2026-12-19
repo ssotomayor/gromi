@@ -47,7 +47,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gromi.app.i18n.LocalI18n
 import com.gromi.app.i18n.t
-import com.gromi.app.model.Member
 import com.gromi.app.model.MessageRow
 import com.gromi.app.theme.DisplayFamily
 import com.gromi.app.theme.DisplayTracking
@@ -83,9 +82,10 @@ fun ChatToolsPanel(
     tools: ToolsViewModel,
     channelId: String,
     channelName: String,
-    members: List<Member>,
+    authors: List<Pair<String, String>>,
     customEmoji: Set<String>,
     results: ResultActions,
+    isDm: Boolean,
 ) {
     val panel = tools.panel ?: return
     val colors = Gromi.colors
@@ -103,7 +103,7 @@ fun ChatToolsPanel(
                     modifier = Modifier.semantics { heading() },
                 )
                 val count = tools.results?.rows?.size
-                SectionLabel(if (pins && count != null) "# $channelName · $count" else "# $channelName")
+                SectionLabel(if (isDm) channelName else if (pins && count != null) "# $channelName · $count" else "# $channelName")
             }
             IconAction(DxIcons.Close, t("Close"), onClick = tools::closePanel, iconSize = 22.dp)
         }
@@ -112,7 +112,7 @@ fun ChatToolsPanel(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             tools.toolError?.let { ErrorLine(it) }
-            if (!pins) SearchFormView(tools, channelId, members)
+            if (!pins) SearchFormView(tools, channelId, authors, isDm)
             Results(tools, channelId, pins, customEmoji, results)
         }
     }
@@ -129,7 +129,7 @@ private fun ErrorLine(message: String) {
 }
 
 @Composable
-private fun SearchFormView(tools: ToolsViewModel, channelId: String, members: List<Member>) {
+private fun SearchFormView(tools: ToolsViewModel, channelId: String, authors: List<Pair<String, String>>, isDm: Boolean) {
     val colors = Gromi.colors
     val form = tools.search
     val run = { tools.runSearch(channelId, 0, onlyPins = false) }
@@ -145,8 +145,8 @@ private fun SearchFormView(tools: ToolsViewModel, channelId: String, members: Li
         val anyAuthor = t("Any author")
         SelectField(
             description = anyAuthor,
-            current = members.firstOrNull { it.pubkey == form.author }?.username ?: anyAuthor,
-            options = listOf("" to anyAuthor) + members.map { it.pubkey to it.username },
+            current = authors.firstOrNull { it.first == form.author }?.second ?: anyAuthor,
+            options = listOf("" to anyAuthor) + authors,
             onPick = { tools.editSearch(form.copy(author = it)) },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -163,7 +163,7 @@ private fun SearchFormView(tools: ToolsViewModel, channelId: String, members: Li
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             CheckRow(t("Has attachment"), form.hasAttachment, { tools.editSearch(form.copy(hasAttachment = it)) }, Modifier.weight(1f), size = 12f)
-            CheckRow(t("Pinned"), form.pinnedOnly, { tools.editSearch(form.copy(pinnedOnly = it)) }, Modifier.weight(1f), size = 12f)
+            if (!isDm) CheckRow(t("Pinned"), form.pinnedOnly, { tools.editSearch(form.copy(pinnedOnly = it)) }, Modifier.weight(1f), size = 12f)
         }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             ToneButton(t("Search"), run, tone = com.gromi.app.ui.components.ButtonTone.Soft)
@@ -260,6 +260,8 @@ private fun ResultRow(row: MessageRow, customEmoji: Set<String>, labelPinned: Bo
             }
         }
         Column(Modifier.padding(end = 8.dp)) {
+            val file = row.directFileName ?: row.dmImage?.name
+            if (file != null) Text(file, color = colors.textMuted, fontSize = 13.sp)
             if (row.nodes.isNotEmpty()) MessageContent(row, customEmoji, null, actions.onLink)
             if (labelPinned && row.pinned) Text(t("📌 Pinned"), color = colors.textDim, fontSize = 12.sp)
         }

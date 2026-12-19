@@ -139,7 +139,9 @@ private fun Conversation(window: ChatWindow, vm: ChatViewModel, nav: ChatNav, mo
     val members by core.members.collectAsStateWithLifecycle()
     val guildId = selection.guildId.takeIf { !window.isDm }
     val toolsShown = !window.isDm && window.stickers
-    val toolPanel = tools.panel?.takeIf { toolsShown && tools.panelChannel == window.channelId }
+    val toolPanel = tools.panel?.takeIf {
+        tools.panelChannel == window.channelId && (toolsShown || (window.isDm && it == ToolPanel.Search))
+    }
     BackEntry(BackPriority.OVERLAY, enabled = toolPanel != null) { tools.closePanel() }
     val customEmoji = remember(window.customEmoji) { window.customEmoji.mapTo(HashSet()) { it.shortcode } }
     val pictures = remember(window.customEmoji) { window.customEmoji.associate { it.shortcode to it.media } }
@@ -203,6 +205,7 @@ private fun Conversation(window: ChatWindow, vm: ChatViewModel, nav: ChatNav, mo
                 Header(window, nav) {
                     if (window.isDm) {
                         window.dmPeer?.let { CallButton(calls, it) }
+                        IconAction(DxIcons.Search, t("Search messages"), { tools.toggle(window.channelId, ToolPanel.Search) }, iconSize = 22.dp)
                         IconAction(DxIcons.Bookmark, t("Saved messages"), tools::openBookmarks, iconSize = 22.dp)
                     } else {
                         if (guildId != null) GuildEventsButton(core, guildId) { tools.openEvents(guildId) }
@@ -308,7 +311,13 @@ private fun Conversation(window: ChatWindow, vm: ChatViewModel, nav: ChatNav, mo
                 )
             }
             if (toolPanel != null) {
-                ChatToolsPanel(tools, window.channelId, window.name, members, customEmoji, results)
+                val authors = if (window.isDm) {
+                    val me by core.activeIdentity.collectAsStateWithLifecycle()
+                    listOfNotNull(window.dmPeer?.let { it to window.name }, me?.let { it.pubkey to it.displayName })
+                } else {
+                    members.map { it.pubkey to it.username }
+                }
+                ChatToolsPanel(tools, window.channelId, window.name, authors, customEmoji, results, window.isDm)
             }
             if (sheet) {
                 ChatSheet(
@@ -505,7 +514,7 @@ private fun MarkReadWhileShown(window: ChatWindow, vm: ChatViewModel) {
     }
 }
 
-/** A channel: back, its name over the guild's, then its tools. A DM: back, the person, then Call and Saved. */
+/** A channel: back, its name over the guild's, then its tools. A DM: back, the person, then Call, Search and Saved. */
 @Composable
 private fun Header(window: ChatWindow, nav: ChatNav, tools: @Composable RowScope.() -> Unit) {
     val colors = Gromi.colors

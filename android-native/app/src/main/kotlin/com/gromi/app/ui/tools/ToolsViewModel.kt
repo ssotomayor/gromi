@@ -22,6 +22,7 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -116,6 +117,7 @@ class ToolsViewModel(
         searching = true
         searchJob = viewModelScope.launch {
             val answer = if (onlyPins) core.pinnedMessages(channelId, offset) else core.searchMessages(channelId, query, offset)
+            coroutineContext.ensureActive()
             answer
                 .onSuccess { results = it }
                 .onFailure { toolError = it.message ?: it.toString() }

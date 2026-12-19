@@ -1491,6 +1491,29 @@ fn ScreenShareStatsRow(
     }
 }
 
+fn estimated_reception(
+    stats: Option<crate::state::TrackStats>,
+) -> Option<crate::state::ConnectionHealth> {
+    use crate::state::{ConnectionHealth, TrackStats};
+    let TrackStats::Inbound {
+        recent_loss_pct: Some(loss),
+        concealed_pct: Some(concealed),
+        ..
+    } = stats?
+    else {
+        return None;
+    };
+    if !(0.0..100.0).contains(&loss) || !(0.0..=100.0).contains(&concealed) {
+        return None;
+    }
+    // Match the voice diagnostics warning thresholds. Ping measures our route, not theirs.
+    Some(if loss >= 1.0 || concealed >= 1.0 {
+        ConnectionHealth::Poor
+    } else {
+        ConnectionHealth::Good
+    })
+}
+
 fn occupant_diagnostics_tooltip(
     health: Option<crate::state::ConnectionHealth>,
     stats: Option<crate::state::TrackStats>,
@@ -1529,10 +1552,15 @@ fn occupant_diagnostics_tooltip(
     };
     lines.push(quality_desc);
     if health.is_none() {
-        lines.push(crate::i18n::text(
-            "Quality rating: Not reported by server",
-            &[],
-        ));
+        lines.push(match estimated_reception(stats) {
+            Some(crate::state::ConnectionHealth::Good) => {
+                crate::i18n::text("Estimated reception: Good", &[])
+            }
+            Some(crate::state::ConnectionHealth::Poor) => {
+                crate::i18n::text("Estimated reception: Reduced", &[])
+            }
+            _ => crate::i18n::text("Quality rating: Not reported by server", &[]),
+        });
     }
 
     if let Some(ping) = ping_ms {
@@ -1638,7 +1666,7 @@ pub(super) fn VoiceQualitySignal(
     ping_ms: Option<u32>,
     is_self: bool,
 ) -> Element {
-    let (signal_icon, signal_color) = match health {
+    let (signal_icon, signal_color) = match health.or_else(|| estimated_reception(stats)) {
         Some(crate::state::ConnectionHealth::Excellent | crate::state::ConnectionHealth::Good) => {
             (crate::features::icons::SIGNAL_GOOD, "text-[var(--success)]")
         }
@@ -2569,7 +2597,7 @@ mod tests {
         };
         let text = occupant_diagnostics_tooltip(None, Some(stats), Some(41), false);
         assert!(text.contains("Connection: Receiving audio"));
-        assert!(text.contains("Quality rating: Not reported by server"));
+        assert!(text.contains("Estimated reception: Good"));
         assert!(text.contains("Loss: 0.0% recent"));
         assert!(!text.contains("Connection: Unavailable"));
         let reported = occupant_diagnostics_tooltip(
@@ -2579,8 +2607,31 @@ mod tests {
             false,
         );
         assert!(reported.contains("Connection: Reduced"));
+        assert!(!reported.contains("Estimated reception"));
         assert!(!reported.contains("Receiving audio"));
         assert!(!reported.contains("Not reported"));
+    }
+
+    #[test]
+    fn reception_estimates_require_recent_measurements() {
+        let estimate = |loss, concealed| {
+            estimated_reception(Some(crate::state::TrackStats::Inbound {
+                loss_pct: 0.0,
+                recent_loss_pct: loss,
+                concealed_pct: concealed,
+                discarded_packets: None,
+                jitter_ms: 14.0,
+                buffer_ms: 60.0,
+                concealment_events: 0,
+            }))
+        };
+        use crate::state::ConnectionHealth::Poor;
+        assert_eq!(estimate(Some(1.0), Some(0.0)), Some(Poor));
+        assert_eq!(estimate(Some(0.0), Some(2.0)), Some(Poor));
+        assert_eq!(estimate(None, Some(0.0)), None);
+        assert_eq!(estimate(Some(0.0), None), None);
+        assert_eq!(estimate(Some(100.0), Some(0.0)), None);
+        assert_eq!(estimate(Some(0.0), Some(f32::NAN)), None);
     }
 
     #[test]

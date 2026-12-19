@@ -103,13 +103,25 @@ class VoiceLogicTest {
         val stats = inbound(0.0, 0.0, 1.0, 32.0, 0.0)
         val text = text(occupantDiagnostics(VoiceSignal.Unknown, stats, 41, isSelf = false))
         assertTrue(text.contains("Connection: Receiving audio"))
-        assertTrue(text.contains("Quality rating: Not reported by server"))
+        assertTrue(text.contains("Estimated reception: Good"))
         assertTrue(text.contains("Loss: 0.0% recent"))
         assertFalse(text.contains("Connection: Unavailable"))
         val reported = text(occupantDiagnostics(VoiceSignal.Poor, stats, 41, isSelf = false))
         assertTrue(reported.contains("Connection: Reduced"))
+        assertFalse(reported.contains("Estimated reception"))
         assertFalse(reported.contains("Receiving audio"))
         assertFalse(reported.contains("Not reported"))
+    }
+
+    @Test
+    fun onlyRecentMeasurementsCanEstimateReception() {
+        val stats = inbound(0.0, 0.0, 14.0, 60.0, 0.0)
+        assertEquals(VoiceSignal.Good, estimatedReception(stats)?.first)
+        assertEquals(VoiceSignal.Poor, estimatedReception(stats.copy(recentLossPct = 1.0))?.first)
+        assertEquals(VoiceSignal.Poor, estimatedReception(stats.copy(concealedPct = 2.0))?.first)
+        assertNull(estimatedReception(stats.copy(recentLossPct = null)))
+        assertNull(estimatedReception(stats.copy(recentLossPct = 100.0)))
+        assertNull(estimatedReception(stats.copy(concealedPct = Double.NaN)))
     }
 
     @Test
