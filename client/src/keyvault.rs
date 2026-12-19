@@ -21,7 +21,9 @@ pub const LOG_N: u8 = 16;
 #[cfg(test)]
 pub const LOG_N: u8 = 8;
 
+#[cfg(not(target_os = "android"))]
 const SERVICE: &str = "com.gromi.app";
+#[cfg(not(target_os = "android"))]
 const ACCOUNT: &str = "identity-vault";
 const BACKEND_MARKER: &str = "vault.backend";
 const KEY_FILE: &str = "vault.key";

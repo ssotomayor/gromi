@@ -105,7 +105,6 @@ mod invites;
 mod keyvault;
 mod known_servers;
 mod left_off;
-#[cfg(not(target_os = "android"))]
 mod leveling;
 #[cfg(test)]
 #[path = "../../vendor/livekit/src/rtc_engine/start_bitrate.rs"]
