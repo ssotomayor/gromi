@@ -965,6 +965,31 @@ impl Store {
         Ok(())
     }
 
+    /// A kick takes the member's roles and experience with them; leaving
+    /// keeps the experience for a return.
+    pub async fn kick_member(&self, guild_id: Id, pubkey: &str) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        Self::remove_seat(&mut tx, guild_id, pubkey).await?;
+        tx.commit().await
+    }
+
+    async fn remove_seat(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        guild_id: Id,
+        pubkey: &str,
+    ) -> Result<()> {
+        for table in ["members", "guild_xp"] {
+            sqlx::query(&format!(
+                "DELETE FROM {table} WHERE guild_id = ? AND pubkey = ?"
+            ))
+            .bind(guild_id.to_string())
+            .bind(pubkey)
+            .execute(&mut **tx)
+            .await?;
+        }
+        Ok(())
+    }
+
     pub async fn ban_member(&self, guild_id: Id, pubkey: &str) -> Result<()> {
         let mut tx = self.pool.begin().await?;
         sqlx::query("INSERT INTO bans (guild_id, pubkey) VALUES (?, ?) ON CONFLICT DO NOTHING")
@@ -972,11 +997,7 @@ impl Store {
             .bind(pubkey)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("DELETE FROM members WHERE guild_id = ? AND pubkey = ?")
-            .bind(guild_id.to_string())
-            .bind(pubkey)
-            .execute(&mut *tx)
-            .await?;
+        Self::remove_seat(&mut tx, guild_id, pubkey).await?;
         tx.commit().await
     }
 

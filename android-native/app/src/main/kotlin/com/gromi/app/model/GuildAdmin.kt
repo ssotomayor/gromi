@@ -63,6 +63,7 @@ data class SettingsAbilities(
     val ban: Boolean = false,
     /** Only the owner may grant Manage Roles and Manage Guild. */
     val owner: Boolean = false,
+    val kick: Boolean = false,
 )
 
 /** `protocol::JoinGate`. */

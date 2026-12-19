@@ -37,6 +37,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gromi.app.model.AuditRow
 import com.gromi.app.model.Channel
+import com.gromi.app.ui.components.ButtonTone
 import com.gromi.app.ui.components.ToneButton
 import com.gromi.app.ui.components.dashedBorder
 import com.gromi.app.i18n.LocalI18n
@@ -62,6 +63,7 @@ import com.gromi.app.ui.components.SectionLabel
 import com.gromi.app.theme.Gromi
 import com.gromi.app.theme.MonoFamily
 import com.gromi.app.ui.components.DxTextField
+import com.gromi.app.ui.workspace.pubkeyFromInput
 import com.gromi.app.ui.workspace.truncatePubkey
 
 /** Overview: the name, the description, the icon and the banner. */
@@ -187,6 +189,7 @@ internal fun ModerationPage(vm: GuildSettingsViewModel, settings: GuildSettings,
         names = settings.bans.associate { it.pubkey to it.username } + vm.core.membersOf(settings.guildId).associate { it.pubkey to it.name }
     }
     SectionPage(info.title, onBack, subtitle = info.blurb) {
+        if (settings.can.kick || settings.can.ban) ByKeySection(vm, settings, names)
         if (settings.can.ban) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel(t("Bans"))
@@ -220,6 +223,56 @@ internal fun ModerationPage(vm: GuildSettingsViewModel, settings: GuildSettings,
                 Column {
                     for (entry in settings.audit) AuditItem(entry, settings, names, channels)
                 }
+            }
+        }
+    }
+}
+
+private enum class ByKey { Kick, Ban }
+
+/** Kick or ban by npub, for someone the member list doesn't show: a ban also holds for a key that never joined. */
+@Composable
+private fun ByKeySection(vm: GuildSettingsViewModel, settings: GuildSettings, names: Map<String, String>) {
+    val colors = Gromi.colors
+    val i18n = LocalI18n.current
+    var input by rememberSaveable { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf<Pair<ByKey, String>?>(null) }
+    fun ask(action: ByKey) {
+        pubkeyFromInput(input).fold({ error = null; confirm = action to it }, { error = it.message.orEmpty() })
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(t("Kick or ban by key"))
+        val pending = confirm
+        if (pending == null) {
+            DxTextField(
+                value = input,
+                onValueChange = { input = it; error = null },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = t("npub1… or hex key"),
+                fontFamily = MonoFamily,
+            )
+            error?.let { Text(i18n.message(it), color = colors.danger, fontSize = 12.sp) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (settings.can.kick) ToneButton(t("Kick"), { ask(ByKey.Kick) })
+                if (settings.can.ban) ToneButton(t("Ban"), { ask(ByKey.Ban) }, tone = ButtonTone.Danger)
+            }
+        } else {
+            val (action, key) = pending
+            val ban = action == ByKey.Ban
+            val name = names[key] ?: truncatePubkey(key)
+            Text(
+                if (ban) t("Ban {0}? They lose their roles, level and rank here, and can't rejoin, even by invite.", name) else t("Kick {0}? They lose their roles, level and rank here. They can rejoin later, starting over.", name),
+                color = colors.textMuted,
+                fontSize = 14.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ToneButton(if (ban) t("Ban") else t("Kick"), {
+                    if (ban) vm.core.ban(settings.guildId, key) else vm.core.kick(settings.guildId, key)
+                    input = ""
+                    confirm = null
+                }, tone = ButtonTone.Danger)
+                ToneButton(t("Cancel"), { confirm = null })
             }
         }
     }

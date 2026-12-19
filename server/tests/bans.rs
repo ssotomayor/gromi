@@ -172,3 +172,41 @@ async fn bans_stored_before_keys_were_checked_are_lifted_by_unban() {
         "the unban outlasts a restart"
     );
 }
+
+#[tokio::test]
+async fn kick_and_ban_take_the_guild_rank_but_leaving_keeps_it() {
+    use gromi_server::protocol::XpChange;
+    let f = Fixture::new().await;
+    let gid = f.guild.id;
+    let member = User {
+        pubkey: key(7),
+        username: "Member".into(),
+    };
+    let ranked = || async {
+        f.state.join_guild(gid, &member).await.unwrap();
+        f.state
+            .adjust_xp(gid, &member.pubkey, XpChange::Set(500), &f.owner.pubkey)
+            .await
+            .unwrap();
+    };
+
+    ranked().await;
+    f.state.leave_guild(gid, &member.pubkey).await.unwrap();
+    assert_eq!(f.state.xp_of(gid, &member.pubkey), 500);
+
+    f.state.join_guild(gid, &member).await.unwrap();
+    f.state
+        .kick_member(gid, &member.pubkey, &f.owner.pubkey)
+        .await
+        .unwrap();
+    assert_eq!(f.state.xp_of(gid, &member.pubkey), 0);
+    assert_eq!(open(&f.dir).await.xp_of(gid, &member.pubkey), 0);
+
+    ranked().await;
+    f.state
+        .ban_member(gid, &member.pubkey, &f.owner.pubkey)
+        .await
+        .unwrap();
+    assert_eq!(f.state.xp_of(gid, &member.pubkey), 0);
+    assert_eq!(open(&f.dir).await.xp_of(gid, &member.pubkey), 0);
+}

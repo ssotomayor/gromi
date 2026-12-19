@@ -87,6 +87,8 @@ pub struct SettingsAbilities {
     pub ban: bool,
     /// Only the owner may grant Manage Roles and Manage Guild.
     pub owner: bool,
+    /// Kick Members: Kick by key shows.
+    pub kick: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -967,6 +969,7 @@ pub(crate) fn guild_settings(
             sounds: can.sounds,
             ban: can.ban,
             owner: can.owner,
+            kick: can.kick,
         },
         draft: draft_record(&Draft::of(g, limits)),
         limits: SettingsLimits {

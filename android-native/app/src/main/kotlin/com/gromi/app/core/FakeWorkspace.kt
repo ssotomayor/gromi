@@ -243,6 +243,11 @@ internal class FakeWorkspace(
         return (seed.owner ?: me()?.pubkey) == me()?.pubkey || Perm.Ban in seed.perms
     }
 
+    fun canKick(guildId: String): Boolean {
+        val seed = guildSeeds.firstOrNull { it.id == guildId } ?: return false
+        return (seed.owner ?: me()?.pubkey) == me()?.pubkey || Perm.Kick in seed.perms
+    }
+
     fun isPublic(guildId: String): Boolean = guildSeeds.firstOrNull { it.id == guildId }?.public == true
 
     // Channels.

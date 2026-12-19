@@ -116,7 +116,7 @@ class GuildAdminMappingTest {
                 guildId = "g1",
                 name = "Makers",
                 tabs = listOf(FfiTabInfo(FfiGuildTab.SOUNDBOARD, "Soundboard", "Sounds")),
-                can = FfiSettingsAbilities(manage = true, roles = false, emojis = true, sounds = true, ban = false, owner = false),
+                can = FfiSettingsAbilities(manage = true, roles = false, emojis = true, sounds = true, ban = false, owner = false, kick = false),
                 draft = draft,
                 limits = limits,
                 imageHelp = "PNG or JPEG",

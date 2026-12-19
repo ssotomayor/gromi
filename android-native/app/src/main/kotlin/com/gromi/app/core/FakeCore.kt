@@ -1027,7 +1027,10 @@ class FakeCore private constructor(
 
     override suspend fun membersOf(guildId: String): List<Member> = workspace.membersOf(guildId)
     override fun kick(guildId: String, pubkey: String) = workspace.removeMember(guildId, pubkey)
-    override fun ban(guildId: String, pubkey: String) = workspace.removeMember(guildId, pubkey)
+    override fun ban(guildId: String, pubkey: String) {
+        workspace.removeMember(guildId, pubkey)
+        admin.ban(guildId, pubkey)
+    }
 
     override fun setRole(guildId: String, pubkey: String, roleId: String, assigned: Boolean) {
         workspace.setRole(guildId, pubkey, roleId, assigned)

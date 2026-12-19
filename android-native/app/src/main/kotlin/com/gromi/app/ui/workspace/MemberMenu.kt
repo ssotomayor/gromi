@@ -77,14 +77,8 @@ fun MemberMenu(member: Member, at: Offset, mode: Overlay.MemberMenu.Mode, roles:
         Box(Modifier.height(4.dp))
         when (mode) {
             Overlay.MemberMenu.Mode.Menu -> MenuItems(member, roles, actions)
-            // The verdict and its warning are English in `members.rs` too: format!, not text().
-            Overlay.MemberMenu.Mode.Kick -> Confirm(t("Kick"), "${member.name}? They can rejoin later.", actions.onKick, actions.onClose)
-            Overlay.MemberMenu.Mode.Ban -> Confirm(
-                t("Ban"),
-                "${member.name}? They won't be able to rejoin, even by invite.",
-                actions.onBan,
-                actions.onClose,
-            )
+            Overlay.MemberMenu.Mode.Kick -> Confirm(t("Kick"), t("Kick {0}? They lose their roles, level and rank here. They can rejoin later, starting over.", member.name), actions.onKick, actions.onClose)
+            Overlay.MemberMenu.Mode.Ban -> Confirm(t("Ban"), t("Ban {0}? They lose their roles, level and rank here, and can't rejoin, even by invite.", member.name), actions.onBan, actions.onClose)
             Overlay.MemberMenu.Mode.AdjustXp -> XpAdjust(member, actions)
         }
     }
@@ -144,9 +138,9 @@ private fun RoleTicks(member: Member, roles: List<GuildRole>, onRole: (String, B
 }
 
 @Composable
-private fun Confirm(verb: String, rest: String, onYes: () -> Unit, onNo: () -> Unit) {
+private fun Confirm(verb: String, question: String, onYes: () -> Unit, onNo: () -> Unit) {
     val colors = Gromi.colors
-    PopupNote("$verb $rest")
+    PopupNote(question)
     PopupButtons {
         PopupButton(verb, colors.danger, bordered = true, onClick = onYes)
         PopupButton(t("Cancel"), colors.textDim, bordered = false, onClick = onNo)
