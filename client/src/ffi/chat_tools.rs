@@ -38,7 +38,7 @@ pub struct FileLimits {
 
 #[uniffi::export]
 impl Core {
-    /// One page of a channel's matches; answers once the server does, or fails after 30 s.
+    /// DMs use only the selected conversation's local history, even while connected to a server.
     pub async fn search_messages(
         &self,
         channel_id: String,
@@ -68,7 +68,6 @@ impl Core {
         offset: u32,
         only_pins: bool,
     ) -> Answer<SearchResults> {
-        let channel = id(&channel_id)?;
         self.run(move |inner| async move {
             let form = Form {
                 text: query.text,
@@ -79,21 +78,31 @@ impl Core {
                 pins: query.pinned_only,
             };
             let query = crate::message_search::query(&form, only_pins)?;
-            let (state, gateway) = (inner.state()?, inner.gateway()?);
-            let request = uuid::Uuid::new_v4();
-            gateway.send(crate::message_search::request(
-                channel, request, offset, query,
-            ));
-            let mut changes = state.changes();
-            let deadline = tokio::time::Instant::now() + PATIENCE;
-            let found = loop {
-                if let Some(found) = crate::message_search::results(&state.peek(), channel, request)
-                {
-                    break found;
+            let state = inner.state()?;
+            let channel = id(&channel_id)?;
+            let found = if state.peek().dm_of(channel).is_some() {
+                crate::message_search::dm_results(&state.peek(), channel, &query, offset)
+            } else {
+                if !state.peek().channels.iter().any(|c| c.id == channel) {
+                    return Err(NO_SESSION.into());
                 }
-                match tokio::time::timeout_at(deadline, changes.changed()).await {
-                    Ok(Ok(())) => {}
-                    _ => return Err(STALLED.into()),
+                let gateway = inner.gateway()?;
+                let request = uuid::Uuid::new_v4();
+                gateway.send(crate::message_search::request(
+                    channel, request, offset, query,
+                ));
+                let mut changes = state.changes();
+                let deadline = tokio::time::Instant::now() + PATIENCE;
+                loop {
+                    if let Some(found) =
+                        crate::message_search::results(&state.peek(), channel, request)
+                    {
+                        break found;
+                    }
+                    match tokio::time::timeout_at(deadline, changes.changed()).await {
+                        Ok(Ok(())) => {}
+                        _ => return Err(STALLED.into()),
+                    }
                 }
             };
             let account = inner.account()?;

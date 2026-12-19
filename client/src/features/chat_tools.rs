@@ -22,16 +22,9 @@ pub(super) fn ChatTools(channel_id: Id, pins_asked: ReadSignal<u32>) -> Element 
     let mut pins = use_signal(|| false);
     let mut offset = use_signal(|| 0_u32);
     let mut request = use_signal(|| None::<Id>);
+    let mut local_results = use_signal(|| None::<Vec<crate::protocol::Message>>);
     let mut error = use_signal(|| None::<String>);
-    let guild_id = state
-        .read()
-        .channels
-        .iter()
-        .find(|c| c.id == channel_id)
-        .map(|c| c.guild_id);
-    let Some(guild_id) = guild_id else {
-        return rsx! {};
-    };
+    let is_dm = state.read().dm_of(channel_id).is_some();
     let search_gateway = gateway.clone();
     let search = move |page: u32, only_pins: bool| {
         let form = crate::message_search::Form {
@@ -49,10 +42,19 @@ pub(super) fn ChatTools(channel_id: Id, pins_asked: ReadSignal<u32>) -> Element 
                 return;
             }
         };
-        let id = uuid::Uuid::new_v4();
-        request.set(Some(id));
         offset.set(page);
         error.set(None);
+        if is_dm {
+            local_results.set(Some(crate::message_search::dm_results(
+                &state.peek(),
+                channel_id,
+                &query,
+                page,
+            )));
+            return;
+        }
+        let id = uuid::Uuid::new_v4();
+        request.set(Some(id));
         search_gateway.send(crate::message_search::request(channel_id, id, page, query));
         spawn(async move {
             tokio::time::sleep(crate::message_search::PATIENCE).await;
@@ -63,14 +65,29 @@ pub(super) fn ChatTools(channel_id: Id, pins_asked: ReadSignal<u32>) -> Element 
             }
         });
     };
-    let results =
-        request().and_then(|id| crate::message_search::results(&state.read(), channel_id, id));
-    let members: Vec<_> = state
-        .read()
-        .members_of(guild_id)
-        .into_iter()
-        .cloned()
-        .collect();
+    let results = if is_dm {
+        local_results()
+    } else {
+        request().and_then(|id| crate::message_search::results(&state.read(), channel_id, id))
+    };
+    let authors: Vec<_> = {
+        let s = state.read();
+        if let Some(dm) = s.dm_of(channel_id) {
+            let peer = &dm.other_pubkey;
+            let mut authors = vec![(peer.clone(), s.display_name(peer))];
+            if let Some(me) = &s.identity {
+                authors.push((me.pubkey.clone(), me.display_name.clone()));
+            }
+            authors
+        } else if let Some(channel) = s.channels.iter().find(|c| c.id == channel_id) {
+            s.members_of(channel.guild_id)
+                .into_iter()
+                .map(|m| (m.user.pubkey.clone(), m.user.username.clone()))
+                .collect()
+        } else {
+            return rsx! {};
+        }
+    };
     let title = match panel() {
         "search" => "Search messages",
         "pins" => "Pinned messages",
@@ -126,7 +143,7 @@ pub(super) fn ChatTools(channel_id: Id, pins_asked: ReadSignal<u32>) -> Element 
                 class: "dxf-pop-in absolute z-30 flex flex-col bg-[var(--panel-solid)] border border-[var(--border)] rounded-xl shadow-lg text-xs text-[var(--text)]",
                 style: "top: 3.25rem; right: 0.75rem; width: min(30rem, calc(100% - 1.5rem)); max-height: 70%;",
                 div { class: "h-10 px-3 flex items-center justify-between border-b border-[var(--border)] shrink-0",
-                    span { class: "text-[11px] uppercase tracking-wider text-[var(--text-dim)]", "{title}" }
+                    span { class: "text-[11px] uppercase tracking-wider text-[var(--text-dim)]", {crate::i18n::label(title)} }
                     button {
                         r#type: "button",
                         class: "w-7 h-7 flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-white/[0.04] transition-colors",
@@ -142,7 +159,7 @@ pub(super) fn ChatTools(channel_id: Id, pins_asked: ReadSignal<u32>) -> Element 
                             onsubmit: { let mut search = search.clone(); move |e: FormEvent| { e.prevent_default(); search(0, false); } },
                             select { class: INPUT, value: author(), onchange: move |e| author.set(e.value()),
                                 option { value: "", {crate::i18n::text("Any author", &[])} }
-                                for member in members { option { value: member.user.pubkey.clone(), "{member.user.username}" } }
+                                for (key, name) in authors { option { value: key, "{name}" } }
                             }
                             div { class: "flex gap-2",
                                 label { class: "flex-1 min-w-0 flex flex-col gap-1 text-[var(--text-dim)]", {crate::i18n::text("From (UTC)", &[])},
@@ -154,9 +171,11 @@ pub(super) fn ChatTools(channel_id: Id, pins_asked: ReadSignal<u32>) -> Element 
                                 label { class: "flex items-center gap-1.5 cursor-pointer",
                                     input { r#type: "checkbox", style: "accent-color: var(--accent);", checked: files(), onchange: move |e| files.set(e.checked()) }
                                     {crate::i18n::text("Has attachment", &[])} }
-                                label { class: "flex items-center gap-1.5 cursor-pointer",
-                                    input { r#type: "checkbox", style: "accent-color: var(--accent);", checked: pins(), onchange: move |e| pins.set(e.checked()) }
-                                    {crate::i18n::text("Pinned", &[])} }
+                                if !is_dm {
+                                    label { class: "flex items-center gap-1.5 cursor-pointer",
+                                        input { r#type: "checkbox", style: "accent-color: var(--accent);", checked: pins(), onchange: move |e| pins.set(e.checked()) }
+                                        {crate::i18n::text("Pinned", &[])} }
+                                }
                                 button { r#type: "submit", class: "dxf-cta dxf-btn-sm ml-auto", {crate::i18n::text("Search", &[])} }
                             }
                         }
