@@ -690,13 +690,53 @@ fn settings_path() -> std::path::PathBuf {
 
 pub fn load_or_default() -> ClientSettings {
     let path = settings_path();
-    match std::fs::read_to_string(&path) {
+    let mut settings = match std::fs::read_to_string(&path) {
         Ok(content) => parse(&content).unwrap_or_else(|| {
             tracing::warn!(path = %path.display(), "settings file unreadable; starting from defaults");
             ClientSettings::default()
         }),
         Err(_) => ClientSettings::default(),
+    };
+    if move_signpost(&mut settings) {
+        tracing::info!("moved the saved Signpost to {}", MOVED_SIGNPOST.1);
+        save(&settings);
     }
+    settings
+}
+
+// The VPS no longer answers to the old name; drop this after one release (#697).
+const MOVED_SIGNPOST: (&str, &str) = ("rendezvous.discordia.world", "rendezvous.usegromi.xyz");
+
+fn move_signpost(settings: &mut ClientSettings) -> bool {
+    let moved = |url: &str| {
+        let parts = split_rendezvous(url)?;
+        let secure = parts.secure.unwrap_or(false);
+        let port = parts.port.unwrap_or(default_rendezvous_port(secure));
+        parts
+            .host
+            .eq_ignore_ascii_case(MOVED_SIGNPOST.0)
+            .then(|| rendezvous_url(secure, MOVED_SIGNPOST.1, port))
+    };
+    let mut changed = false;
+    let mut servers: Vec<String> = Vec::new();
+    for url in std::mem::take(&mut settings.rendezvous_servers) {
+        let url = match moved(&url) {
+            Some(new) => {
+                changed = true;
+                new
+            }
+            None => url,
+        };
+        if !servers.contains(&url) {
+            servers.push(url);
+        }
+    }
+    settings.rendezvous_servers = servers;
+    if let Some(new) = settings.publish_rendezvous.as_deref().and_then(moved) {
+        settings.publish_rendezvous = Some(new);
+        changed = true;
+    }
+    changed
 }
 
 /// One field that no longer parses costs that field, not the file: a whole-file
@@ -793,6 +833,59 @@ fn write_to(path: &std::path::Path, settings: &ClientSettings) -> Result<(), Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_old_signpost_becomes_the_new_one_and_nothing_else_moves() {
+        let mut settings = ClientSettings {
+            rendezvous_servers: vec![
+                "ws://rendezvous.discordia.world:7700".into(),
+                "ws://rendezvous.usegromi.xyz:7700".into(),
+                "wss://Rendezvous.Discordia.World".into(),
+                "ws://friends.example:7700".into(),
+            ],
+            publish_rendezvous: Some("ws://rendezvous.discordia.world:7700".into()),
+            ..ClientSettings::default()
+        };
+        assert!(move_signpost(&mut settings));
+        assert_eq!(
+            settings.rendezvous_servers,
+            [
+                "ws://rendezvous.usegromi.xyz:7700",
+                "wss://rendezvous.usegromi.xyz",
+                "ws://friends.example:7700",
+            ]
+        );
+        assert_eq!(
+            settings.publish_rendezvous.as_deref(),
+            Some("ws://rendezvous.usegromi.xyz:7700")
+        );
+        assert!(
+            !move_signpost(&mut settings),
+            "a second pass changes nothing"
+        );
+        assert!(!move_signpost(&mut ClientSettings::default()));
+    }
+
+    #[test]
+    fn loading_saves_the_moved_signpost_once() {
+        let dir = crate::identity::test_config_dir();
+        let old = ClientSettings {
+            rendezvous_servers: vec!["ws://rendezvous.discordia.world:7700".into()],
+            ..ClientSettings::default()
+        };
+        save_in(&dir, &old).unwrap();
+        assert_eq!(
+            load_or_default().rendezvous_servers,
+            ["ws://rendezvous.usegromi.xyz:7700"]
+        );
+        let on_disk = std::fs::read_to_string(dir.join("settings.json")).unwrap();
+        assert!(!on_disk.contains("discordia"), "written back");
+        load_or_default();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("settings.json")).unwrap(),
+            on_disk
+        );
+    }
 
     #[test]
     fn the_add_form_fills_in_what_was_left_out() {
