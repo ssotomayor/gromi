@@ -1,7 +1,7 @@
 //! The Agents panel (#453): make an agent, try it, run it on this device,
 //! and add it to a guild through the same consent every app gets.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use dioxus::prelude::*;
 
@@ -36,9 +36,110 @@ fn dot(light: Light) -> &'static str {
     match light {
         Light::Off => "background-color: var(--text-dim);",
         Light::Busy => "background-color: var(--warn);",
-        Light::On => "background-color: var(--success, #3ba55d);",
+        Light::On => "background-color: var(--success);",
         Light::Failed => "background-color: var(--danger);",
     }
+}
+
+const DIALOG: &str = "dxf-agents";
+
+fn light_name(light: Light) -> &'static str {
+    match light {
+        Light::Off => "off",
+        Light::Busy => "busy",
+        Light::On => "on",
+        Light::Failed => "failed",
+    }
+}
+
+/// What a picture shows: an image, or the name's first letter.
+#[derive(Clone, PartialEq)]
+enum Face {
+    Src(String),
+    Initial(String),
+}
+
+fn initial(name: &str) -> String {
+    name.trim()
+        .chars()
+        .next()
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_else(|| "?".into())
+}
+
+fn device_face(e: &AgentEntry, pictures: &HashMap<String, String>) -> Face {
+    if let Some(g) = e.look.avatar.as_deref().and_then(Gnome::wearing) {
+        return Face::Src(gnome_src(g));
+    }
+    pictures
+        .get(&e.pubkey)
+        .cloned()
+        .map(Face::Src)
+        .unwrap_or_else(|| Face::Initial(initial(&e.name)))
+}
+
+fn server_face(s: &crate::state::AppState, v: &ServerAgentView) -> Face {
+    let avatar = s.profile_of(&v.pubkey).and_then(|p| p.avatar.clone());
+    if let Some(g) = avatar.as_deref().and_then(Gnome::wearing) {
+        return Face::Src(gnome_src(g));
+    }
+    avatar
+        .and_then(|a| s.media_src(&a).map(str::to_string))
+        .map(Face::Src)
+        .unwrap_or_else(|| Face::Initial(initial(&v.spec.name)))
+}
+
+#[component]
+fn Pic(face: Face, #[props(default)] light: Option<Light>) -> Element {
+    let pic = rsx! {
+        span { class: "dxf-ag-pic",
+            match face {
+                Face::Src(src) => rsx! { img { src, alt: "" } },
+                Face::Initial(letter) => rsx! { span { aria_hidden: "true", "{letter}" } },
+            }
+        }
+    };
+    match light {
+        Some(light) => rsx! {
+            span { class: "dxf-ag-avatar",
+                {pic}
+                span { class: "dxf-ag-dot", "data-light": light_name(light) }
+            }
+        },
+        None => pic,
+    }
+}
+
+fn icon(svg: &'static str) -> Element {
+    rsx! { span { class: "dxf-ico", aria_hidden: "true", dangerous_inner_html: svg } }
+}
+
+/// A device agent's line under its name: provider, then model.
+fn device_line(e: &AgentEntry) -> String {
+    let provider = crate::agent_editor::preset_card(e.preset).0;
+    match e.preset {
+        Preset::Acp => crate::i18n::text("Coding agent · on this computer", &[]),
+        Preset::Forja => provider,
+        _ if e.model.trim().is_empty() => provider,
+        _ => format!("{provider} · {}", e.model.trim()),
+    }
+}
+
+fn server_line(v: &ServerAgentView) -> String {
+    let provider = crate::agent_editor::preset_card(AgentEntry::from_server(v).preset).0;
+    let guilds = crate::i18n::plural("{0} guild", "{0} guilds", v.spec.guilds.len());
+    format!("{provider} · {guilds}")
+}
+
+fn status_label(light: Light, enabled: bool) -> String {
+    let text = match light {
+        _ if !enabled => "Paused",
+        Light::On => "Online",
+        Light::Busy => "Connecting…",
+        Light::Failed => "Not running",
+        Light::Off => "Not running",
+    };
+    crate::i18n::text(text, &[])
 }
 
 #[derive(Clone, PartialEq)]
@@ -52,23 +153,76 @@ enum Pick {
 /// Mounted at Home's root and a server's: the server half speaks to that server's gateway.
 #[component]
 pub fn AgentsDialog() -> Element {
-    let mut state = use_app_state();
-    let agents = use_context::<Agents>();
-    let gateway = use_gateway();
-    let mut selected = use_signal(|| None::<Pick>);
+    let state = use_app_state();
     let open = use_memo(move || state.read().agents_open);
-    let operator = use_memo(move || {
-        let s = state.read();
-        s.is_operator && s.server_session() == ServerSession::Live
-    });
+    let mut was_open = use_signal(|| false);
     use_effect(move || {
-        if open() && operator() {
-            gateway.send(ClientMessage::FetchServerAgents);
+        let now = open();
+        if now != *was_open.peek() {
+            was_open.set(now);
+            if now {
+                super::focus::remember_opener();
+            } else {
+                super::focus::restore_opener();
+            }
         }
     });
     if !open() {
         return rsx! {};
     }
+    rsx! { AgentsBody {} }
+}
+
+#[component]
+fn AgentsBody() -> Element {
+    let mut state = use_app_state();
+    let agents = use_context::<Agents>();
+    let gateway = use_gateway();
+    let mut selected = use_signal(|| None::<Pick>);
+    let mut editing = use_signal(|| false);
+    let mut menu = use_signal(|| None::<super::shell::At>);
+    let mut anchor = super::shell::use_anchor();
+    let operator = use_memo(move || {
+        let s = state.read();
+        s.is_operator && s.server_session() == ServerSession::Live
+    });
+    use_effect(move || {
+        if operator() {
+            gateway.send(ClientMessage::FetchServerAgents);
+        }
+    });
+    use_hook(|| super::focus::focus_first(DIALOG));
+    let pictures = {
+        let agents = agents.clone();
+        use_resource(move || {
+            let owner = agents.owner.clone();
+            let wanted: Vec<(String, String)> = agents
+                .list
+                .read()
+                .iter()
+                .filter_map(|e| {
+                    let name = e.look.avatar.clone()?;
+                    Gnome::wearing(&name).is_none().then(|| (e.pubkey.clone(), name))
+                })
+                .collect();
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    wanted
+                        .into_iter()
+                        .filter_map(|(key, name)| {
+                            let bytes = crate::agents::store::picture(&owner, &name)?;
+                            let mime = crate::agent_editor::picture_mime(&bytes)?;
+                            Some((key, crate::image_edit::to_data_url(&bytes, mime)))
+                        })
+                        .collect::<HashMap<String, String>>()
+                })
+                .await
+                .unwrap_or_default()
+            }
+        })
+    };
+    let pictures: HashMap<String, String> = pictures.read().clone().unwrap_or_default();
+
     let list = agents.list.read().clone();
     let runs = agents.runs.read().clone();
     let on_server = if operator() {
@@ -77,95 +231,139 @@ pub fn AgentsDialog() -> Element {
         Vec::new()
     };
     let close = move |_| state.write().agents_open = false;
-    let item_class = move |pick: Pick| {
-        if selected().as_ref() == Some(&pick) {
-            "w-full text-left rounded px-2 py-1.5 bg-[var(--accent-soft)]"
-        } else {
-            "w-full text-left rounded px-2 py-1.5 hover:bg-[var(--hover)]"
-        }
+    let mut start = move |pick: Pick| {
+        selected.set(Some(pick));
+        editing.set(true);
+        menu.set(None);
     };
+    let row_current = move |pick: &Pick| selected().as_ref() == Some(pick);
+    let server_faces: Vec<Face> = {
+        let s = state.read();
+        on_server.iter().map(|v| server_face(&s, v)).collect()
+    };
+
     rsx! {
         div {
             class: "dxf-sheet-backdrop dxf-backdrop-in fixed inset-0 z-[60] flex items-center justify-center bg-black/50",
             onclick: close,
+            style { {include_str!("../../assets/agents.css")} }
             div {
-                class: "dxf-sheet dxf-modal-in w-[46rem] max-w-[95vw] h-[80vh] flex flex-col bg-[var(--panel-solid)] border border-[var(--border)] rounded-lg shadow-xl overflow-hidden",
+                id: DIALOG,
+                class: "dxf-sheet dxf-modal-in dxf-ag-dialog",
                 role: "dialog",
                 aria_modal: "true",
+                aria_labelledby: "dxf-agents-title",
                 onclick: move |e| e.stop_propagation(),
-                div { class: "dxf-sheet-heading px-4 py-3 border-b border-[var(--border)] flex items-center",
-                    h3 { class: "text-sm font-medium text-[var(--accent-strong)] flex-1", {crate::i18n::text("Agents", &[])} }
+                onkeydown: move |e| {
+                    if super::focus::trap(&e, DIALOG) {
+                        state.write().agents_open = false;
+                    }
+                },
+                div { class: "dxf-sheet-heading dxf-ag-head",
+                    span { class: "dxf-ag-pic", img { src: gnome_src(Gnome::Bluebell), alt: "" } }
+                    div { class: "dxf-ag-head-text",
+                        h2 { id: "dxf-agents-title", class: "dxf-ag-display dxf-ag-title", {crate::i18n::text("Agents", &[])} }
+                        span { class: "dxf-ag-sub", {crate::i18n::text("AI members that answer when they're mentioned", &[])} }
+                    }
                     button {
-                        class: "text-[var(--text-dim)] hover:text-[var(--text)] text-lg leading-none",
+                        class: "dxf-ag-icon-btn",
                         aria_label: crate::i18n::text("Close", &[]),
                         onclick: close,
-                        "✕"
+                        {icon(super::icons::CLOSE)}
                     }
                 }
-                div { class: "dxf-sheet-body flex-1 min-h-0 flex",
-                    div { class: "dxf-sheet-list w-52 shrink-0 border-r border-[var(--border)] flex flex-col",
-                        div { class: "flex-1 overflow-y-auto p-2 space-y-1",
-                            if operator() {
-                                div { class: "{LABEL} px-2 pt-1", {crate::i18n::text("On this device", &[])} }
-                            }
-                            for e in list.iter() {
-                                button {
-                                    key: "d-{e.pubkey}",
-                                    class: item_class(Pick::Device(e.pubkey.clone())),
-                                    onclick: {
-                                        let k = e.pubkey.clone();
-                                        move |_| selected.set(Some(Pick::Device(k.clone())))
-                                    },
-                                    div { class: "flex items-center gap-2",
-                                        span { class: "w-2 h-2 rounded-full shrink-0", style: dot(light_of(&runs, &e.pubkey)) }
-                                        span { class: "text-xs text-[var(--text)] truncate", "{e.name}" }
-                                    }
-                                    div { class: "text-[10px] text-[var(--text-dim)] truncate pl-4", "{e.model}" }
+                div { class: "dxf-sheet-body dxf-ag-body",
+                    nav { class: "dxf-sheet-list dxf-ag-list", aria_label: crate::i18n::text("Your agents", &[]),
+                        div { class: "dxf-ag-groups",
+                            div { class: "dxf-ag-group",
+                                div { class: "dxf-ag-group-head",
+                                    {icon(super::icons::COMPUTER)}
+                                    {crate::i18n::text("On this device", &[])}
                                 }
-                            }
-                            if operator() {
-                                div { class: "{LABEL} dxf-only px-2 pt-3",
-                                    {crate::i18n::text("On this server", &[])}
-                                    super::owner_badge::OnlyBadge { only: super::owner_badge::Only::ServerOwner }
+                                if list.is_empty() {
+                                    div { class: "dxf-ag-group-empty", {crate::i18n::text("Runs while Gromi is open.", &[])} }
                                 }
-                                for v in on_server.iter() {
+                                for e in list.iter() {
                                     button {
-                                        key: "s-{v.pubkey}",
-                                        class: item_class(Pick::Server(v.pubkey.clone())),
+                                        key: "d-{e.pubkey}",
+                                        class: "dxf-ag-row",
+                                        aria_current: "{row_current(&Pick::Device(e.pubkey.clone()))}",
                                         onclick: {
-                                            let k = v.pubkey.clone();
-                                            move |_| selected.set(Some(Pick::Server(k.clone())))
-                                        },
-                                        div { class: "flex items-center gap-2",
-                                            span {
-                                                class: "w-2 h-2 rounded-full shrink-0",
-                                                style: dot(if v.online { Light::On } else { Light::Busy }),
+                                            let k = e.pubkey.clone();
+                                            move |_| {
+                                                selected.set(Some(Pick::Device(k.clone())));
+                                                editing.set(false);
                                             }
-                                            span { class: "text-xs text-[var(--text)] truncate", "{v.spec.name}" }
+                                        },
+                                        Pic { face: device_face(e, &pictures), light: if e.enabled { light_of(&runs, &e.pubkey) } else { Light::Off } }
+                                        span { class: "dxf-ag-row-text",
+                                            span { class: "dxf-ag-row-name", "{e.name}" }
+                                            span { class: "dxf-ag-row-line", {device_line(e)} }
+                                            span { class: "dxf-ag-sr", {status_label(light_of(&runs, &e.pubkey), e.enabled)} }
                                         }
-                                        div { class: "text-[10px] text-[var(--text-dim)] truncate pl-4", "{v.spec.model}" }
+                                    }
+                                }
+                            }
+                            if operator() {
+                                div { class: "dxf-ag-group",
+                                    div { class: "dxf-ag-group-head dxf-only",
+                                        {icon(super::icons::SERVER)}
+                                        {crate::i18n::text("On this server", &[])}
+                                        super::owner_badge::OnlyBadge { only: super::owner_badge::Only::ServerOwner }
+                                    }
+                                    if on_server.is_empty() {
+                                        div { class: "dxf-ag-group-empty", {crate::i18n::text("Stays online when your app is closed.", &[])} }
+                                    }
+                                    for (v, face) in on_server.iter().zip(server_faces) {
+                                        button {
+                                            key: "s-{v.pubkey}",
+                                            class: "dxf-ag-row",
+                                            aria_current: "{row_current(&Pick::Server(v.pubkey.clone()))}",
+                                            onclick: {
+                                                let k = v.pubkey.clone();
+                                                move |_| {
+                                                    selected.set(Some(Pick::Server(k.clone())));
+                                                    editing.set(false);
+                                                }
+                                            },
+                                            Pic { face, light: if v.online { Light::On } else { Light::Busy } }
+                                            span { class: "dxf-ag-row-text",
+                                                span { class: "dxf-ag-row-name", "{v.spec.name}" }
+                                                span { class: "dxf-ag-row-line", {server_line(v)} }
+                                                span { class: "dxf-ag-sr", {status_label(if v.online { Light::On } else { Light::Busy }, true)} }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
-                        div { class: "p-2 border-t border-[var(--border)] space-y-1.5",
+                        div { class: "dxf-ag-new",
                             button {
-                                class: "dxf-btn-quiet w-full",
-                                onclick: move |_| selected.set(Some(Pick::Device(String::new()))),
+                                class: "dxf-cta dxf-btn-lg",
+                                aria_haspopup: operator().then_some("menu"),
+                                aria_expanded: operator().then(|| menu().is_some().to_string()),
+                                onmounted: move |e| anchor.set(Some(e.data())),
+                                onclick: move |_| {
+                                    if operator() {
+                                        super::shell::open_at(anchor, menu, false);
+                                    } else {
+                                        start(Pick::Device(String::new()));
+                                    }
+                                },
+                                {icon(super::icons::PLUS)}
                                 {crate::i18n::text("New agent", &[])}
-                            }
-                            if operator() {
-                                button {
-                                    class: "dxf-btn-quiet dxf-only w-full",
-                                    onclick: move |_| selected.set(Some(Pick::Server(String::new()))),
-                                    {crate::i18n::text("New server agent", &[])}
-                                    super::owner_badge::OnlyBadge { only: super::owner_badge::Only::ServerOwner }
-                                }
                             }
                         }
                     }
-                    div { class: "flex-1 min-w-0 overflow-y-auto p-4",
+                    div { class: "dxf-ag-main",
                         match selected() {
+                            None => rsx! {
+                                EmptyState {
+                                    operator: operator(),
+                                    on_device: move |_| start(Pick::Device(String::new())),
+                                    on_server: move |_| start(Pick::Server(String::new())),
+                                }
+                            },
                             Some(Pick::Device(k)) => {
                                 let chosen = if k.is_empty() {
                                     Some((AgentEntry::draft(), true))
@@ -174,12 +372,13 @@ pub fn AgentsDialog() -> Element {
                                 };
                                 rsx! {
                                     for (entry, is_new) in chosen.into_iter() {
-                                        AgentEditor {
-                                            key: "{entry.pubkey}-{is_new}",
-                                            entry,
-                                            is_new,
-                                            on_saved: move |k: String| selected.set(Some(Pick::Device(k))),
-                                            on_deleted: move |_| selected.set(None),
+                                        div { key: "{entry.pubkey}-{is_new}", class: "dxf-ag-page",
+                                            AgentEditor {
+                                                entry,
+                                                is_new,
+                                                on_saved: move |k: String| selected.set(Some(Pick::Device(k))),
+                                                on_deleted: move |_| selected.set(None),
+                                            }
                                         }
                                     }
                                 }
@@ -189,23 +388,113 @@ pub fn AgentsDialog() -> Element {
                                 let known = k.is_empty() || view.is_some();
                                 rsx! {
                                     for view in known.then_some(view).into_iter() {
-                                        ServerAgentEditor {
-                                            key: "server-{k}",
-                                            view,
-                                            on_done: move |_| selected.set(None),
+                                        div { key: "server-{k}", class: "dxf-ag-page",
+                                            ServerAgentEditor {
+                                                view,
+                                                on_done: move |_| selected.set(None),
+                                            }
                                         }
                                     }
                                 }
                             }
-                            None => rsx! {
-                                div { class: "text-xs text-[var(--text-dim)] space-y-2",
-                                    p { {crate::i18n::text("An agent is an app whose replies come from an AI model you choose. It answers when someone mentions it, replies to it, or uses /ask.", &[])} }
-                                    p { {crate::i18n::text("It runs on this device while Gromi is open, with your API key, which never leaves this device. A guild admin adds it from that guild's Integrations.", &[])} }
-                                    if operator() {
-                                        p { {crate::i18n::text("As this server's operator you can also run agents inside the server, so they stay online when your app is closed.", &[])} }
-                                    }
+                        }
+                    }
+                }
+                if let Some(at) = menu() {
+                    super::shell::Menu {
+                        id: "dxf-agents-new",
+                        at,
+                        label: crate::i18n::text("New agent", &[]),
+                        on_close: move |_| menu.set(None),
+                        button {
+                            r#type: "button",
+                            role: "menuitem",
+                            class: "dxf-menu-item dxf-ag-menu-item",
+                            onclick: move |_| start(Pick::Device(String::new())),
+                            span { class: "dxf-ag-tile", {icon(super::icons::COMPUTER)} }
+                            span { class: "dxf-ag-menu-text",
+                                strong { {crate::i18n::text("On this device", &[])} }
+                                span { {crate::i18n::text("Uses your API key, which never leaves this device. Runs while Gromi is open.", &[])} }
+                            }
+                        }
+                        button {
+                            r#type: "button",
+                            role: "menuitem",
+                            class: "dxf-menu-item dxf-ag-menu-item",
+                            onclick: move |_| start(Pick::Server(String::new())),
+                            span { class: "dxf-ag-tile", {icon(super::icons::SERVER)} }
+                            span { class: "dxf-ag-menu-text",
+                                strong {
+                                    {crate::i18n::text("On this server", &[])}
+                                    span { class: "dxf-ag-op", {crate::i18n::text("Operator", &[])} }
                                 }
-                            },
+                                span { {crate::i18n::text("Stays online when your app is closed. The server keeps the key.", &[])} }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 1a: what an agent is, and a card that starts each kind.
+#[component]
+fn EmptyState(operator: bool, on_device: EventHandler<()>, on_server: EventHandler<()>) -> Element {
+    rsx! {
+        div { class: "dxf-ag-empty",
+            div { class: "dxf-ag-hero",
+                div { class: "dxf-ag-trio", aria_hidden: "true",
+                    for g in [Gnome::Bluebell, Gnome::Toadstool, Gnome::Seafoam] {
+                        img { key: "{g.id()}", src: gnome_src(g), alt: "" }
+                    }
+                }
+                div { class: "dxf-ag-hero-text",
+                    h3 { class: "dxf-ag-display dxf-ag-hero-title", {crate::i18n::text("Give your guild a gnome that thinks", &[])} }
+                    p { class: "dxf-ag-hero-line",
+                        {crate::i18n::text("An agent answers when someone @mentions it, replies to it, or uses /ask. You choose the AI model it uses and how much it may spend.", &[])}
+                    }
+                }
+            }
+            div { class: "dxf-ag-cards",
+                div { class: "dxf-ag-card",
+                    div { class: "dxf-ag-card-head",
+                        span { class: "dxf-ag-tile dxf-ag-tile-lg", {icon(super::icons::COMPUTER)} }
+                        h4 { class: "dxf-ag-display dxf-ag-card-title", {crate::i18n::text("On this device", &[])} }
+                    }
+                    ul {
+                        li { {crate::i18n::text("Uses your own API key, which never leaves this device.", &[])} }
+                        li { {crate::i18n::text("Online while Gromi is open.", &[])} }
+                        li { {crate::i18n::text("A guild admin adds it from that guild's Integrations.", &[])} }
+                        li { {crate::i18n::text("Can answer your direct messages.", &[])} }
+                    }
+                    div { class: "dxf-ag-card-foot",
+                        button { class: "dxf-cta dxf-btn-lg", onclick: move |_| on_device.call(()),
+                            {icon(super::icons::PLUS)}
+                            {crate::i18n::text("Create on this device", &[])}
+                        }
+                    }
+                }
+                if operator {
+                    div { class: "dxf-ag-card",
+                        div { class: "dxf-ag-card-head",
+                            span { class: "dxf-ag-tile dxf-ag-tile-lg", {icon(super::icons::SERVER)} }
+                            h4 { class: "dxf-ag-display dxf-ag-card-title", {crate::i18n::text("On this server", &[])} }
+                            span { class: "dxf-ag-chip dxf-ag-chip-warn", style: "margin-left: auto;",
+                                {icon(super::icons::SHIELD)}
+                                {crate::i18n::text("You run this server", &[])}
+                            }
+                        }
+                        ul {
+                            li { {crate::i18n::text("Runs inside this server, so it stays online when your app is closed.", &[])} }
+                            li { {crate::i18n::text("The server keeps its key and never sends it back.", &[])} }
+                            li { {crate::i18n::text("You pick which guilds get it, or offer it to other guilds' admins.", &[])} }
+                        }
+                        div { class: "dxf-ag-card-foot",
+                            button { class: "dxf-btn-quiet dxf-btn-lg", onclick: move |_| on_server.call(()),
+                                {icon(super::icons::PLUS)}
+                                {crate::i18n::text("Create on this server", &[])}
+                            }
                         }
                     }
                 }

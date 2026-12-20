@@ -13,10 +13,10 @@ Work top to bottom. Paths are from `client/src/` unless they say otherwise. Comm
 - [x] In `LookFields` and the new identity header, show the gnome, nine colour swatches, an upload button, and Clear, which brings the gnome back.
 
 ## 2. List column and entry points (1a, 1d)
-- [ ] Left column: "On this device" and "On this server" groups. Each row shows the agent's picture with a status dot (online or paused), its name, and provider · model (or "2 guilds" for server agents). The selected row is highlighted.
-- [ ] Empty groups show one line saying what will appear there. The server group only shows for the operator (README open question 4).
-- [ ] One **New agent** button. For the operator it opens a menu (On this device / On this server, marked Operator); for everyone else it goes straight to the device form.
-- [ ] **1a empty state:** a headline with three gnomes, one sentence, and two cards that start each kind of agent.
+- [x] Left column: "On this device" and "On this server" groups. Each row shows the agent's picture with a status dot (online or paused), its name, and provider · model (or "2 guilds" for server agents). The selected row is highlighted. *(The dot is grey while paused; a picture that is not a gnome is read from disk once per list change. The status is also in the row's text, for screen readers.)*
+- [x] Empty groups show one line saying what will appear there. The server group only shows for the operator (README open question 4).
+- [x] One **New agent** button. For the operator it opens a menu (On this device / On this server, marked Operator); for everyone else it goes straight to the device form.
+- [x] **1a empty state:** a headline with three gnomes, one sentence, and two cards that start each kind of agent. *(Shown whenever nothing is picked, not only with no agents, so both kinds stay one click away and their explanations stay reachable.)*
 
 ## 3. The form (1b, 1c)
 - [ ] **Identity header:** picture with upload, name (focused on open), colour swatches, and the where-it-runs chip.
