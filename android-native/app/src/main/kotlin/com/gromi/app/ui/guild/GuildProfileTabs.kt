@@ -1,6 +1,5 @@
 package com.gromi.app.ui.guild
 
-import com.gromi.app.ui.components.ButtonTone
 import com.gromi.app.ui.chat.MarkdownBody
 import com.gromi.app.nav.BackPriority
 import com.gromi.app.nav.BackEntry
