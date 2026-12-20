@@ -83,6 +83,8 @@ class WorkspaceViewModel(
 
     fun copy(text: String) = platform.copyText(text)
 
+    fun openLink(url: String) = platform.openExternal(url)
+
     /** Out of the dialog's scope: Apply closes it before the core has answered. */
     fun setGuildAccent(guildId: String, hex: String?) {
         viewModelScope.launch { core.setGuildAccent(guildId, hex) }

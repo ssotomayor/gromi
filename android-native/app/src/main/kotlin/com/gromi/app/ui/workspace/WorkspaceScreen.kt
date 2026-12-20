@@ -600,7 +600,7 @@ private fun WorkspaceOverlays(
             }
         }
         switchPrompt?.let { SwitchConfirmDialog(it, onSwitch = core::confirmSwitch, onStay = core::cancelSwitch) }
-        rules?.let { RulesPromptDialog(it, onAccept = core::acceptRules, onDecline = core::declineRules, onLink = chat::openLink) }
+        rules?.let { RulesPromptDialog(it, onAccept = core::acceptRules, onDecline = core::declineRules, onLink = vm::openLink) }
         val notice = calls.notice
         (toast ?: notice)?.let { message ->
             ErrorToast(
