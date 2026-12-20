@@ -45,8 +45,9 @@ pub fn GuildSettingsDialog(
         }
     });
     let can = form::abilities(&state.read(), guild_id);
-    let (can_ban, can_emojis, can_manage, can_roles, can_sounds) =
-        (can.ban, can.emojis, can.manage, can.roles, can.sounds);
+    let (can_ban, can_kick, can_emojis, can_manage, can_roles, can_sounds) = (
+        can.ban, can.kick, can.emojis, can.manage, can.roles, can.sounds,
+    );
 
     {
         let gw = gateway.clone();
@@ -495,6 +496,9 @@ pub fn GuildSettingsDialog(
                                         }
                                     }
                                 }
+                                if can_kick || can_ban {
+                                    ByKeyModeration { guild_id, can_kick, can_ban }
+                                }
                                 if can_ban {
                                     div { class: "border-t border-[var(--border)] pt-3",
                                         div { class: "text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5",
@@ -712,6 +716,91 @@ pub(crate) fn ImagePickButton(
                         }
                     });
                 },
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ByKey {
+    Kick,
+    Ban,
+}
+
+/// Kick or ban by npub, for someone the member list doesn't show: a ban also
+/// holds for a key that never joined.
+#[component]
+fn ByKeyModeration(guild_id: Id, can_kick: bool, can_ban: bool) -> Element {
+    let state = use_app_state();
+    let gateway = use_gateway();
+    let mut input = use_signal(String::new);
+    let mut error = use_signal(|| None::<String>);
+    let mut confirm = use_signal(|| None::<(ByKey, String)>);
+
+    let mut ask = move |action: ByKey| match crate::identity::pubkey_from_input(&input()) {
+        Ok(key) => {
+            error.set(None);
+            confirm.set(Some((action, key)));
+        }
+        Err(why) => error.set(Some(why)),
+    };
+
+    rsx! {
+        div { class: "border-t border-[var(--border)] pt-3",
+            div { class: "text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5",
+                {crate::i18n::text("Kick or ban by key", &[])}
+            }
+            match confirm() {
+                None => rsx! {
+                    div { class: "flex items-center gap-2",
+                        input {
+                            class: "flex-1 bg-transparent border border-[var(--edge)] focus:border-[var(--accent)] rounded px-2 py-1 text-xs text-[var(--text)] outline-none transition-colors font-mono",
+                            placeholder: crate::i18n::text("npub1… or hex key", &[]),
+                            value: "{input}",
+                            oninput: move |e| { error.set(None); input.set(e.value()); },
+                        }
+                        if can_kick {
+                            button { class: "dxf-btn-quiet dxf-btn-sm", onclick: move |_| ask(ByKey::Kick), {crate::i18n::text("Kick", &[])} }
+                        }
+                        if can_ban {
+                            button { class: "dxf-btn-danger dxf-btn-sm", onclick: move |_| ask(ByKey::Ban), {crate::i18n::text("Ban", &[])} }
+                        }
+                    }
+                    if let Some(e) = error() {
+                        div { class: "text-[10px] text-[var(--danger)] mt-1", {crate::i18n::message(&e)} }
+                    }
+                },
+                Some((action, key)) => {
+                    let name = state.read().display_name(&key);
+                    let question = match action {
+                        ByKey::Kick => crate::i18n::text("Kick {0}? They lose their roles, level and rank here. They can rejoin later, starting over.", &[name]),
+                        ByKey::Ban => crate::i18n::text("Ban {0}? They lose their roles, level and rank here, and can't rejoin, even by invite.", &[name]),
+                    };
+                    let verb = match action {
+                        ByKey::Kick => crate::i18n::text("Kick", &[]),
+                        ByKey::Ban => crate::i18n::text("Ban", &[]),
+                    };
+                    let gw = gateway.clone();
+                    rsx! {
+                        div { class: "text-xs text-[var(--text-muted)] mb-1.5", "{question}" }
+                        div { class: "flex items-center gap-2",
+                            button {
+                                class: "dxf-btn-danger dxf-btn-sm",
+                                onclick: move |_| {
+                                    let user_pubkey = key.clone();
+                                    gw.send(match action {
+                                        ByKey::Kick => ClientMessage::KickMember { guild_id, user_pubkey },
+                                        ByKey::Ban => ClientMessage::BanMember { guild_id, user_pubkey },
+                                    });
+                                    input.set(String::new());
+                                    confirm.set(None);
+                                },
+                                "{verb}"
+                            }
+                            button { class: "dxf-btn-quiet dxf-btn-sm", onclick: move |_| confirm.set(None), {crate::i18n::text("Cancel", &[])} }
+                        }
+                    }
+                }
             }
         }
     }

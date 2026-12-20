@@ -402,15 +402,21 @@ fn MemberMenuPopover(
                         }
                     },
                     Some(action) => {
-                        let (verb, msg_hint) = match action {
-                            ModAction::Kick => ("Kick", "They can rejoin later."),
-                            ModAction::Ban => ("Ban", "They won't be able to rejoin, even by invite."),
+                        let (verb, question) = match action {
+                            ModAction::Kick => (
+                                crate::i18n::text("Kick", &[]),
+                                crate::i18n::text("Kick {0}? They lose their roles, level and rank here. They can rejoin later, starting over.", std::slice::from_ref(&username)),
+                            ),
+                            ModAction::Ban => (
+                                crate::i18n::text("Ban", &[]),
+                                crate::i18n::text("Ban {0}? They lose their roles, level and rank here, and can't rejoin, even by invite.", std::slice::from_ref(&username)),
+                            ),
                         };
                         let gw = gateway.clone();
                         let pk = menu.pubkey.clone();
                         rsx! {
                             div { class: "px-3 py-1.5 text-xs text-[var(--text-muted)]",
-                                "{verb} {username}? {msg_hint}"
+                                "{question}"
                             }
                             div { class: "flex gap-1 px-1 pb-0.5",
                                 button {

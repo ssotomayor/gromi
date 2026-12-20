@@ -343,6 +343,14 @@ internal class FakeGuildAdmin(
         workspace.setLeveling(guildId, Leveling(draft.enabled, tiers, draft.memberSort))
     }
 
+    /** A key that never joined is banned too, as the server allows. */
+    fun ban(guildId: String, pubkey: String) {
+        val admin = adminOf(guildId) ?: return
+        if (admin.bans.none { it.pubkey == pubkey }) admin.bans += BannedUser(pubkey, workspace.nameOf(pubkey))
+        record(admin, "ban", pubkey, "")
+        bump()
+    }
+
     fun unban(guildId: String, pubkey: String) {
         val admin = adminOf(guildId) ?: return
         if (admin.bans.removeAll { it.pubkey == pubkey }) record(admin, "unban", pubkey, "")
@@ -492,6 +500,7 @@ internal class FakeGuildAdmin(
         sounds = guild.can.manageGuild,
         ban = workspace.canBan(guild.id),
         owner = guild.can.owner,
+        kick = workspace.canKick(guild.id),
     )
 
     private fun savedDraft(guild: Guild, admin: Admin): GuildSettingsDraft = GuildSettingsDraft(

@@ -886,6 +886,12 @@ impl AppState {
             .unwrap_or(0)
     }
 
+    fn forget_xp(&self, guild_id: Id, pubkey: &str) {
+        if let Some(guild) = self.xp.get(&guild_id) {
+            guild.remove(pubkey);
+        }
+    }
+
     pub fn stamp_xp(&self, mut member: Member) -> Member {
         member.xp = self.xp_of(member.guild_id, &member.user.pubkey);
         member.mobile = member.online && !member.bot && self.mobile_connected(&member.user.pubkey);
@@ -2623,9 +2629,10 @@ impl AppState {
             return Err("that user isn't a member of this guild".into());
         }
         durable(
-            self.store.delete_member(guild_id, target_pubkey).await,
+            self.store.kick_member(guild_id, target_pubkey).await,
             "member kick",
         )?;
+        self.forget_xp(guild_id, target_pubkey);
         let cleared = self.remove_membership(guild_id, target_pubkey);
         Ok(cleared)
     }
@@ -2717,6 +2724,7 @@ impl AppState {
             .entry(guild_id)
             .or_default()
             .insert(target_pubkey.to_string());
+        self.forget_xp(guild_id, target_pubkey);
         let cleared = self.remove_membership(guild_id, target_pubkey);
         Ok(cleared)
     }

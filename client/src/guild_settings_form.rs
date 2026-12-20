@@ -81,6 +81,7 @@ pub(crate) struct Abilities {
     pub sounds: bool,
     pub ban: bool,
     pub owner: bool,
+    pub kick: bool,
 }
 
 pub(crate) fn abilities(s: &AppState, guild: Id) -> Abilities {
@@ -92,6 +93,7 @@ pub(crate) fn abilities(s: &AppState, guild: Id) -> Abilities {
         sounds: manage,
         ban: s.can(guild, Permission::BanMembers),
         owner: s.is_owner(guild),
+        kick: s.can(guild, Permission::KickMembers),
     }
 }
 
@@ -532,6 +534,7 @@ mod tests {
             sounds: false,
             ban: false,
             owner: false,
+            kick: false,
         };
         assert!(tabs(none).is_empty());
         assert_eq!(
