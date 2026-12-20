@@ -33,29 +33,32 @@ Work top to bottom. Paths are from `client/src/`. Commit after each task.
 - [x] The **In [guild] / In DMs** switch (README rule 2 and open question 2), plus the line under the card on what shows where. *(The guild is the open one (`selected_guild`). With none open the switch is hidden and the card shows the DM view.)*
 
 ## 4. Finish
-- [ ] Go through the Section 0 list: every item is reachable and works (crop, remove, save, both pickers).
-- [ ] New strings have ES, PT, ZH and JA.
-- [ ] Check it in Burrow and Meadow, at the smallest window size, and with the largest text size.
+
+Android (open question 4) is left for a later pass: `ui/profile/ProfileEditor.kt` and `SavedEmojiSection.kt` are unchanged.
+
+- [x] Go through the Section 0 list: every item is reachable and works (crop, remove, save, both pickers). *(Each item below says where it is now. The editor's UI test still covers the live name, a failed rename kept open, an empty name not saved, and Cancel restoring the saved name; the picker race tests are unchanged. Not clicked through in a running app.)*
+- [x] New strings have ES, PT, ZH and JA. *(36 new; `scripts/test-translations.mjs` passes.)*
+- [ ] Check it in Burrow and Meadow, at the smallest window size, and with the largest text size. *(Open: needs eyes on a real window. No hex colours and no new Tailwind classes.)*
 
 ## Section 0 list (fill in)
 
 Each item: where it is today → where it is after the redesign.
 
-- [ ] **Opening:** the trigger wraps the account row and the profile card's own row (`ProfileEditor { class, children }`, title and aria-label "Edit your profile"); `request` opens it from the workspace menu. Loads the name (`display_name_or`) and the saved fields (`profile_editor::saved_fields`: the server's profile, else this device's copy).
-- [ ] **Display name:** shown only when `RenameAccount` is provided; `maxlength` `MAX_USERNAME_LEN`, `truncate_username` on input; note "This changes your account name across Gromi."
-- [ ] **Picture:** preview or "none"; "Choose image" → `pick_profile_image` (8 MB, `MAX_AVATAR_INPUT_BYTES`) → `ImageEditor` `CropShape::Square` → `embed_image` (its note goes to the error line); "Remove" when set.
-- [ ] **Banner:** preview or "no banner"; "Choose banner" → `pick_profile_image` (`MAX_BANNER_INPUT_BYTES`) → `CropShape::Banner`; "Remove" when set.
-- [ ] **A newer pick wins:** `image_generation` makes a stale pick or read do nothing; closing or a crop cancel bumps it (`reset_images`).
-- [ ] **Status:** Online, Away, Do not disturb (`profile_editor::STATUSES`) with green, amber and red dots.
-- [ ] **Custom status:** placeholder "Custom status (optional)", `maxlength` 80.
-- [ ] **Bio:** placeholder "Bio (optional)", `maxlength` 280.
-- [ ] **Crown:** "Show a crown on guilds I own" with `OnlyBadge` `GuildOwner`, only when I own a guild (`profile_editor::visibility`).
-- [ ] **Server mark:** "Show that I run this server" with `OnlyBadge` `ServerOwner`, only for the operator.
-- [ ] **Saved emoji:** heading with the count; the empty-state line "Right-click a guild's emoji in a picker to keep it here. Saved emoji work in DMs."; a tile per emoji titled ":code: — guild", with ✕ (title "Remove from my emoji", aria-label "Remove {0} from my emoji") that removes at once, not on Save; pictures loaded by `use_saved_emoji_pictures`.
-- [ ] **Emoji in DMs** (`connect::BlobServerField`, also on the account card): summary "Emoji in DMs — host" or "— off"; the explanation; a select of `blob_server_choices` plus "Off — inside the message"; Remove for a custom server in use; "+ Add" / Cancel; the address field (Enter adds, Escape closes) and its Save; the error note.
-- [ ] **Encrypted DM images** (`dm_images::FileServerField`, also on the account card): summary "Encrypted DM images — file server"; the explanation; a select labelled "File server" with Off and the choices; the address field and Add; the error line.
-- [ ] **Limits:** `IMAGE_HELP` under the form.
-- [ ] **Errors:** one line above the buttons: picker and crop notes, and Save's (a failed rename).
-- [ ] **Cancel** and **Save** (both aria-labelled); Save disabled when the name is shown and empty; Save goes through `profile_editor::save` (rename if changed, this device's copy, Nostr, the server) and closes on success, staying open with the error otherwise.
-- [ ] **Closing:** clicking the backdrop closes; `data-dxf-steady` on the dialog.
+- [x] **Opening:** the trigger wraps the account row and the profile card's own row (`ProfileEditor { class, children }`, title and aria-label "Edit your profile"); `request` opens it from the workspace menu. Loads the name (`display_name_or`) and the saved fields (`profile_editor::saved_fields`: the server's profile, else this device's copy). → *Unchanged: the same trigger and `request`, and the same loading. Focus goes to the name field (or the first button) and back to the opener on close.*
+- [x] **Display name:** shown only when `RenameAccount` is provided; `maxlength` `MAX_USERNAME_LEN`, `truncate_username` on input; note "This changes your account name across Gromi." → *In the identity block, beside the picture, with a visible label.*
+- [x] **Picture:** preview or "none"; "Choose image" → `pick_profile_image` (8 MB, `MAX_AVATAR_INPUT_BYTES`) → `ImageEditor` `CropShape::Square` → `embed_image` (its note goes to the error line); "Remove" when set. → *The camera button on the picture ("Change picture") runs the same pick and square crop; "Remove picture" under the name. No picture shows the gnome every card shows, not "none".*
+- [x] **Banner:** preview or "no banner"; "Choose banner" → `pick_profile_image` (`MAX_BANNER_INPUT_BYTES`) → `CropShape::Banner`; "Remove" when set. → *"Change banner" on the banner runs the same pick and banner crop; the trash button on it removes it. No banner shows the card's own accent gradient, not "no banner".*
+- [x] **A newer pick wins:** `image_generation` makes a stale pick or read do nothing; closing or a crop cancel bumps it (`reset_images`). → *Unchanged; closing and discarding still bump it.*
+- [x] **Status:** Online, Away, Do not disturb (`profile_editor::STATUSES`) with green, amber and red dots. → *Three radio options in Status, same colours (`status_color`).*
+- [x] **Custom status:** placeholder "Custom status (optional)", `maxlength` 80. → *Labelled "Custom status" (optional), `maxlength` 80, with the emoji button.*
+- [x] **Bio:** placeholder "Bio (optional)", `maxlength` 280. → *In About you, labelled "Bio" (optional), `maxlength` 280, with a count.*
+- [x] **Crown:** "Show a crown on guilds I own" with `OnlyBadge` `GuildOwner`, only when I own a guild (`profile_editor::visibility`). → *A switch in Badges, "Crown on guilds I own", same condition. The section line says why it shows, in place of `OnlyBadge`.*
+- [x] **Server mark:** "Show that I run this server" with `OnlyBadge` `ServerOwner`, only for the operator. → *A switch in Badges, "I run this server", same condition.*
+- [x] **Saved emoji:** heading with the count; the empty-state line "Right-click a guild's emoji in a picker to keep it here. Saved emoji work in DMs."; a tile per emoji titled ":code: — guild", with ✕ (title "Remove from my emoji", aria-label "Remove {0} from my emoji") that removes at once, not on Save; pictures loaded by `use_saved_emoji_pictures`. → *Its own section: count in the title, 48px tiles, the same remove (title, aria-label, applies at once), the help line.*
+- [x] **Emoji in DMs** (`connect::BlobServerField`, also on the account card): summary "Emoji in DMs — host" or "— off"; the explanation; a select of `blob_server_choices` plus "Off — inside the message"; Remove for a custom server in use; "+ Add" / Cancel; the address field (Enter adds, Escape closes) and its Save; the error note. → *Files in direct messages, first row: its value folded, `BlobServerControls` open. Escape in the address field closes it without closing the dialog. The account card is unchanged.*
+- [x] **Encrypted DM images** (`dm_images::FileServerField`, also on the account card): summary "Encrypted DM images — file server"; the explanation; a select labelled "File server" with Off and the choices; the address field and Add; the error line. → *Files in direct messages, second row: its value folded, `FileServerControls` open. The account card is unchanged.*
+- [x] **Limits:** `IMAGE_HELP` under the form. → *Under the identity block, beside the pictures it is about.*
+- [x] **Errors:** one line above the buttons: picker and crop notes, and Save's (a failed rename). → *In the save bar, in place of its hint.*
+- [x] **Cancel** and **Save** (both aria-labelled); Save disabled when the name is shown and empty; Save goes through `profile_editor::save` (rename if changed, this device's copy, Nostr, the server) and closes on success, staying open with the error otherwise. → *In the pinned bar. Save is also disabled while nothing changed; same `save`, same close on success, error kept open.*
+- [x] **Closing:** clicking the backdrop closes; `data-dxf-steady` on the dialog. → *The backdrop, ×, Esc and Cancel close at once when nothing changed, and ask "Discard changes?" when something did. `data-dxf-steady` kept.*
 
