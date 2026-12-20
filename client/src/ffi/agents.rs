@@ -5,7 +5,7 @@
 use super::apps::{AppConsent, consent_record};
 use super::*;
 use crate::agent_editor::{self as editor, Light, LookDraft};
-use crate::agents::{AgentEntry, Agents, Preset, RunState, ServerRef};
+use crate::agents::{AgentEntry, Agents, Gnome, Preset, RunState, ServerRef};
 use crate::protocol::{AppManifest, ServerAgentView};
 
 const NO_AGENT: &str = "That agent is no longer here.";
@@ -33,6 +33,9 @@ pub enum AgentPreset {
 pub struct PresetChoice {
     pub preset: AgentPreset,
     pub label: String,
+    /// The provider card's name and its one line on what it is.
+    pub title: String,
+    pub blurb: String,
     /// An API key is asked for.
     pub needs_key: bool,
     /// The address field is shown (Ollama, Other).
@@ -84,6 +87,8 @@ pub struct AgentRow {
     pub light: AgentLight,
     /// Off after Pause: nothing runs.
     pub enabled: bool,
+    /// The gnome it wears (`Gnome::id`), empty when its picture was uploaded.
+    pub gnome: String,
     pub answer_dms: bool,
     /// DMs first when it answers them, then each server it was added to.
     pub runs: Vec<AgentRun>,
@@ -95,6 +100,10 @@ pub struct ServerAgentRow {
     pub pubkey: String,
     pub name: String,
     pub model: String,
+    /// As `AgentRow::gnome`.
+    pub gnome: String,
+    /// How many guilds it is installed in.
+    pub guilds: u32,
     pub online: bool,
     pub status: String,
 }
@@ -132,6 +141,9 @@ pub struct AgentForm {
     pub avatar: Option<String>,
     pub banner: Option<String>,
     pub bio: String,
+    /// The gnome (`Gnome::id`) worn where `avatar` or `banner` is unset; a new
+    /// agent's is picked from the colours my agents don't wear yet.
+    pub gnome: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -243,6 +255,14 @@ impl Core {
                 .map_err(|e| CoreError::from(e.to_string()))?
             };
             let runs = agents.runs.peek().clone();
+            let loaded = LookDraft {
+                gnome: loaded.gnome.or_else(|| {
+                    let s = inner.state().ok()?;
+                    let list = agents.list.peek().clone();
+                    Some(editor::default_gnome(&list, &s.peek()))
+                }),
+                ..loaded
+            };
             Ok(AgentEditor {
                 pubkey: (!is_new).then(|| entry.pubkey.clone()),
                 form: form_record(&entry, &loaded),
@@ -368,7 +388,8 @@ impl Core {
                 None => None,
                 Some(key) => Some(server_view(&s, key)?),
             };
-            Ok(server_editor(&s, view.as_ref()))
+            let mine = inner.account()?.agents().list.peek().clone();
+            Ok(server_editor(&s, view.as_ref(), &mine))
         })
         .await
     }
@@ -410,7 +431,7 @@ impl Core {
                     guild_daily_tokens,
                     &api_key,
                     view.is_none(),
-                    (look != worn).then(|| look.wire()),
+                    look.differs(&worn).then(|| look.wire()),
                 )?
             };
             gateway.send(message);
@@ -613,6 +634,8 @@ pub(crate) fn presets(on_device: bool) -> Vec<PresetChoice> {
         .map(|p| PresetChoice {
             preset: preset_record(p),
             label: editor::preset_label(p),
+            title: editor::preset_card(p).0,
+            blurb: editor::preset_card(p).1,
             needs_key: p.needs_key(),
             editable_address: p.editable_address(),
             default_model: p.default_model().to_string(),
@@ -656,6 +679,7 @@ pub(crate) fn panel(
                 model: e.model.clone(),
                 light: light_record(editor::light_of(runs, &e.pubkey)),
                 enabled: e.enabled,
+                gnome: worn_gnome(e.look.avatar.as_deref()),
                 answer_dms: e.answer_dms,
                 runs: agent_runs(e, runs),
             })
@@ -668,6 +692,8 @@ pub(crate) fn panel(
                     pubkey: v.pubkey.clone(),
                     name: v.spec.name.clone(),
                     model: v.spec.model.clone(),
+                    gnome: worn_gnome(s.profile_of(&v.pubkey).and_then(|p| p.avatar.as_deref())),
+                    guilds: v.spec.guilds.len() as u32,
                     online: v.online,
                     status: editor::server_status(Some(v)).unwrap_or_default(),
                 })
@@ -678,6 +704,13 @@ pub(crate) fn panel(
         presets: presets(true),
         server_presets: presets(false),
     }
+}
+
+fn worn_gnome(avatar: Option<&str>) -> String {
+    avatar
+        .and_then(Gnome::wearing)
+        .map(|g| g.id().to_string())
+        .unwrap_or_default()
 }
 
 fn form_record(e: &AgentEntry, look: &LookDraft) -> AgentForm {
@@ -695,6 +728,7 @@ fn form_record(e: &AgentEntry, look: &LookDraft) -> AgentForm {
         avatar: look.avatar.clone(),
         banner: look.banner.clone(),
         bio: look.bio.clone(),
+        gnome: look.gnome.map(|g| g.id().to_string()).unwrap_or_default(),
     }
 }
 
@@ -714,15 +748,24 @@ pub(crate) fn entry_of(mut e: AgentEntry, f: &AgentForm) -> (AgentEntry, LookDra
         avatar: f.avatar.clone(),
         banner: f.banner.clone(),
         bio: f.bio.clone(),
+        gnome: Gnome::from_id(&f.gnome),
     };
     (e, look)
 }
 
-pub(crate) fn server_editor(s: &AppState, view: Option<&ServerAgentView>) -> ServerAgentEditor {
+pub(crate) fn server_editor(
+    s: &AppState,
+    view: Option<&ServerAgentView>,
+    mine: &[AgentEntry],
+) -> ServerAgentEditor {
     let entry = view
         .map(AgentEntry::from_server)
         .unwrap_or_else(AgentEntry::draft);
     let worn = editor::worn_look(s, view);
+    let worn = LookDraft {
+        gnome: worn.gnome.or_else(|| Some(editor::default_gnome(mine, s))),
+        ..worn
+    };
     ServerAgentEditor {
         pubkey: view.map(|v| v.pubkey.clone()),
         form: form_record(&entry, &worn),
@@ -877,7 +920,8 @@ mod tests {
         let here = guild_agents(&s, guild, &[e], false);
         assert!(here.mine[0].installed && !here.can_add_here);
         assert_eq!(here.mine[0].model, "llama");
-        let new = server_editor(&s, None);
+        let new = server_editor(&s, None, &[]);
         assert!(new.pubkey.is_none() && new.status.is_none() && new.manageable.is_empty());
+        assert!(Gnome::from_id(&new.form.gnome).is_some(), "a new agent wears a gnome");
     }
 }

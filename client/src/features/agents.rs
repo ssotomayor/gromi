@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use dioxus::prelude::*;
 
 use crate::agent_editor::{Light, LookDraft, describe, light_of, preset_label};
-use crate::agents::{AgentEntry, Agents, Preset, ServerRef};
+use crate::agents::{AgentEntry, Agents, Gnome, Preset, ServerRef};
 use crate::protocol::{AppManifest, AppsPolicy, ClientMessage, Id, ServerAgentView};
 use crate::state::{ServerSession, SessionMode, use_app_state, use_gateway};
 
@@ -15,6 +15,22 @@ const LABEL: &str =
     "text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1";
 const BUTTON: &str = "dxf-btn-quiet dxf-btn-sm";
 const DANGER: &str = "dxf-btn-danger dxf-btn-sm";
+
+/// A gnome's picture as the webview loads it.
+pub(crate) fn gnome_src(g: Gnome) -> String {
+    let asset = match g {
+        Gnome::Bluebell => asset!("/assets/brand/agent-gnomes/agent-gnome-bluebell.png"),
+        Gnome::Violet => asset!("/assets/brand/agent-gnomes/agent-gnome-violet.png"),
+        Gnome::Toadstool => asset!("/assets/brand/agent-gnomes/agent-gnome-toadstool.png"),
+        Gnome::Seafoam => asset!("/assets/brand/agent-gnomes/agent-gnome-seafoam.png"),
+        Gnome::Soot => asset!("/assets/brand/agent-gnomes/agent-gnome-soot.png"),
+        Gnome::Ember => asset!("/assets/brand/agent-gnomes/agent-gnome-ember.png"),
+        Gnome::Blossom => asset!("/assets/brand/agent-gnomes/agent-gnome-blossom.png"),
+        Gnome::Sky => asset!("/assets/brand/agent-gnomes/agent-gnome-sky.png"),
+        Gnome::Wine => asset!("/assets/brand/agent-gnomes/agent-gnome-wine.png"),
+    };
+    asset.to_string()
+}
 
 fn dot(light: Light) -> &'static str {
     match light {
@@ -430,7 +446,10 @@ fn LookFields(look: Signal<LookDraft>) -> Element {
             p.as_deref()
                 .and_then(|p| s.media_src(p).map(str::to_string))
         };
-        (src(&draft.avatar), src(&draft.banner))
+        (
+            src(&draft.avatar).or_else(|| draft.gnome.map(gnome_src)),
+            src(&draft.banner).or_else(|| draft.gnome.map(Gnome::banner_url)),
+        )
     };
     let clear = "rounded px-2 py-1 text-[10px] uppercase tracking-wider text-[var(--text-dim)] hover:text-[var(--danger)] transition-colors";
     rsx! {
@@ -446,6 +465,20 @@ fn LookFields(look: Signal<LookDraft>) -> Element {
                     img { class: "flex-1 min-w-0 h-12 rounded-md object-cover border border-[var(--border)]", src: "{src}" }
                 } else {
                     div { class: "flex-1 h-12 rounded-md border border-dashed border-[var(--border)]" }
+                }
+            }
+            if draft.avatar.is_none() || draft.banner.is_none() {
+                div { class: "flex flex-wrap gap-1", role: "group", aria_label: crate::i18n::text("Default look", &[]),
+                    for g in Gnome::ALL {
+                        button {
+                            key: "{g.id()}",
+                            class: "rounded-full",
+                            aria_label: crate::i18n::text("{0} gnome", &[g.name().to_string()]),
+                            aria_pressed: "{draft.gnome == Some(g)}",
+                            onclick: move |_| look.write().gnome = Some(g),
+                            img { class: "w-6 h-6 rounded-full", src: gnome_src(g), alt: "" }
+                        }
+                    }
                 }
             }
             div { class: "flex flex-wrap gap-2",
@@ -515,6 +548,16 @@ fn AgentEditor(
     let mut state = use_app_state();
     let mut look = use_signal(|| LookDraft {
         bio: entry.look.bio.clone(),
+        gnome: Some(
+            entry
+                .look
+                .avatar
+                .as_deref()
+                .and_then(Gnome::wearing)
+                .unwrap_or_else(|| {
+                    crate::agent_editor::default_gnome(&agents.list.peek(), &state.peek())
+                }),
+        ),
         ..LookDraft::default()
     });
     use_hook(|| {
@@ -528,6 +571,7 @@ fn AgentEditor(
             let mut draft = look.write();
             draft.avatar = draft.avatar.take().or(loaded.avatar);
             draft.banner = draft.banner.take().or(loaded.banner);
+            draft.gnome = loaded.gnome.or(draft.gnome);
         });
     });
 
@@ -749,7 +793,16 @@ fn ServerAgentEditor(view: Option<ServerAgentView>, on_done: EventHandler<()>) -
     let mut confirm_delete = use_signal(|| false);
     // What the server holds; a save sends the look only when it moved from this.
     let worn = use_signal(|| crate::agent_editor::worn_look(&state.peek(), view.as_ref()));
-    let look = use_signal(|| worn.peek().clone());
+    let agents = use_context::<Agents>();
+    let look = use_signal(|| {
+        let worn = worn.peek().clone();
+        LookDraft {
+            gnome: worn.gnome.or_else(|| {
+                Some(crate::agent_editor::default_gnome(&agents.list.peek(), &state.peek()))
+            }),
+            ..worn
+        }
+    });
 
     let manageable: Vec<(Id, String)> = crate::agent_editor::manageable_guilds(&state.read());
     let pubkey = view.as_ref().map(|v| v.pubkey.clone());
@@ -764,7 +817,7 @@ fn ServerAgentEditor(view: Option<ServerAgentView>, on_done: EventHandler<()>) -
                 *guild_tokens.peek(),
                 &api_key.peek(),
                 is_new,
-                (*look.peek() != *worn.peek()).then(|| look.peek().wire()),
+                look.peek().differs(&worn.peek()).then(|| look.peek().wire()),
             );
             let message = match message {
                 Ok(message) => message,

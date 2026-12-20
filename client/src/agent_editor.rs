@@ -9,7 +9,7 @@ use gromi_bot::BotIdentity;
 use zeroize::Zeroizing;
 
 use crate::agents::service::RunKey;
-use crate::agents::{AgentEntry, Agents, Preset, RunState, Secrets, ServerRef, store};
+use crate::agents::{AgentEntry, Agents, Gnome, Preset, RunState, Secrets, ServerRef, store};
 use crate::protocol::{
     AppManifest, ClientMessage, Id, Permission, ServerAgentSpec, ServerAgentView,
 };
@@ -27,6 +27,79 @@ pub fn preset_label(p: Preset) -> String {
         Preset::Forja => "Forja 50".into(),
         Preset::Acp => crate::i18n::text("Coding agent on this computer (ACP)", &[]),
     }
+}
+
+/// A provider card's name and its one line on what it is.
+pub fn preset_card(p: Preset) -> (String, String) {
+    let t = |s: &str| crate::i18n::text(s, &[]);
+    match p {
+        Preset::Anthropic => ("Anthropic".into(), t("Claude models")),
+        Preset::OpenAi => ("OpenAI".into(), t("GPT models")),
+        Preset::OpenRouter => ("OpenRouter".into(), t("Many models, one key")),
+        Preset::Groq => ("Groq".into(), t("Fast open models")),
+        Preset::Ollama => ("Ollama".into(), t("On your network")),
+        Preset::Custom => (t("Custom address"), t("Any OpenAI-style API")),
+        Preset::Forja => ("Forja 50".into(), t("On this PC · Windows")),
+        Preset::Acp => (t("Coding agent"), t("Claude Code, Codex, Goose")),
+    }
+}
+
+/// About how many answers a day's tokens buy, at about 2,000 tokens an answer.
+pub fn answers_a_day(daily_tokens: u64) -> u64 {
+    let answers = daily_tokens as f64 / 2000.0;
+    if answers < 10.0 {
+        answers.round().max(1.0) as u64
+    } else {
+        ((answers / 10.0).round() * 10.0) as u64
+    }
+}
+
+/// The Personality section's chips: a label, and the sentence it adds.
+pub fn instruction_chips() -> Vec<(String, String)> {
+    [
+        ("Short answers", "Keep your answers short."),
+        ("Answers in Spanish too", "When someone writes in Spanish, answer in Spanish."),
+        ("Summarises the channel", "When asked, summarise what the channel has been talking about."),
+        ("Plays riddle games", "If someone asks, play riddle games with them."),
+    ]
+    .into_iter()
+    .map(|(label, sentence)| (crate::i18n::text(label, &[]), crate::i18n::text(sentence, &[])))
+    .collect()
+}
+
+/// A chip's sentence after what is written, once; it never replaces anything.
+pub fn add_instruction(prompt: &str, sentence: &str) -> String {
+    if prompt.contains(sentence) {
+        return prompt.to_string();
+    }
+    let written = prompt.trim_end();
+    if written.is_empty() {
+        sentence.to_string()
+    } else {
+        format!("{written} {sentence}")
+    }
+}
+
+/// The gnome on each agent I see: mine, and the server's when I run it.
+pub fn gnomes_in_use(list: &[AgentEntry], s: &AppState) -> Vec<Gnome> {
+    let worn = |avatar: Option<&str>, banner: Option<&str>| {
+        avatar
+            .and_then(Gnome::wearing)
+            .or_else(|| banner.and_then(Gnome::banner_of))
+    };
+    let mine = list
+        .iter()
+        .filter_map(|e| worn(e.look.avatar.as_deref(), e.look.banner.as_deref()));
+    let server = s
+        .server_agents
+        .iter()
+        .filter_map(|v| s.profile_of(&v.pubkey))
+        .filter_map(|p| worn(p.avatar.as_deref(), p.banner.as_deref()));
+    mine.chain(server).collect()
+}
+
+pub fn default_gnome(list: &[AgentEntry], s: &AppState) -> Gnome {
+    crate::agents::gnome::pick(&gnomes_in_use(list, s), &mut rand::thread_rng())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,33 +169,79 @@ pub async fn api_key_for(
 }
 
 /// A picture is a `data:` URL just picked, or a `media:` address the server holds.
+/// One left `None` is the gnome's, so clearing an upload brings the gnome back.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LookDraft {
     pub avatar: Option<String>,
     pub banner: Option<String>,
     pub bio: String,
+    pub gnome: Option<Gnome>,
 }
 
 impl LookDraft {
     /// Blocking: reads the device agent's pictures back from disk.
     pub fn load(owner: &str, saved: &store::SavedLook) -> Self {
+        let names = Self {
+            avatar: saved.avatar.clone(),
+            banner: saved.banner.clone(),
+            bio: saved.bio.clone(),
+            gnome: None,
+        }
+        .recognised();
         let read = |name: &Option<String>| {
             let bytes = store::picture(owner, name.as_deref()?)?;
             let mime = picture_mime(&bytes)?;
             Some(crate::image_edit::to_data_url(&bytes, mime))
         };
         Self {
-            avatar: read(&saved.avatar),
-            banner: read(&saved.banner),
-            bio: saved.bio.clone(),
+            avatar: read(&names.avatar),
+            banner: read(&names.banner),
+            ..names
         }
     }
 
+    /// A worn gnome picture or banner becomes the gnome again, so a swatch can change it.
+    pub fn recognised(self) -> Self {
+        let pictured = self.avatar.as_deref().and_then(Gnome::wearing);
+        let bannered = self.banner.as_deref().and_then(Gnome::banner_of);
+        Self {
+            avatar: self.avatar.filter(|_| pictured.is_none()),
+            banner: self.banner.filter(|_| bannered.is_none()),
+            gnome: self.gnome.or(pictured).or(bannered),
+            bio: self.bio,
+        }
+    }
+
+    /// What is stored and sent: the gnome's picture and banner where none was uploaded.
+    pub fn resolved(&self) -> Self {
+        let g = self.gnome;
+        Self {
+            avatar: self.avatar.clone().or_else(|| g.map(Gnome::picture_url)),
+            banner: self.banner.clone().or_else(|| g.map(Gnome::banner_url)),
+            bio: self.bio.clone(),
+            gnome: None,
+        }
+    }
+
+    /// Whether saving would change what is worn; the gnome counts only where it shows.
+    pub fn differs(&self, other: &Self) -> bool {
+        let shown = |d: &Self| {
+            (
+                d.avatar.clone(),
+                d.banner.clone(),
+                d.bio.trim().to_string(),
+                d.gnome.filter(|_| d.avatar.is_none() || d.banner.is_none()),
+            )
+        };
+        shown(self) != shown(other)
+    }
+
     pub fn wire(&self) -> crate::protocol::AgentLook {
+        let r = self.resolved();
         crate::protocol::AgentLook {
-            avatar: self.avatar.clone(),
-            banner: self.banner.clone(),
-            bio: Some(self.bio.trim().to_string()).filter(|b| !b.is_empty()),
+            avatar: r.avatar,
+            banner: r.banner,
+            bio: Some(r.bio.trim().to_string()).filter(|b| !b.is_empty()),
         }
     }
 }
@@ -236,7 +355,7 @@ pub async fn commit(
     };
     sealed.map_err(|e| e.to_string())??;
     let owner_for_look = owner.clone();
-    next.look = tokio::task::spawn_blocking(move || save_look(&owner_for_look, &look))
+    next.look = tokio::task::spawn_blocking(move || save_look(&owner_for_look, &look.resolved()))
         .await
         .map_err(|e| e.to_string())??;
     let mut list = agents.list.peek().clone();
@@ -276,6 +395,15 @@ pub fn set_enabled(agents: &Agents, pubkey: &str, enabled: bool) -> Result<(), S
     let mut list = agents.list.peek().clone();
     if let Some(e) = list.iter_mut().find(|e| e.pubkey == pubkey) {
         e.enabled = enabled;
+    }
+    agents.save(list)
+}
+
+/// Stop here on direct messages: it no longer answers them.
+pub fn stop_dms(agents: &Agents, pubkey: &str) -> Result<(), String> {
+    let mut list = agents.list.peek().clone();
+    if let Some(e) = list.iter_mut().find(|e| e.pubkey == pubkey) {
+        e.answer_dms = false;
     }
     agents.save(list)
 }
@@ -354,6 +482,20 @@ pub fn worn_look(s: &AppState, view: Option<&ServerAgentView>) -> LookDraft {
         avatar: held.and_then(|p| p.avatar.clone()),
         banner: held.and_then(|p| p.banner.clone()),
         bio: held.and_then(|p| p.bio.clone()).unwrap_or_default(),
+        gnome: None,
+    }
+    .recognised()
+}
+
+/// A server agent's Stop here: the same agent, one guild fewer.
+pub fn server_without_guild(view: &ServerAgentView, guild: Id) -> ClientMessage {
+    let mut spec = view.spec.clone();
+    spec.guilds.retain(|g| *g != guild);
+    ClientMessage::SaveServerAgent {
+        pubkey: Some(view.pubkey.clone()),
+        spec,
+        api_key: None,
+        look: None,
     }
 }
 

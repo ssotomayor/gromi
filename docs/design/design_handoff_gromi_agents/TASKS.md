@@ -8,9 +8,9 @@ Work top to bottom. Paths are from `client/src/` unless they say otherwise. Comm
 - [x] Copy `agent-gnomes/` to `client/assets/brand/agent-gnomes/` and load `palettes.json`. *(Copied here; loaded by `agents::gnome` in task 1.)*
 
 ## 1. Default gnomes
-- [ ] A `default_gnome` helper: pick a colour not yet used by this person's agents, at random, and cycle through all nine before repeating. Add tests.
-- [ ] On create with no uploaded picture, store that colour's PNG as the agent's picture, and a hat-to-headset gradient as its banner.
-- [ ] In `LookFields` and the new identity header, show the gnome, nine colour swatches, an upload button, and Clear, which brings the gnome back.
+- [x] A `default_gnome` helper: pick a colour not yet used by this person's agents, at random, and cycle through all nine before repeating. Add tests. *(`agents::gnome::pick`; `agent_editor::default_gnome` counts my agents and, for the operator, the server's. Past nine it picks among the least worn.)*
+- [x] On create with no uploaded picture, store that colour's PNG as the agent's picture, and a hat-to-headset gradient as its banner. *(`LookDraft::resolved`, for both kinds and the FFI. A worn gnome is recognised by its hash, so editing one shows its swatch again. An older agent with no picture gets a gnome the next time it is saved, since clearing now always brings one back.)*
+- [x] In `LookFields` and the new identity header, show the gnome, nine colour swatches, an upload button, and Clear, which brings the gnome back.
 
 ## 2. List column and entry points (1a, 1d)
 - [ ] Left column: "On this device" and "On this server" groups. Each row shows the agent's picture with a status dot (online or paused), its name, and provider · model (or "2 guilds" for server agents). The selected row is highlighted.
