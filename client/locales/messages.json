@@ -2827,5 +2827,13 @@
   "Waiting for your computer to confirm it's you…": ["Esperando a que tu computadora confirme que eres tú…", "Aguardando o computador confirmar que é você…", "正在等待你的电脑确认是你本人…", "コンピューターが本人確認するのを待っています…"],
   "No identity is saved in that Google account yet. Creating one and saving it there…": ["Esa cuenta de Google todavía no tiene ninguna identidad guardada. Creando una y guardándola allí…", "Essa conta do Google ainda não tem nenhuma identidade salva. Criando uma e salvando lá…", "该 Google 账号中还没有保存任何身份。正在创建一个并保存到那里…", "その Google アカウントにはまだアイデンティティが保存されていません。作成してそこに保存しています…"],
   "Bring back an identity saved in your Google Drive, or start a new one there.": ["Recupera una identidad guardada en tu Google Drive, o empieza una nueva allí.", "Recupere uma identidade salva no seu Google Drive ou comece uma nova lá.", "找回保存在 Google 云端硬盘中的身份，或在那里新建一个。", "Google ドライブに保存したアイデンティティを復元するか、そこで新しく始めます。"],
-  "Bring back a Drive backup, or start one there": ["Recupera una copia de Drive, o empieza una allí", "Recupere um backup do Drive ou comece um lá", "找回 Drive 备份，或在那里新建一个", "Drive のバックアップを復元するか、そこで新しく始める"]
+  "Bring back a Drive backup, or start one there": ["Recupera una copia de Drive, o empieza una allí", "Recupere um backup do Drive ou comece um lá", "找回 Drive 备份，或在那里新建一个", "Drive のバックアップを復元するか、そこで新しく始める"],
+  "accept rules and solve a challenge": ["aceptar reglas y resolver un desafío", "aceitar regras e resolver um desafio", "接受规则并完成挑战", "ルールに同意してチャレンジを解く"],
+  "Members accept the rules, then their devices solve a proof-of-work.": ["Los miembros aceptan las reglas y luego sus dispositivos resuelven una prueba de trabajo.", "Os membros aceitam as regras e depois seus dispositivos resolvem uma prova de trabalho.", "成员先接受规则，然后其设备完成工作量证明。", "メンバーはルールに同意し、その後デバイスがプルーフ・オブ・ワークを解きます。"],
+  "No rules written yet.": ["Todavía no hay reglas escritas.", "Ainda não há regras escritas.", "尚未编写规则。", "まだルールが書かれていません。"],
+  "Edit rules": ["Editar reglas", "Editar regras", "编辑规则", "ルールを編集"],
+  "Write": ["Escribir", "Escrever", "编写", "書く"],
+  "Preview": ["Vista previa", "Pré-visualização", "预览", "プレビュー"],
+  "Rules": ["Reglas", "Regras", "规则", "ルール"],
+  "Markdown: **bold**, *italic*, # heading, - list, [link](https://…). Saved with Save.": ["Markdown: **negrita**, *cursiva*, # título, - lista, [enlace](https://…). Se guarda con Guardar.", "Markdown: **negrito**, *itálico*, # título, - lista, [link](https://…). Salvo com Salvar.", "Markdown：**粗体**、*斜体*、# 标题、- 列表、[链接](https://…)。点击保存后生效。", "Markdown: **太字**、*斜体*、# 見出し、- リスト、[リンク](https://…)。保存で保存されます。"]
 }

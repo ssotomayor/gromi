@@ -1,5 +1,7 @@
 package com.gromi.app.ui.chat
 
+import androidx.compose.ui.graphics.Color
+import com.gromi.app.model.Node
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -85,6 +87,24 @@ fun MessageContent(
         Blocks(blocks, base, emojiEm, suffix.takeUnless { trailing }, markdown = row.markdown)
         if (trailing && suffix != null) MarkupText(Rendered.Text(suffix, null, emptySet(), false, 0, false), base, emojiEm, null)
     }
+}
+
+/** Markdown outside a message, as a guild's rules: no custom emoji, no mentions. */
+@Composable
+fun MarkdownBody(nodes: List<Node>, onLink: (String) -> Unit, modifier: Modifier = Modifier, color: Color = Gromi.colors.text) {
+    val colors = Gromi.colors
+    val style = remember(colors) {
+        MarkupStyle(colors.text, colors.textMuted, colors.textDim, colors.accent, colors.accentSoft, colors.panel2, MonoFamily)
+    }
+    val spoilerLabel = t("Spoiler, press to show")
+    val link by rememberUpdatedState(onLink)
+    var revealed by remember(nodes) { mutableStateOf(emptySet<Int>()) }
+    val emojiEm = INLINE_EMOJI_EM * LocalUiSizes.current.emojiScale
+    val blocks = remember(nodes, emojiEm, revealed, style, spoilerLabel) {
+        render(nodes, MarkupContext(style, emptySet(), emptyList(), emojiEm, revealed, spoilerLabel, { link(it) }, { revealed = revealed + it }))
+    }
+    val base = TextStyle(color = color, fontFamily = BodyFamily, fontSize = 14.sp, lineHeight = 1.625.em)
+    Column(modifier) { Blocks(blocks, base, emojiEm, null, markdown = true) }
 }
 
 @Composable

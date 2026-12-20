@@ -46,6 +46,7 @@ pub enum JoinGate {
     Open,
     Rules,
     Pow,
+    RulesAndPow,
 }
 
 /// `protocol::Permission`.
@@ -310,6 +311,12 @@ pub struct GuildSettings {
     pub sounds: Vec<SoundRow>,
     /// The guild's accent, `#rrggbb`; `None` follows each person's theme.
     pub accent: Option<String>,
+}
+
+/// The rules editor's Preview, parsed as the join prompt draws them.
+#[uniffi::export]
+pub fn rules_preview(rules: String) -> super::project::Markdown {
+    super::project::markdown(&rules)
 }
 
 #[uniffi::export]
@@ -769,6 +776,7 @@ fn gate_record(gate: Gate) -> JoinGate {
         Gate::Open => JoinGate::Open,
         Gate::Rules => JoinGate::Rules,
         Gate::Pow => JoinGate::Pow,
+        Gate::RulesAndPow => JoinGate::RulesAndPow,
     }
 }
 
@@ -777,6 +785,7 @@ fn gate_of(gate: JoinGate) -> Gate {
         JoinGate::Open => Gate::Open,
         JoinGate::Rules => Gate::Rules,
         JoinGate::Pow => Gate::Pow,
+        JoinGate::RulesAndPow => Gate::RulesAndPow,
     }
 }
 
@@ -1007,6 +1016,11 @@ pub(crate) fn guild_settings(
                 "solve a challenge",
                 "Members' devices solve a proof-of-work — slows automated raids.",
             ),
+            gate(
+                Gate::RulesAndPow,
+                "accept rules and solve a challenge",
+                "Members accept the rules, then their devices solve a proof-of-work.",
+            ),
         ],
         retention_hint: match retention_cap {
             Some(cap) => crate::i18n::text(
@@ -1141,7 +1155,7 @@ mod tests {
         let g = &s.guilds[0];
         assert!(!form::changes(g, &s.server_info.limits, &draft).dirty());
         assert!(snap.permissions.iter().all(|p| !p.locked));
-        assert_eq!(snap.gates.len(), 3);
+        assert_eq!(snap.gates.len(), 4);
         assert_eq!(
             (
                 snap.limits.sound_millis,

@@ -231,11 +231,19 @@ pub(crate) fn set_guild_muted(
 }
 
 pub(crate) fn accept_rules(mut state: Store<AppState>, gateway: &GatewayTx) {
-    let Some(p) = state.read().rules_prompt.clone() else {
+    let Some(p) = state.write().rules_prompt.take() else {
         return;
     };
-    gateway.send(p.accept());
-    state.write().rules_prompt = None;
+    let Some((challenge, bits)) = p.pow.clone() else {
+        gateway.send(p.accept(None));
+        return;
+    };
+    let gateway = gateway.clone();
+    crate::service_task::spawn(async move {
+        if let Ok(nonce) = crate::net::solve_pow_off_thread(challenge, bits).await {
+            gateway.send(p.accept(Some(nonce)));
+        }
+    });
 }
 
 // The nearer workspace override must yield to the app's personal theme outside guilds.

@@ -1,5 +1,6 @@
 package com.gromi.app.core
 
+import com.gromi.app.model.Node
 import com.gromi.app.i18n.Language
 import com.gromi.app.model.AgentEditor
 import com.gromi.app.model.AgentForm
@@ -432,7 +433,7 @@ class FakeCore private constructor(
             }
             if (index == 0) scheduleInvite()
             if (index == 1) {
-                rulesFlow.value = RulesPrompt("Makers", "1. Be kind.\n2. Share what you make, credit what you borrow.\n3. No spam or self-promotion.")
+                rulesFlow.value = "1. Be kind.\n2. Share what you make, credit what you borrow.\n3. No spam or self-promotion.".let { RulesPrompt("Makers", it, fakeMarkdown(it)) }
             }
         }
     }
@@ -737,6 +738,8 @@ class FakeCore private constructor(
             if (next != null) pickGuild(next) else selectionFlow.value = Selection(dmMode = false, guildId = null, channelId = null)
         }
     }
+
+    override fun rulesPreview(rules: String): List<Node> = fakeMarkdown(rules)
 
     override fun acceptRules() {
         rulesFlow.value = null
