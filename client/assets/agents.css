@@ -113,7 +113,7 @@
 .dxf-ag-chip-ok { background-color: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); }
 .dxf-ag-chip-off { background-color: var(--edge); color: var(--text-muted); }
 .dxf-ag-chip-bad { background-color: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
-.dxf-ag-chip-agent { background-color: color-mix(in srgb, var(--violet) 14%, transparent); color: var(--violet); font-weight: 600; letter-spacing: .04em; }
+.dxf-ag-chip-agent { text-transform: uppercase; background-color: color-mix(in srgb, var(--violet) 14%, transparent); color: var(--violet); font-weight: 600; letter-spacing: .04em; }
 
 /* 1b and 1c: the form scrolls; the preview and the bar stay put. */
 .dxf-ag-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }

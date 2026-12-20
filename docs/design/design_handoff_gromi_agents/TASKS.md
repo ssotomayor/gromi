@@ -19,21 +19,22 @@ Work top to bottom. Paths are from `client/src/` unless they say otherwise. Comm
 - [x] **1a empty state:** a headline with three gnomes, one sentence, and two cards that start each kind of agent. *(Shown whenever nothing is picked, not only with no agents, so both kinds stay one click away and their explanations stay reachable.)*
 
 ## 3. The form (1b, 1c)
-- [ ] **Identity header:** picture with upload, name (focused on open), colour swatches, and the where-it-runs chip.
-- [ ] **Personality:** instructions, plus the optional chips (README open question 1).
-- [ ] **Model:**
+- [x] **Identity header:** picture with upload, name (focused on open), colour swatches, and the where-it-runs chip.
+- [x] **Personality:** instructions, plus the optional chips (README open question 1). *(Default applied: chips built, texts in i18n; a chip appends its sentence once and never replaces.)*
+- [x] **Model:**
   - provider cards from `Preset::ALL`, filtered as in README rule 2
   - Model with a **Models** button, which is today's List
   - API key (masked, with a show toggle) and the line saying where the key is kept
-  - Address for Ollama and Custom address
+  - Address for Ollama and Custom address  - Address for Ollama and Custom address *(Rule 1 over rule 2: these two kept an optional API key field before, for an OpenAI-compatible server that wants one, so it stays below Address, marked optional. `needs_key()` presets show it beside Model.)*
+
   - Command and both warnings for Coding agent
   - the disclosure banner, using `disclosed()`
-- [ ] **Budget:** steppers for questions per person per hour and tokens per day, plus tokens per guild per day for server agents, and the "about N answers a day" line.
-- [ ] **Device agents:** a Direct messages section with the "Answer my direct messages" switch and a folding "Also answer these people" list.
-- [ ] **Server agents:** "Where it's available", with guild checkboxes (only guilds you manage), and "Offer it to other guilds' admins" as a switch.
-- [ ] **Profile card:** banner drop area, bio, and the line about guilds giving it their own look.
-- [ ] **Right column:** a live profile-card preview (name, picture, banner, bio, AGENT badge, disclosure), and **Try it** below it.
-- [ ] **A pinned bottom bar:** a hint on what's missing, Cancel, and Create (Save when editing).
+- [x] **Budget:** steppers for questions per person per hour and tokens per day, plus tokens per guild per day for server agents, and the "about N answers a day" line. *(Steppers: ±1 and ±10,000; typing is clamped to the floor on leaving the field and again on save. N is tokens ÷ 2,000 rounded to tens, and to the unit below ten. Tokens per guild per day now shows whether or not the agent is offered.)*
+- [x] **Device agents:** a Direct messages section with the "Answer my direct messages" switch and a folding "Also answer these people" list. *(The fold shows while the switch is on, and starts open when the list has keys.)*
+- [x] **Server agents:** "Where it's available", with guild checkboxes (only guilds you manage), and "Offer it to other guilds' admins" as a switch. *(Member counts show only when the member list holds that guild's members.)*
+- [x] **Profile card:** banner drop area, bio, and the line about guilds giving it their own look. *(Drop works like the chat's: a file dropped on the banner opens the crop.)*
+- [x] **Right column:** a live profile-card preview (name, picture, banner, bio, AGENT badge, disclosure), and **Try it** below it. *(Try it shows the reply's tokens and time, which the harness already returns.)*
+- [x] **A pinned bottom bar:** a hint on what's missing, Cancel, and Create (Save when editing). *(The hint is `problem()`, or the error after a failed save; for a new server agent, the line about the key.)*
 
 ## 4. An agent's page (1d)
 - [ ] Header with picture, name, status chip, provider · model · where it runs, and Message it, Pause / Resume and Edit.

@@ -307,6 +307,8 @@ pub fn prepare(
     is_new: bool,
 ) -> Result<AgentEntry, String> {
     let mut next = form.clone();
+    next.per_member_per_hour = next.per_member_per_hour.max(1);
+    next.daily_tokens = next.daily_tokens.max(1000);
     next.dm_allow = dm_raw
         .lines()
         .filter_map(|l| crate::identity::pubkey_from_input(l.trim()).ok())
@@ -442,6 +444,19 @@ pub async fn try_reply(
     typed: String,
     question: String,
 ) -> Result<String, String> {
+    try_answer(owner, me, draft, typed, question)
+        .await
+        .map(|r| r.text)
+}
+
+/// Try it with what the answer cost.
+pub async fn try_answer(
+    owner: Option<String>,
+    me: String,
+    draft: AgentEntry,
+    typed: String,
+    question: String,
+) -> Result<gromi_agent::Reply, String> {
     let owner_key = owner.clone().unwrap_or_default();
     let key = api_key_for(owner, draft.pubkey.clone(), typed, draft.preset.needs_key()).await?;
     let config = draft.config(ApiKey::new(key));
@@ -463,7 +478,7 @@ pub async fn try_reply(
             .reply(prompt)
             .await
     };
-    reply.map(|r| r.text).map_err(|e| e.to_string())
+    reply.map_err(|e| e.to_string())
 }
 
 /// The guilds a server agent may be installed in: those I manage.
@@ -535,6 +550,9 @@ pub fn server_save(
     if let Some(problem) = entry.problem(!typed.is_empty() || !is_new) {
         return Err(problem);
     }
+    let mut entry = entry.clone();
+    entry.per_member_per_hour = entry.per_member_per_hour.max(1);
+    entry.daily_tokens = entry.daily_tokens.max(1000);
     Ok(ClientMessage::SaveServerAgent {
         pubkey,
         spec: ServerAgentSpec {

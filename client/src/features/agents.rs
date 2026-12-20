@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use dioxus::html::HasFileData;
 use dioxus::prelude::*;
 
 use crate::agent_editor::{Light, LookDraft, describe, light_of, preset_label};
@@ -372,13 +373,18 @@ fn AgentsBody() -> Element {
                                 };
                                 rsx! {
                                     for (entry, is_new) in chosen.into_iter() {
-                                        div { key: "{entry.pubkey}-{is_new}", class: "dxf-ag-page",
-                                            AgentEditor {
-                                                entry,
-                                                is_new,
-                                                on_saved: move |k: String| selected.set(Some(Pick::Device(k))),
-                                                on_deleted: move |_| selected.set(None),
-                                            }
+                                        AgentEditor {
+                                            key: "{entry.pubkey}-{is_new}",
+                                            entry,
+                                            is_new,
+                                            on_saved: move |k: String| {
+                                                selected.set(Some(Pick::Device(k)));
+                                                editing.set(false);
+                                            },
+                                            on_cancel: move |_| {
+                                                if is_new { selected.set(None) }
+                                                editing.set(false);
+                                            },
                                         }
                                     }
                                 }
@@ -386,13 +392,20 @@ fn AgentsBody() -> Element {
                             Some(Pick::Server(k)) => {
                                 let view = on_server.iter().find(|v| v.pubkey == k).cloned();
                                 let known = k.is_empty() || view.is_some();
+                                let is_new = k.is_empty();
                                 rsx! {
                                     for view in known.then_some(view).into_iter() {
-                                        div { key: "server-{k}", class: "dxf-ag-page",
-                                            ServerAgentEditor {
-                                                view,
-                                                on_done: move |_| selected.set(None),
-                                            }
+                                        ServerAgentEditor {
+                                            key: "server-{k}",
+                                            view,
+                                            on_done: move |_| {
+                                                if is_new { selected.set(None) }
+                                                editing.set(false);
+                                            },
+                                            on_cancel: move |_| {
+                                                if is_new { selected.set(None) }
+                                                editing.set(false);
+                                            },
                                         }
                                     }
                                 }
@@ -503,169 +516,640 @@ fn EmptyState(operator: bool, on_device: EventHandler<()>, on_server: EventHandl
     }
 }
 
-/// What both kinds of agent are made of; the caller owns saving.
+/// `template` with `{0}` drawn in bold, wherever a language puts it.
+fn with_bold(template: &str, bold: String) -> Element {
+    let full = crate::i18n::text(template, &["\u{1}".to_string()]);
+    let (before, after) = full.split_once('\u{1}').unwrap_or((full.as_str(), ""));
+    rsx! { span { "{before}" b { "{bold}" } "{after}" } }
+}
+
+fn provider_icon(p: Preset) -> &'static str {
+    match p {
+        Preset::Acp => super::icons::TERMINAL,
+        Preset::Forja => super::icons::CPU,
+        Preset::Ollama => super::icons::NETWORK,
+        _ if p.editable_address() => super::icons::LINK,
+        _ => super::icons::KEY,
+    }
+}
+
+/// The picture the form shows: what was uploaded, else the gnome.
+fn draft_face(look: &LookDraft, s: &crate::state::AppState, name: &str) -> Face {
+    look.avatar
+        .as_deref()
+        .and_then(|a| s.media_src(a).map(str::to_string))
+        .map(Face::Src)
+        .or_else(|| look.gnome.map(|g| Face::Src(gnome_src(g))))
+        .unwrap_or_else(|| Face::Initial(initial(name)))
+}
+
+fn draft_banner(look: &LookDraft, s: &crate::state::AppState) -> Option<String> {
+    look.banner
+        .as_deref()
+        .and_then(|b| s.media_src(b).map(str::to_string))
+        .or_else(|| look.gnome.map(Gnome::banner_url))
+}
+
+fn banner_style(src: Option<&str>) -> String {
+    src.map(|s| format!("background-image: url(\"{s}\");"))
+        .unwrap_or_default()
+}
+
+/// A picture or banner picker: a real file input under its own look, and a drop target.
 #[component]
-fn AgentFields(
+fn PickImage(
+    shape: crate::features::image_editor::CropShape,
+    #[props(into)] label: String,
+    #[props(into)] class: String,
+    #[props(default)] drop: bool,
+    #[props(default)] style: String,
+    onpicked: EventHandler<(Option<String>, Option<String>)>,
+    children: Element,
+) -> Element {
+    let mut editing = use_signal(|| None::<String>);
+    let mut over = use_signal(|| false);
+    let mut take = move |bytes: &[u8], mime: String| {
+        if let Err(msg) = crate::features::profiles::check_image(bytes, &mime, shape.input_limit()) {
+            onpicked.call((None, Some(msg)));
+            return;
+        }
+        editing.set(Some(crate::image_edit::to_data_url(bytes, &mime)));
+    };
+    rsx! {
+        if let Some(src) = editing() {
+            crate::features::image_editor::ImageEditor {
+                src,
+                shape,
+                on_cancel: move |_| editing.set(None),
+                on_apply: move |cropped: String| {
+                    editing.set(None);
+                    onpicked.call(crate::image_edit::embed_image(cropped));
+                },
+            }
+        }
+        label {
+            class: "{class}",
+            style: "{style}",
+            "data-over": "{over}",
+            ondragover: move |e: DragEvent| {
+                if drop {
+                    e.prevent_default();
+                    over.set(true);
+                }
+            },
+            ondragleave: move |_| over.set(false),
+            ondrop: move |e: DragEvent| {
+                if !drop {
+                    return;
+                }
+                e.prevent_default();
+                over.set(false);
+                let Some(file) = e.files().into_iter().next() else { return };
+                match crate::chat_image::read_dropped(&file.path()) {
+                    Some(bytes) => {
+                        let mime = crate::features::profiles::image_mime(
+                            crate::agent_editor::picture_mime(&bytes).map(str::to_string),
+                        );
+                        take(&bytes, mime);
+                    }
+                    None => onpicked.call((None, Some(crate::i18n::text("Couldn't read that file.", &[])))),
+                }
+            },
+            {children}
+            input {
+                class: "dxf-ag-file",
+                r#type: "file",
+                accept: "image/*",
+                aria_label: "{label}",
+                onchange: move |evt| {
+                    let files = evt.files();
+                    spawn(async move {
+                        let Some(file) = files.into_iter().next() else { return };
+                        match file.read_bytes().await {
+                            Ok(bytes) => {
+                                let mime = crate::features::profiles::image_mime(file.content_type());
+                                take(&bytes, mime);
+                            }
+                            Err(_) => onpicked.call((None, Some(crate::i18n::text("Couldn't read that file.", &[])))),
+                        }
+                    });
+                },
+            }
+        }
+    }
+}
+
+#[component]
+fn Section(icon_svg: &'static str, #[props(into)] title: String, #[props(into)] sub: String, children: Element) -> Element {
+    rsx! {
+        section { class: "dxf-ag-section", aria_label: "{title}",
+            div { class: "dxf-ag-section-head",
+                span { class: "dxf-ag-section-icon", {icon(icon_svg)} }
+                div { class: "dxf-ag-section-text",
+                    h4 { class: "dxf-ag-display dxf-ag-section-title", "{title}" }
+                    p { class: "dxf-ag-section-sub", "{sub}" }
+                }
+            }
+            {children}
+        }
+    }
+}
+
+#[component]
+fn Stepper(
+    #[props(into)] id: String,
+    #[props(into)] label: String,
+    #[props(default)] hint: Option<String>,
+    value: u64,
+    min: u64,
+    step: u64,
+    onchange: EventHandler<u64>,
+) -> Element {
+    rsx! {
+        div { class: "dxf-ag-field",
+            label { class: "dxf-ag-label", r#for: "{id}",
+                "{label}"
+                if let Some(hint) = hint { small { "{hint}" } }
+            }
+            div { class: "dxf-ag-stepper",
+                button {
+                    r#type: "button",
+                    class: "dxf-ag-step",
+                    aria_label: crate::i18n::text("Less", &[]),
+                    aria_controls: "{id}",
+                    disabled: value <= min,
+                    onclick: move |_| onchange.call(value.saturating_sub(step).max(min)),
+                    {icon(super::icons::MINUS)}
+                }
+                input {
+                    id: "{id}",
+                    class: "dxf-input",
+                    inputmode: "numeric",
+                    value: "{value}",
+                    oninput: move |e| {
+                        let digits: String = e.value().chars().filter(char::is_ascii_digit).collect();
+                        if let Ok(n) = digits.parse::<u64>() {
+                            onchange.call(n);
+                        }
+                    },
+                    onchange: move |_| if value < min { onchange.call(min) },
+                }
+                button {
+                    r#type: "button",
+                    class: "dxf-ag-step",
+                    aria_label: crate::i18n::text("More", &[]),
+                    aria_controls: "{id}",
+                    onclick: move |_| onchange.call(value.saturating_add(step)),
+                    {icon(super::icons::PLUS)}
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn Switch(
+    #[props(into)] label: String,
+    #[props(into)] help: String,
+    on: bool,
+    onchange: EventHandler<bool>,
+) -> Element {
+    rsx! {
+        button {
+            r#type: "button",
+            class: "dxf-ag-switch-row",
+            role: "switch",
+            aria_checked: "{on}",
+            onclick: move |_| onchange.call(!on),
+            span { class: "dxf-ag-switch-text",
+                strong { "{label}" }
+                span { class: "dxf-ag-help", "{help}" }
+            }
+            span { class: "dxf-ag-switch", aria_hidden: "true" }
+        }
+    }
+}
+
+/// Everything both kinds of agent are made of, with the preview beside it; the caller
+/// owns saving and puts its own section (direct messages, or guilds) in `children`.
+#[component]
+fn AgentForm(
     form: Signal<AgentEntry>,
     api_key: Signal<String>,
     busy: Signal<bool>,
     error: Signal<Option<String>>,
+    look: Signal<LookDraft>,
     key_placeholder: String,
     owner: Option<String>,
+    #[props(default)] guild_tokens: Option<Signal<u64>>,
+    children: Element,
 ) -> Element {
+    let state = use_app_state();
     let mut form = form;
     let mut api_key = api_key;
     let mut busy = busy;
     let mut error = error;
+    let mut look = look;
     let mut models = use_signal(Vec::<String>::new);
+    let mut key_shown = use_signal(|| false);
+    let mut picture_note = use_signal(|| None::<String>);
+    let mut banner_note = use_signal(|| None::<String>);
+    let on_device = owner.is_some();
     let f = form.read().clone();
-    let presets = Preset::offered(owner.is_some());
-    let load_models = move |_| {
-        let owner = owner.clone();
-        spawn(async move {
-            busy.set(true);
-            error.set(None);
-            let draft = form.peek().clone();
-            let typed = api_key.peek().clone();
-            match crate::agent_editor::models(owner, draft, typed).await {
-                Ok(list) => models.set(list),
-                Err(e) => error.set(Some(e)),
-            }
-            busy.set(false);
-        });
+    let draft = look.read().clone();
+    let (face, banner) = {
+        let s = state.read();
+        (draft_face(&draft, &s, &f.name), draft_banner(&draft, &s))
     };
     let disclosed = f.preset.disclosed(&f.base_url);
-    rsx! {
-        div {
-            div { class: LABEL, {crate::i18n::text("Name", &[])} }
+    let load_models = {
+        let owner = owner.clone();
+        move |_| {
+            let owner = owner.clone();
+            spawn(async move {
+                busy.set(true);
+                error.set(None);
+                let draft = form.peek().clone();
+                let typed = api_key.peek().clone();
+                match crate::agent_editor::models(owner, draft, typed).await {
+                    Ok(list) => models.set(list),
+                    Err(e) => error.set(Some(e)),
+                }
+                busy.set(false);
+            });
+        }
+    };
+    let key_field = |optional: bool| {
+        rsx! {
+            div { class: "dxf-ag-field",
+                label { class: "dxf-ag-label", r#for: "dxf-ag-key",
+                    {crate::i18n::text("API key", &[])}
+                    if optional { small { {crate::i18n::text("optional", &[])} } }
+                }
+                div { class: "dxf-ag-key",
+                    input {
+                        id: "dxf-ag-key",
+                        class: "dxf-input dxf-ag-mono",
+                        r#type: if key_shown() { "text" } else { "password" },
+                        autocomplete: "off",
+                        spellcheck: "false",
+                        placeholder: "{key_placeholder}",
+                        value: "{api_key}",
+                        oninput: move |e| api_key.set(e.value()),
+                    }
+                    button {
+                        r#type: "button",
+                        class: "dxf-ag-icon-btn",
+                        aria_label: crate::i18n::text("Show the key", &[]),
+                        aria_pressed: "{key_shown()}",
+                        onclick: move |_| { let shown = key_shown(); key_shown.set(!shown) },
+                        {icon(if key_shown() { super::icons::EYE_OFF } else { super::icons::EYE })}
+                    }
+                }
+                span { class: "dxf-ag-note",
+                    {icon(super::icons::LOCK)}
+                    if on_device {
+                        {crate::i18n::text("Stays on this device. Never sent to a Gromi server.", &[])}
+                    } else {
+                        {crate::i18n::text("Kept by the server. It never sends it back, not even to you.", &[])}
+                    }
+                }
+            }
+        }
+    };
+    let address_field = rsx! {
+        div { class: "dxf-ag-field",
+            label { class: "dxf-ag-label", r#for: "dxf-ag-address", {crate::i18n::text("Address", &[])} }
             input {
-                class: INPUT,
-                maxlength: "32",
-                value: "{f.name}",
-                oninput: move |e| form.write().name = e.value(),
+                id: "dxf-ag-address",
+                class: "dxf-input dxf-ag-mono",
+                placeholder: "http://127.0.0.1:11434/v1",
+                value: "{f.base_url}",
+                oninput: move |e| form.write().base_url = e.value(),
             }
         }
-        div {
-            div { class: LABEL, {crate::i18n::text("Instructions", &[])} }
-            textarea {
-                class: "{INPUT} h-24 resize-y",
-                placeholder: crate::i18n::text("Who it is and how it should answer.", &[]),
-                value: "{f.prompt}",
-                oninput: move |e| form.write().prompt = e.value(),
-            }
-        }
-        div { class: "grid grid-cols-2 gap-3",
-            div {
-                div { class: LABEL, {crate::i18n::text("Provider", &[])} }
-                select {
-                    class: INPUT,
-                    onchange: move |e| {
-                        if let Some(p) = Preset::from_id(&e.value()) {
-                            let mut w = form.write();
-                            if w.preset != p {
-                                w.preset = p;
-                                if p == Preset::Forja { api_key.set(String::new()); }
-                                w.base_url = p.base_url().into();
-                                w.model = p.default_model().into();
-                                models.set(Vec::new());
+    };
+    let answers = crate::agent_editor::answers_a_day(f.daily_tokens).to_string();
+
+    rsx! {
+        div { class: "dxf-ag-cols",
+            div { class: "dxf-ag-form",
+                div { class: "dxf-ag-identity",
+                    div { class: "dxf-ag-portrait",
+                        Pic { face: face.clone() }
+                        PickImage {
+                            shape: crate::features::image_editor::CropShape::Square,
+                            label: crate::i18n::text("Upload a picture", &[]),
+                            class: "dxf-ag-upload",
+                            onpicked: move |(url, n): (Option<String>, Option<String>)| {
+                                picture_note.set(n);
+                                if url.is_some() {
+                                    look.write().avatar = url;
+                                }
+                            },
+                            {icon(super::icons::IMAGE_PLUS)}
+                        }
+                    }
+                    div { class: "dxf-ag-id-fields",
+                        div { class: "dxf-ag-field",
+                            label { class: "dxf-ag-label", r#for: "dxf-ag-name", {crate::i18n::text("Name", &[])} }
+                            input {
+                                id: "dxf-ag-name",
+                                class: "dxf-input",
+                                maxlength: "32",
+                                placeholder: crate::i18n::text("Pip, Oracle, Old Gus…", &[]),
+                                value: "{f.name}",
+                                onmounted: move |e| async move { let _ = e.set_focus(true).await; },
+                                oninput: move |e| form.write().name = e.value(),
                             }
                         }
-                    },
-                    for p in presets.iter().copied() {
-                        option { key: "{p.id()}", value: p.id(), selected: p == f.preset, {preset_label(p)} }
+                        div { class: "dxf-ag-looks",
+                            span { class: "dxf-ag-help", {crate::i18n::text("Default look", &[])} }
+                            div { class: "dxf-ag-swatches", role: "group", aria_label: crate::i18n::text("Default gnome", &[]),
+                                for g in Gnome::ALL {
+                                    button {
+                                        key: "{g.id()}",
+                                        r#type: "button",
+                                        class: "dxf-ag-swatch",
+                                        aria_label: crate::i18n::text("{0} gnome", &[g.name().to_string()]),
+                                        aria_pressed: "{draft.avatar.is_none() && draft.gnome == Some(g)}",
+                                        onclick: move |_| {
+                                            let mut w = look.write();
+                                            w.gnome = Some(g);
+                                            w.avatar = None;
+                                        },
+                                        img { src: gnome_src(g), alt: "" }
+                                    }
+                                }
+                            }
+                            if draft.avatar.is_some() {
+                                button {
+                                    r#type: "button",
+                                    class: "dxf-ag-link",
+                                    onclick: move |_| look.write().avatar = None,
+                                    {crate::i18n::text("Clear picture", &[])}
+                                }
+                            }
+                        }
+                        if let Some(n) = picture_note() {
+                            div { class: "dxf-ag-note", style: "color: var(--warn);", "{n}" }
+                        }
+                    }
+                    div { class: "dxf-ag-id-chip",
+                        if on_device {
+                            span { class: "dxf-ag-chip", {icon(super::icons::COMPUTER)} {crate::i18n::text("Runs on this device", &[])} }
+                        } else {
+                            span {
+                                class: "dxf-ag-chip",
+                                title: crate::i18n::text("Runs inside this server, so it stays online when your app is closed. The server keeps its key and never sends it back.", &[]),
+                                {icon(super::icons::SERVER)}
+                                {crate::i18n::text("Runs inside this server", &[])}
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    icon_svg: super::icons::SPARKLES,
+                    title: crate::i18n::text("Personality", &[]),
+                    sub: crate::i18n::text("Who it is and how it should answer", &[]),
+                    label { class: "dxf-ag-sr", r#for: "dxf-ag-prompt", {crate::i18n::text("Instructions", &[])} }
+                    textarea {
+                        id: "dxf-ag-prompt",
+                        class: "dxf-input",
+                        rows: "3",
+                        style: "min-height: 84px;",
+                        placeholder: crate::i18n::text("Who it is and how it should answer.", &[]),
+                        value: "{f.prompt}",
+                        oninput: move |e| form.write().prompt = e.value(),
+                    }
+                    div { class: "dxf-ag-chips", role: "group", aria_label: crate::i18n::text("Add to the instructions", &[]),
+                        for (label, sentence) in crate::agent_editor::instruction_chips() {
+                            button {
+                                key: "{label}",
+                                r#type: "button",
+                                class: "dxf-ag-chip dxf-ag-chip-btn",
+                                onclick: move |_| {
+                                    let next = crate::agent_editor::add_instruction(&form.peek().prompt, &sentence);
+                                    form.write().prompt = next;
+                                },
+                                {icon(super::icons::PLUS)}
+                                "{label}"
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    icon_svg: super::icons::CPU,
+                    title: crate::i18n::text("Model", &[]),
+                    sub: crate::i18n::text("Where its answers come from", &[]),
+                    fieldset { class: "dxf-ag-providers",
+                        legend { class: "dxf-ag-sr", {crate::i18n::text("Provider", &[])} }
+                        div { class: "dxf-ag-provider-grid",
+                            for p in Preset::offered(on_device) {
+                                label { key: "{p.id()}", class: "dxf-ag-provider",
+                                    input {
+                                        r#type: "radio",
+                                        name: "dxf-ag-provider",
+                                        value: p.id(),
+                                        checked: p == f.preset,
+                                        onchange: move |_| {
+                                            let mut w = form.write();
+                                            if w.preset != p {
+                                                w.preset = p;
+                                                if p == Preset::Forja { api_key.set(String::new()); }
+                                                w.base_url = p.base_url().into();
+                                                w.model = p.default_model().into();
+                                                models.set(Vec::new());
+                                            }
+                                        },
+                                    }
+                                    span { class: "dxf-ag-provider-name",
+                                        {icon(provider_icon(p))}
+                                        {crate::agent_editor::preset_card(p).0}
+                                    }
+                                    span { class: "dxf-ag-provider-blurb", {crate::agent_editor::preset_card(p).1} }
+                                }
+                            }
+                        }
+                    }
+                    if f.preset == Preset::Acp {
+                        div { class: "dxf-ag-field",
+                            label { class: "dxf-ag-label", r#for: "dxf-ag-command", {crate::i18n::text("Command", &[])} }
+                            input {
+                                id: "dxf-ag-command",
+                                class: "dxf-input dxf-ag-mono",
+                                placeholder: "/usr/local/bin/claude-code-acp",
+                                value: "{f.acp_command}",
+                                oninput: move |e| form.write().acp_command = e.value(),
+                            }
+                        }
+                        div { class: "dxf-ag-warning", role: "note",
+                            p { {crate::i18n::text("This starts a coding agent on this computer, in an empty folder of its own. It is given no file or terminal access by Gromi and every permission it asks for is refused, but it can still read what its own program can.", &[])} }
+                            p { {crate::i18n::text("Only you can trigger it: everyone else is ignored, in guilds and in direct messages. Use the program's full path; apps opened from the dock don't see your shell's PATH.", &[])} }
+                        }
+                    } else if f.preset == Preset::Forja {
+                        p { class: "dxf-ag-help", {crate::agents::provider::instructions()} }
+                    } else {
+                        div { class: "dxf-ag-pair",
+                            div { class: "dxf-ag-field",
+                                label { class: "dxf-ag-label", r#for: "dxf-ag-model", {crate::i18n::text("Model", &[])} }
+                                div { class: "dxf-ag-inline",
+                                    input {
+                                        id: "dxf-ag-model",
+                                        class: "dxf-input dxf-ag-mono",
+                                        list: "dxf-agent-models",
+                                        value: "{f.model}",
+                                        oninput: move |e| form.write().model = e.value(),
+                                    }
+                                    button {
+                                        r#type: "button",
+                                        class: "dxf-btn-quiet",
+                                        style: "min-height: 42px;",
+                                        title: crate::i18n::text("Choose from the provider’s models", &[]),
+                                        disabled: busy(),
+                                        onclick: load_models,
+                                        {icon(super::icons::CHANNEL_LIST)}
+                                        {crate::i18n::text("Models", &[])}
+                                    }
+                                }
+                                datalist { id: "dxf-agent-models",
+                                    for m in models.read().iter() {
+                                        option { key: "{m}", value: "{m}" }
+                                    }
+                                }
+                            }
+                            if f.preset.editable_address() {
+                                {address_field}
+                            } else {
+                                {key_field(false)}
+                            }
+                        }
+                        if f.preset.editable_address() {
+                            div { class: "dxf-ag-pair", {key_field(true)} }
+                        }
+                    }
+                    div { class: "dxf-ag-notice", role: "note",
+                        {icon(super::icons::EYE)}
+                        {with_bold(
+                            "Members see {0} wherever it’s installed, and under every answer.",
+                            format!("“{}”", crate::i18n::text("Sends what it reads to {0}", &[disclosed.clone()])),
+                        )}
+                    }
+                }
+
+                Section {
+                    icon_svg: super::icons::PIGGY_BANK,
+                    title: crate::i18n::text("Budget", &[]),
+                    sub: crate::i18n::text("So a busy night doesn't run up the bill", &[]),
+                    div { class: "dxf-ag-pair",
+                        Stepper {
+                            id: "dxf-ag-rate",
+                            label: crate::i18n::text("Questions per person per hour", &[]),
+                            value: f.per_member_per_hour as u64,
+                            min: 1,
+                            step: 1,
+                            onchange: move |n: u64| form.write().per_member_per_hour = n.min(u32::MAX as u64) as u32,
+                        }
+                        Stepper {
+                            id: "dxf-ag-tokens",
+                            label: crate::i18n::text("Tokens per day", &[]),
+                            value: f.daily_tokens,
+                            min: 1000,
+                            step: 10_000,
+                            onchange: move |n: u64| form.write().daily_tokens = n,
+                        }
+                        if let Some(mut guild_tokens) = guild_tokens {
+                            Stepper {
+                                id: "dxf-ag-guild-tokens",
+                                label: crate::i18n::text("Tokens per guild per day", &[]),
+                                hint: crate::i18n::text("0 = no limit", &[]),
+                                value: guild_tokens(),
+                                min: 0,
+                                step: 10_000,
+                                onchange: move |n: u64| guild_tokens.set(n),
+                            }
+                        }
+                    }
+                    p { class: "dxf-ag-help",
+                        {crate::i18n::text("About {0} average answers a day. When it runs out, it says so and waits for tomorrow (UTC).", &[answers])}
+                    }
+                }
+
+                {children}
+
+                Section {
+                    icon_svg: super::icons::ID_CARD,
+                    title: crate::i18n::text("Profile card", &[]),
+                    sub: crate::i18n::text("Picture, banner and bio", &[]),
+                    PickImage {
+                        shape: crate::features::image_editor::CropShape::Banner,
+                        label: crate::i18n::text("Banner · drop or choose", &[]),
+                        class: "dxf-ag-banner-drop",
+                        drop: true,
+                        style: banner_style(banner.as_deref()),
+                        onpicked: move |(url, n): (Option<String>, Option<String>)| {
+                            banner_note.set(n);
+                            if url.is_some() {
+                                look.write().banner = url;
+                            }
+                        },
+                        span { class: "dxf-ag-banner-label",
+                            {icon(super::icons::IMAGE)}
+                            {crate::i18n::text("Banner · drop or choose", &[])}
+                        }
+                    }
+                    if draft.banner.is_some() {
+                        button {
+                            r#type: "button",
+                            class: "dxf-ag-link",
+                            style: "align-self: flex-start;",
+                            onclick: move |_| look.write().banner = None,
+                            {crate::i18n::text("Clear banner", &[])}
+                        }
+                    }
+                    if let Some(n) = banner_note() {
+                        div { class: "dxf-ag-note", style: "color: var(--warn);", "{n}" }
+                    }
+                    label { class: "dxf-ag-sr", r#for: "dxf-ag-bio", {crate::i18n::text("Bio", &[])} }
+                    textarea {
+                        id: "dxf-ag-bio",
+                        class: "dxf-input",
+                        rows: "2",
+                        maxlength: crate::protocol::MAX_BIO_CHARS as i64,
+                        placeholder: crate::i18n::text("Bio on its profile card…", &[]),
+                        value: "{draft.bio}",
+                        oninput: move |e| look.write().bio = e.value(),
+                    }
+                    p { class: "dxf-ag-help",
+                        {crate::i18n::text("Guilds show this look unless they give the agent one of their own in Integrations.", &[])}
                     }
                 }
             }
-            if f.preset == Preset::Acp {
-                div {
-                    div { class: LABEL, {crate::i18n::text("Command", &[])} }
-                    input {
-                        class: "{INPUT} font-mono",
-                        placeholder: "/usr/local/bin/claude-code-acp",
-                        value: "{f.acp_command}",
-                        oninput: move |e| form.write().acp_command = e.value(),
+            aside { class: "dxf-ag-aside", aria_label: crate::i18n::text("Preview", &[]),
+                span { class: "dxf-ag-overline", {crate::i18n::text("Profile card preview", &[])} }
+                div { class: "dxf-ag-profile",
+                    div { class: "dxf-ag-profile-banner", style: banner_style(banner.as_deref()) }
+                    div { class: "dxf-ag-profile-body",
+                        span { class: "dxf-ag-profile-avatar", Pic { face: face.clone() } }
+                        div { class: "dxf-ag-profile-name",
+                            span { class: "dxf-ag-display",
+                                if f.name.trim().is_empty() { {crate::i18n::text("New agent", &[])} } else { "{f.name}" }
+                            }
+                            span { class: "dxf-ag-chip dxf-ag-chip-agent", {crate::i18n::text("Agent", &[])} }
+                        }
+                        if !draft.bio.trim().is_empty() {
+                            p { class: "dxf-ag-bio", "{draft.bio.trim()}" }
+                        }
+                        span { class: "dxf-ag-sends",
+                            {icon(super::icons::EYE)}
+                            {crate::i18n::text("Sends what it reads to {0}", &[disclosed])}
+                        }
                     }
                 }
-            } else if f.preset == Preset::Forja {
-                p { class: "text-xs text-[var(--text-dim)]", {crate::agents::provider::instructions()} }
-            } else {
-            div {
-                div { class: LABEL, {crate::i18n::text("Model", &[])} }
-                div { class: "flex gap-1.5",
-                    input {
-                        class: "{INPUT} font-mono",
-                        list: "dxf-agent-models",
-                        value: "{f.model}",
-                        oninput: move |e| form.write().model = e.value(),
-                    }
-                    button { class: BUTTON, disabled: busy(), onclick: load_models, {crate::i18n::text("List", &[])} }
-                }
-                datalist { id: "dxf-agent-models",
-                    for m in models.read().iter() {
-                        option { key: "{m}", value: "{m}" }
-                    }
-                }
+                TryIt { form, api_key, busy, error, owner, face }
             }
-            }
-        }
-        if f.preset == Preset::Acp {
-            div { class: "rounded border border-[var(--danger)]/40 p-2 text-[11px] text-[var(--danger)] space-y-1",
-                p { {crate::i18n::text("This starts a coding agent on this computer, in an empty folder of its own. It is given no file or terminal access by Gromi and every permission it asks for is refused, but it can still read what its own program can.", &[])} }
-                p { {crate::i18n::text("Only you can trigger it: everyone else is ignored, in guilds and in direct messages. Use the program's full path; apps opened from the dock don't see your shell's PATH.", &[])} }
-            }
-        }
-        if f.preset.editable_address() {
-            div {
-                div { class: LABEL, {crate::i18n::text("Address", &[])} }
-                input {
-                    class: "{INPUT} font-mono",
-                    placeholder: "http://127.0.0.1:11434/v1",
-                    value: "{f.base_url}",
-                    oninput: move |e| form.write().base_url = e.value(),
-                }
-            }
-        }
-        if !matches!(f.preset, Preset::Acp | Preset::Forja) {
-        div {
-            div { class: LABEL, {crate::i18n::text("API key", &[])} }
-            input {
-                class: "{INPUT} font-mono",
-                r#type: "password",
-                autocomplete: "off",
-                placeholder: "{key_placeholder}",
-                value: "{api_key}",
-                oninput: move |e| api_key.set(e.value()),
-            }
-        }
-        }
-        div { class: "grid grid-cols-2 gap-3",
-            div {
-                div { class: LABEL, {crate::i18n::text("Questions per person per hour", &[])} }
-                input {
-                    class: INPUT,
-                    r#type: "number",
-                    min: "1",
-                    value: "{f.per_member_per_hour}",
-                    oninput: move |e| if let Ok(n) = e.value().parse::<u32>() { form.write().per_member_per_hour = n.max(1) },
-                }
-            }
-            div {
-                div { class: LABEL, {crate::i18n::text("Tokens per day", &[])} }
-                input {
-                    class: INPUT,
-                    r#type: "number",
-                    min: "1000",
-                    step: "1000",
-                    value: "{f.daily_tokens}",
-                    oninput: move |e| if let Ok(n) = e.value().parse::<u64>() { form.write().daily_tokens = n.max(1000) },
-                }
-            }
-        }
-        div { class: "text-[10px] text-[var(--warn)]",
-            {crate::i18n::text("Members are told that what it reads is sent to {0}.", &[disclosed])}
-        }
-        if let Some(e) = error() {
-            div { class: "text-[11px] text-[var(--danger)] break-words", "{e}" }
         }
     }
 }
@@ -678,163 +1162,130 @@ fn TryIt(
     busy: Signal<bool>,
     error: Signal<Option<String>>,
     owner: Option<String>,
+    face: Face,
 ) -> Element {
     let mut busy = busy;
     let mut error = error;
     let identity = use_context::<crate::identity::Identity>();
     let mut input = use_signal(String::new);
-    let mut reply = use_signal(|| None::<String>);
-    let run = move |_| {
+    let mut asked = use_signal(|| None::<String>);
+    let mut reply = use_signal(|| None::<(String, u64, f32)>);
+    let run = move |_: ()| {
         let (owner, me) = (owner.clone(), identity.display_name.clone());
         let question = input.peek().trim().to_string();
-        if question.is_empty() {
+        if question.is_empty() || *busy.peek() {
             return;
         }
         spawn(async move {
             busy.set(true);
             error.set(None);
             reply.set(None);
+            asked.set(Some(question.clone()));
+            input.set(String::new());
             let draft = form.peek().clone();
             let typed = api_key.peek().clone();
-            match crate::agent_editor::try_reply(owner, me, draft, typed, question).await {
-                Ok(text) => reply.set(Some(text)),
+            let started = std::time::Instant::now();
+            match crate::agent_editor::try_answer(owner, me, draft, typed, question).await {
+                Ok(r) => reply.set(Some((r.text, r.tokens, started.elapsed().as_secs_f32()))),
                 Err(e) => error.set(Some(e)),
             }
             busy.set(false);
         });
     };
     rsx! {
-        div { class: "pt-2 border-t border-[var(--border)]",
-            div { class: LABEL, {crate::i18n::text("Try it", &[])} }
-            div { class: "flex gap-1.5",
+        section { class: "dxf-ag-try", aria_label: crate::i18n::text("Try it", &[]),
+            div { class: "dxf-ag-try-head",
+                span { class: "dxf-ag-display", {crate::i18n::text("Try it", &[])} }
+                span { {crate::i18n::text("Only you see this", &[])} }
+            }
+            div { class: "dxf-ag-try-log", aria_live: "polite",
+                if let Some(q) = asked() {
+                    div { class: "dxf-ag-bubble-me", "{q}" }
+                }
+                if let Some((text, tokens, secs)) = reply() {
+                    div { class: "dxf-ag-bubble-row",
+                        Pic { face: face.clone() }
+                        div { class: "dxf-ag-bubble-it", "{text}" }
+                    }
+                    span { class: "dxf-ag-try-meta",
+                        {crate::i18n::text("{0} tokens · {1} s · not posted anywhere", &[tokens.to_string(), format!("{secs:.1}")])}
+                    }
+                } else if busy() && asked().is_some() {
+                    div { class: "dxf-ag-bubble-row",
+                        Pic { face: face.clone() }
+                        div { class: "dxf-ag-bubble-it", "…" }
+                    }
+                }
+            }
+            div { class: "dxf-ag-inline",
+                label { class: "dxf-ag-sr", r#for: "dxf-ag-try", {crate::i18n::text("Ask something", &[])} }
                 input {
-                    class: INPUT,
+                    id: "dxf-ag-try",
+                    class: "dxf-input",
                     placeholder: crate::i18n::text("Ask something, as if you mentioned it", &[]),
                     value: "{input}",
                     oninput: move |e| input.set(e.value()),
                     onkeydown: { let run = run.clone(); move |e: KeyboardEvent| if e.key() == Key::Enter { run(()) } },
                 }
-                button { class: "dxf-cta dxf-btn-sm", disabled: busy(), onclick: { let run = run.clone(); move |_| run(()) }, {crate::i18n::text("Send", &[])} }
-            }
-            if let Some(text) = reply() {
-                div { class: "mt-2 rounded border border-[var(--border)] p-2 text-xs text-[var(--text)] whitespace-pre-wrap", "{text}" }
+                button {
+                    r#type: "button",
+                    class: "dxf-ag-send",
+                    aria_label: crate::i18n::text("Send", &[]),
+                    disabled: busy(),
+                    onclick: { let run = run.clone(); move |_| run(()) },
+                    {icon(super::icons::SEND)}
+                }
             }
         }
     }
 }
 
+/// The pinned bar: what is missing, Cancel, and Create or Save.
 #[component]
-fn LookFields(look: Signal<LookDraft>) -> Element {
-    let state = use_app_state();
-    let mut look = look;
-    let mut note = use_signal(|| None::<String>);
-    let draft = look.read().clone();
-    let (avatar_src, banner_src) = {
-        let s = state.read();
-        let src = |p: &Option<String>| {
-            p.as_deref()
-                .and_then(|p| s.media_src(p).map(str::to_string))
-        };
-        (
-            src(&draft.avatar).or_else(|| draft.gnome.map(gnome_src)),
-            src(&draft.banner).or_else(|| draft.gnome.map(Gnome::banner_url)),
-        )
-    };
-    let clear = "rounded px-2 py-1 text-[10px] uppercase tracking-wider text-[var(--text-dim)] hover:text-[var(--danger)] transition-colors";
+fn SaveBar(
+    hint: Option<String>,
+    error: Option<String>,
+    is_new: bool,
+    busy: bool,
+    on_cancel: EventHandler<()>,
+    on_save: EventHandler<()>,
+) -> Element {
     rsx! {
-        div { class: "space-y-2",
-            div { class: LABEL, {crate::i18n::text("Picture, banner and bio", &[])} }
-            div { class: "flex items-center gap-2",
-                if let Some(src) = avatar_src {
-                    img { class: "w-12 h-12 rounded-md object-cover border border-[var(--border)] shrink-0", src: "{src}" }
-                } else {
-                    div { class: "w-12 h-12 rounded-md border border-dashed border-[var(--border)] shrink-0" }
-                }
-                if let Some(src) = banner_src {
-                    img { class: "flex-1 min-w-0 h-12 rounded-md object-cover border border-[var(--border)]", src: "{src}" }
-                } else {
-                    div { class: "flex-1 h-12 rounded-md border border-dashed border-[var(--border)]" }
+        div { class: "dxf-ag-bar",
+            span { class: "dxf-ag-bar-hint", role: "status",
+                if let Some(e) = error {
+                    span { class: "dxf-ag-error", "{e}" }
+                } else if let Some(h) = hint {
+                    "{h}"
                 }
             }
-            if draft.avatar.is_none() || draft.banner.is_none() {
-                div { class: "flex flex-wrap gap-1", role: "group", aria_label: crate::i18n::text("Default look", &[]),
-                    for g in Gnome::ALL {
-                        button {
-                            key: "{g.id()}",
-                            class: "rounded-full",
-                            aria_label: crate::i18n::text("{0} gnome", &[g.name().to_string()]),
-                            aria_pressed: "{draft.gnome == Some(g)}",
-                            onclick: move |_| look.write().gnome = Some(g),
-                            img { class: "w-6 h-6 rounded-full", src: gnome_src(g), alt: "" }
-                        }
-                    }
-                }
+            button { r#type: "button", class: "dxf-btn-quiet dxf-btn-lg", onclick: move |_| on_cancel.call(()),
+                {crate::i18n::text("Cancel", &[])}
             }
-            div { class: "flex flex-wrap gap-2",
-                crate::features::guild_settings::ImagePickButton {
-                    label: crate::i18n::text("Picture…", &[]),
-                    shape: crate::features::image_editor::CropShape::Square,
-                    onpicked: move |(url, n): (Option<String>, Option<String>)| {
-                        note.set(n);
-                        if url.is_some() {
-                            look.write().avatar = url;
-                        }
-                    },
-                }
-                if draft.avatar.is_some() {
-                    button { class: clear, onclick: move |_| look.write().avatar = None,
-                        {crate::i18n::text("Clear picture", &[])}
-                    }
-                }
-                crate::features::guild_settings::ImagePickButton {
-                    label: crate::i18n::text("Banner…", &[]),
-                    shape: crate::features::image_editor::CropShape::Banner,
-                    onpicked: move |(url, n): (Option<String>, Option<String>)| {
-                        note.set(n);
-                        if url.is_some() {
-                            look.write().banner = url;
-                        }
-                    },
-                }
-                if draft.banner.is_some() {
-                    button { class: clear, onclick: move |_| look.write().banner = None,
-                        {crate::i18n::text("Clear banner", &[])}
-                    }
-                }
-            }
-            textarea {
-                class: "{INPUT} h-14 resize-y",
-                maxlength: crate::protocol::MAX_BIO_CHARS as i64,
-                placeholder: crate::i18n::text("Bio on its profile card…", &[]),
-                value: "{draft.bio}",
-                oninput: move |e| look.write().bio = e.value(),
-            }
-            if let Some(n) = note() {
-                div { class: "text-[10px] text-[var(--warn)]", "{n}" }
-            }
-            div { class: "text-[10px] text-[var(--text-dim)]",
-                {crate::i18n::text("Every guild shows these unless it gives the agent a look of its own in Integrations.", &[])}
+            button { r#type: "button", class: "dxf-cta dxf-btn-lg", disabled: busy, onclick: move |_| on_save.call(()),
+                {icon(super::icons::CHECK)}
+                if is_new { {crate::i18n::text("Create agent", &[])} } else { {crate::i18n::text("Save", &[])} }
             }
         }
     }
 }
 
+/// 1b: one of mine, made or edited here.
 #[component]
 fn AgentEditor(
     entry: AgentEntry,
     is_new: bool,
     on_saved: EventHandler<String>,
-    on_deleted: EventHandler<()>,
+    on_cancel: EventHandler<()>,
 ) -> Element {
     let agents = use_context::<Agents>();
+    let state = use_app_state();
     let mut form = use_signal(|| entry.clone());
     let mut api_key = use_signal(String::new);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
-    let mut confirm_delete = use_signal(|| false);
     let mut dm_raw = use_signal(|| entry.dm_allow.join("\n"));
-    let nostr = try_use_context::<crate::nostr::service::NostrTx>();
-    let mut state = use_app_state();
+    let mut others_open = use_signal(|| !entry.dm_allow.is_empty());
     let mut look = use_signal(|| LookDraft {
         bio: entry.look.bio.clone(),
         gnome: Some(
@@ -865,14 +1316,6 @@ fn AgentEditor(
     });
 
     let f = form.read().clone();
-    let runs = agents.runs.read().clone();
-    let saved = agents
-        .list
-        .read()
-        .iter()
-        .find(|e| e.pubkey == f.pubkey)
-        .cloned();
-
     let save = {
         let agents = agents.clone();
         move |_| {
@@ -906,163 +1349,69 @@ fn AgentEditor(
             });
         }
     };
-
-    let delete = {
-        let agents = agents.clone();
-        move |_| {
-            let pubkey = form.peek().pubkey.clone();
-            if let Err(e) = crate::agent_editor::delete(&agents, &pubkey) {
-                error.set(Some(e));
-                return;
-            }
-            on_deleted.call(());
-        }
-    };
-
-    let set_enabled = {
-        let agents = agents.clone();
-        move |enabled: bool| {
-            let pubkey = form.peek().pubkey.clone();
-            form.write().enabled = enabled;
-            if let Err(e) = crate::agent_editor::set_enabled(&agents, &pubkey, enabled) {
-                error.set(Some(e));
-            }
-        }
-    };
-
-    let remove_server = {
-        let agents = agents.clone();
-        move |server: ServerRef| {
-            let pubkey = form.peek().pubkey.clone();
-            form.write().servers.retain(|s| *s != server);
-            if let Err(e) = crate::agent_editor::remove_server(&agents, &pubkey, &server) {
-                error.set(Some(e));
-            }
-        }
-    };
-
     let key_placeholder = crate::agent_editor::key_placeholder(is_new, f.preset);
+    let hint = f.problem(!api_key.read().trim().is_empty() || !is_new);
 
     rsx! {
-        div { class: "space-y-3",
-            AgentFields { form, api_key, busy, error, key_placeholder, owner: Some(agents.owner.clone()) }
-            LookFields { look }
-            div { class: "space-y-1.5",
-                label { class: "flex items-center gap-2 text-xs text-[var(--text)]",
-                    input {
-                        r#type: "checkbox",
-                        checked: f.answer_dms,
-                        onchange: move |e| form.write().answer_dms = e.checked(),
+        div { class: "dxf-ag-editor",
+            AgentForm { form, api_key, busy, error, look, key_placeholder, owner: Some(agents.owner.clone()),
+                Section {
+                    icon_svg: super::icons::MAIL,
+                    title: crate::i18n::text("Direct messages", &[]),
+                    sub: crate::i18n::text("Optional", &[]),
+                    Switch {
+                        label: crate::i18n::text("Answer my direct messages", &[]),
+                        help: crate::i18n::text("It reads and answers over your DM relays while this app is open, and ignores everyone else.", &[]),
+                        on: f.answer_dms,
+                        onchange: move |on: bool| form.write().answer_dms = on,
                     }
-                    {crate::i18n::text("Answer my direct messages", &[])}
-                }
-                if f.answer_dms {
-                    div {
-                        div { class: LABEL, {crate::i18n::text("Others it answers, one key per line", &[])} }
-                        textarea {
-                            class: "{INPUT} h-14 resize-y font-mono",
-                            placeholder: "npub1…",
-                            value: "{dm_raw}",
-                            oninput: move |e| dm_raw.set(e.value()),
-                        }
-                        div { class: "text-[10px] text-[var(--text-dim)]",
-                            {crate::i18n::text("It ignores everyone else. It reads and answers over your DM relays while this app is open.", &[])}
-                        }
-                    }
-                }
-            }
-            div { class: "flex items-center gap-2",
-                button { class: "dxf-cta", disabled: busy(), onclick: save,
-                    if is_new { {crate::i18n::text("Create", &[])} } else { {crate::i18n::text("Save", &[])} }
-                }
-                if !is_new {
-                    if saved.as_ref().is_some_and(|s| s.answer_dms) {
+                    if f.answer_dms {
                         button {
-                            class: BUTTON,
-                            onclick: {
-                                let (nostr, peer) = (nostr.clone(), f.pubkey.clone());
-                                move |_| {
-                                    if let Some(n) = &nostr {
-                                        n.send(crate::nostr::service::NostrCmd::Open { peer: peer.clone() });
-                                    }
-                                    state.write().agents_open = false;
-                                }
-                            },
-                            {crate::i18n::text("Message it", &[])}
+                            r#type: "button",
+                            class: "dxf-ag-disclose",
+                            aria_expanded: "{others_open()}",
+                            aria_controls: "dxf-ag-allow",
+                            onclick: move |_| { let open = others_open(); others_open.set(!open) },
+                            {icon(super::icons::CHEVRON_RIGHT)}
+                            {crate::i18n::text("Also answer these people (one key per line)", &[])}
                         }
-                    }
-                    if saved.as_ref().is_some_and(|s| s.enabled) {
-                        button { class: BUTTON, onclick: { let mut set = set_enabled.clone(); move |_| set(false) }, {crate::i18n::text("Pause", &[])} }
-                    } else {
-                        button { class: BUTTON, onclick: { let mut set = set_enabled.clone(); move |_| set(true) }, {crate::i18n::text("Resume", &[])} }
-                    }
-                    div { class: "flex-1" }
-                    if confirm_delete() {
-                        button { class: DANGER, onclick: delete, {crate::i18n::text("Delete for good", &[])} }
-                    } else {
-                        button { class: BUTTON, onclick: move |_| confirm_delete.set(true), {crate::i18n::text("Delete", &[])} }
+                        if others_open() {
+                            label { class: "dxf-ag-sr", r#for: "dxf-ag-allow", {crate::i18n::text("Others it answers, one key per line", &[])} }
+                            textarea {
+                                id: "dxf-ag-allow",
+                                class: "dxf-input dxf-ag-mono",
+                                rows: "3",
+                                placeholder: "npub1…",
+                                value: "{dm_raw}",
+                                oninput: move |e| dm_raw.set(e.value()),
+                            }
+                        }
                     }
                 }
             }
-            if confirm_delete() {
-                div { class: "text-[10px] text-[var(--text-dim)]",
-                    {crate::i18n::text("Its keys are erased from this device. Guilds that installed it keep it until an admin uninstalls it.", &[])}
-                }
-            }
-            TryIt { form, api_key, busy, error, owner: Some(agents.owner.clone()) }
-            if !is_new {
-                div { class: "pt-2 border-t border-[var(--border)]",
-                    div { class: LABEL, {crate::i18n::text("Where it runs", &[])} }
-                    if f.servers.is_empty() && !f.answer_dms {
-                        div { class: "text-[11px] text-[var(--text-dim)]",
-                            {crate::i18n::text("Nowhere yet. Open a guild's Integrations to add it there.", &[])}
-                        }
-                    }
-                    if saved.as_ref().is_some_and(|s| s.answer_dms) {
-                        div { class: "flex items-center gap-2 py-1",
-                            span {
-                                class: "w-2 h-2 rounded-full shrink-0",
-                                style: dot(crate::agent_editor::run_light(runs.get(&(f.pubkey.clone(), ServerRef::Dms)))),
-                            }
-                            div { class: "flex-1 min-w-0",
-                                div { class: "text-xs text-[var(--text)] truncate", {ServerRef::Dms.label()} }
-                                div { class: "text-[10px] text-[var(--text-dim)] truncate",
-                                    {describe(runs.get(&(f.pubkey.clone(), ServerRef::Dms)))}
-                                }
-                            }
-                        }
-                    }
-                    for server in f.servers.iter().cloned() {
-                        div { key: "{server.label()}", class: "flex items-center gap-2 py-1",
-                            span {
-                                class: "w-2 h-2 rounded-full shrink-0",
-                                style: dot(crate::agent_editor::run_light(runs.get(&(f.pubkey.clone(), server.clone())))),
-                            }
-                            div { class: "flex-1 min-w-0",
-                                div { class: "text-xs text-[var(--text)] truncate", {server.label()} }
-                                div { class: "text-[10px] text-[var(--text-dim)] truncate",
-                                    {describe(runs.get(&(f.pubkey.clone(), server.clone())))}
-                                }
-                            }
-                            button {
-                                class: "text-[10px] text-[var(--text-dim)] hover:text-[var(--danger)]",
-                                onclick: { let mut remove = remove_server.clone(); let s = server.clone(); move |_| remove(s.clone()) },
-                                {crate::i18n::text("Stop here", &[])}
-                            }
-                        }
-                    }
-                }
+            SaveBar {
+                hint,
+                error: error(),
+                is_new,
+                busy: busy(),
+                on_cancel: move |_| on_cancel.call(()),
+                on_save: save,
             }
         }
     }
 }
 
-/// An agent the operator runs in the server (#454). Its key goes up once
+/// 1c: an agent the operator runs in the server (#454). Its key goes up once
 /// and never comes back; the server answers with `ServerAgents`.
 #[component]
-fn ServerAgentEditor(view: Option<ServerAgentView>, on_done: EventHandler<()>) -> Element {
+fn ServerAgentEditor(
+    view: Option<ServerAgentView>,
+    on_done: EventHandler<()>,
+    on_cancel: EventHandler<()>,
+) -> Element {
     let state = use_app_state();
     let gateway = use_gateway();
+    let agents = use_context::<Agents>();
     let is_new = view.is_none();
     let form = use_signal(|| {
         view.as_ref()
@@ -1075,14 +1424,12 @@ fn ServerAgentEditor(view: Option<ServerAgentView>, on_done: EventHandler<()>) -
             .unwrap_or_default()
     });
     let mut offered = use_signal(|| view.as_ref().is_some_and(|v| v.spec.offered));
-    let mut guild_tokens = use_signal(|| view.as_ref().map_or(0, |v| v.spec.guild_daily_tokens));
+    let guild_tokens = use_signal(|| view.as_ref().map_or(0, |v| v.spec.guild_daily_tokens));
     let mut api_key = use_signal(String::new);
     let busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
-    let mut confirm_delete = use_signal(|| false);
     // What the server holds; a save sends the look only when it moved from this.
     let worn = use_signal(|| crate::agent_editor::worn_look(&state.peek(), view.as_ref()));
-    let agents = use_context::<Agents>();
     let look = use_signal(|| {
         let worn = worn.peek().clone();
         LookDraft {
@@ -1093,7 +1440,16 @@ fn ServerAgentEditor(view: Option<ServerAgentView>, on_done: EventHandler<()>) -
         }
     });
 
-    let manageable: Vec<(Id, String)> = crate::agent_editor::manageable_guilds(&state.read());
+    let manageable: Vec<(Id, String, usize)> = {
+        let s = state.read();
+        crate::agent_editor::manageable_guilds(&s)
+            .into_iter()
+            .map(|(id, name)| {
+                let members = s.members.iter().filter(|m| m.guild_id == id).count();
+                (id, name, members)
+            })
+            .collect()
+    };
     let pubkey = view.as_ref().map(|v| v.pubkey.clone());
     let save = {
         let (gateway, pubkey) = (gateway.clone(), pubkey.clone());
@@ -1120,98 +1476,60 @@ fn ServerAgentEditor(view: Option<ServerAgentView>, on_done: EventHandler<()>) -
             let mut worn = worn;
             worn.set(look.peek().clone());
             api_key.set(String::new());
-            if is_new {
-                on_done.call(());
-            }
-        }
-    };
-    let delete = {
-        let (gateway, pubkey) = (gateway.clone(), pubkey.clone());
-        move |_| {
-            if let Some(pubkey) = pubkey.clone() {
-                gateway.send(ClientMessage::DeleteServerAgent { pubkey });
-            }
             on_done.call(());
         }
     };
     let key_placeholder = crate::agent_editor::server_key_placeholder(view.as_ref());
-    let status = crate::agent_editor::server_status(view.as_ref());
+    let hint = form
+        .read()
+        .problem(!api_key.read().trim().is_empty() || !is_new)
+        .or_else(|| is_new.then(|| crate::i18n::text("The key is sent to the server once, when you create it", &[])));
 
     rsx! {
-        div { class: "space-y-3",
-            div { class: "text-[11px] text-[var(--text-dim)]",
-                {crate::i18n::text("Runs inside this server, so it stays online when your app is closed. The server keeps its key and never sends it back.", &[])}
-            }
-            if let Some(status) = status {
-                div { class: "flex items-center gap-2 text-[11px] text-[var(--text)]",
-                    span {
-                        class: "w-2 h-2 rounded-full shrink-0",
-                        style: dot(if view.as_ref().is_some_and(|v| v.online) { Light::On } else { Light::Busy }),
-                    }
-                    "{status}"
-                }
-            }
-            AgentFields { form, api_key, busy, error, key_placeholder, owner: None }
-            LookFields { look }
-            div {
-                div { class: LABEL, {crate::i18n::text("Guilds", &[])} }
-                if manageable.is_empty() {
-                    div { class: "text-[11px] text-[var(--text-dim)]", {crate::i18n::text("Only guilds you manage are listed.", &[])} }
-                }
-                for (id, name) in manageable.iter().cloned() {
-                    label { key: "{id}", class: "flex items-center gap-2 py-0.5 text-xs text-[var(--text)]",
-                        input {
-                            r#type: "checkbox",
-                            checked: guilds.read().contains(&id),
-                            onchange: move |e| {
-                                let mut g = guilds.write();
-                                g.retain(|x| *x != id);
-                                if e.checked() {
-                                    g.push(id);
+        div { class: "dxf-ag-editor",
+            AgentForm { form, api_key, busy, error, look, key_placeholder, owner: None, guild_tokens: Some(guild_tokens),
+                Section {
+                    icon_svg: super::icons::GLOBE,
+                    title: crate::i18n::text("Where it's available", &[]),
+                    sub: crate::i18n::text("Guilds on this server", &[]),
+                    for (id, name, members) in manageable.iter().cloned() {
+                        label { key: "{id}", class: "dxf-ag-guild",
+                            input {
+                                r#type: "checkbox",
+                                checked: guilds.read().contains(&id),
+                                onchange: move |e| {
+                                    let mut g = guilds.write();
+                                    g.retain(|x| *x != id);
+                                    if e.checked() {
+                                        g.push(id);
+                                    }
+                                },
+                            }
+                            span { class: "dxf-ag-guild-text",
+                                span { "{name}" }
+                                if members > 0 {
+                                    span { {crate::i18n::plural("{0} member", "{0} members", members)} }
                                 }
-                            },
-                        }
-                        "{name}"
-                    }
-                }
-            }
-            div { class: "space-y-1.5",
-                label { class: "flex items-center gap-2 text-xs text-[var(--text)]",
-                    input {
-                        r#type: "checkbox",
-                        checked: offered(),
-                        onchange: move |e| offered.set(e.checked()),
-                    }
-                    {crate::i18n::text("Offer it to other guilds' admins", &[])}
-                }
-                if offered() {
-                    div {
-                        div { class: LABEL, {crate::i18n::text("Tokens per guild per day (0 for no limit)", &[])} }
-                        input {
-                            class: INPUT,
-                            r#type: "number",
-                            min: "0",
-                            step: "1000",
-                            value: "{guild_tokens}",
-                            oninput: move |e| if let Ok(n) = e.value().parse::<u64>() { guild_tokens.set(n) },
+                            }
                         }
                     }
-                }
-            }
-            div { class: "flex items-center gap-2",
-                button { class: "dxf-cta", disabled: busy(), onclick: save,
-                    if is_new { {crate::i18n::text("Create", &[])} } else { {crate::i18n::text("Save", &[])} }
-                }
-                if !is_new {
-                    div { class: "flex-1" }
-                    if confirm_delete() {
-                        button { class: DANGER, onclick: delete, {crate::i18n::text("Delete for good", &[])} }
-                    } else {
-                        button { class: BUTTON, onclick: move |_| confirm_delete.set(true), {crate::i18n::text("Delete", &[])} }
+                    p { class: "dxf-ag-help", {crate::i18n::text("Only guilds you manage are listed.", &[])} }
+                    Switch {
+                        label: crate::i18n::text("Offer it to other guilds' admins", &[]),
+                        help: crate::i18n::text("They see it under “Offered by this server” in Integrations and can add it themselves.", &[]),
+                        on: offered(),
+                        onchange: move |on: bool| offered.set(on),
                     }
                 }
             }
-            TryIt { form, api_key, busy, error, owner: None }
+            SaveBar {
+                hint,
+                error: error(),
+                is_new,
+                busy: busy(),
+                on_cancel: move |_| on_cancel.call(()),
+                on_save: save,
+            }
         }
     }
 }
