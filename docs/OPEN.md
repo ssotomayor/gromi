@@ -7,10 +7,6 @@ gh issue list                      # everything open
 gh issue list --label voice-audio  # one area
 ```
 
-Labels mirror the areas this file used to group by. Entries 1–115 were migrated
-to issues #124–#183 on 2026-09-05; `git log docs/OPEN.md` has the old list, and
-each issue names the entry it came from.
-
 What stays here is the work that is not a tracked item: where the project is,
 and the decisions taken deliberately.
 
