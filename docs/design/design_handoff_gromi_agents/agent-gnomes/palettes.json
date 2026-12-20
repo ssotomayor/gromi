@@ -1,0 +1,74 @@
+[
+  {
+    "name": "Bluebell",
+    "hat": "#2357D9",
+    "headset": "#63C8F2",
+    "ears": "#A9D4F5",
+    "eyes": "#7FF0FF",
+    "file": "agent-gnome-bluebell.svg"
+  },
+  {
+    "name": "Violet",
+    "hat": "#5B33D1",
+    "headset": "#F2C14E",
+    "ears": "#D9B8F5",
+    "eyes": "#F2C14E",
+    "file": "agent-gnome-violet.svg"
+  },
+  {
+    "name": "Toadstool",
+    "hat": "#C4313F",
+    "headset": "#3A3340",
+    "ears": "#F2D2B4",
+    "eyes": "#F2B33A",
+    "file": "agent-gnome-toadstool.svg"
+  },
+  {
+    "name": "Seafoam",
+    "hat": "#5ED8D0",
+    "headset": "#2B5BE0",
+    "ears": "#A8EBC4",
+    "eyes": "#A8EBC4",
+    "file": "agent-gnome-seafoam.svg"
+  },
+  {
+    "name": "Soot",
+    "hat": "#34303A",
+    "headset": "#A8EB45",
+    "ears": "#C9C5CF",
+    "eyes": "#A8EB45",
+    "file": "agent-gnome-soot.svg"
+  },
+  {
+    "name": "Ember",
+    "hat": "#EE7330",
+    "headset": "#1E3A70",
+    "ears": "#F2C870",
+    "eyes": "#F2C14E",
+    "file": "agent-gnome-ember.svg"
+  },
+  {
+    "name": "Blossom",
+    "hat": "#F2A8C0",
+    "headset": "#E0475E",
+    "ears": "#D9B8F5",
+    "eyes": "#F28AA8",
+    "file": "agent-gnome-blossom.svg"
+  },
+  {
+    "name": "Sky",
+    "hat": "#A6D2F5",
+    "headset": "#7B2FB0",
+    "ears": "#C9DFF5",
+    "eyes": "#5AAEF2",
+    "file": "agent-gnome-sky.svg"
+  },
+  {
+    "name": "Wine",
+    "hat": "#7A1A3E",
+    "headset": "#C9A445",
+    "ears": "#F2D2B4",
+    "eyes": "#F2C14E",
+    "file": "agent-gnome-wine.svg"
+  }
+]
