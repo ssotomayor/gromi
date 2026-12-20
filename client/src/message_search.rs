@@ -59,6 +59,52 @@ pub(crate) fn query(form: &Form, only_pins: bool) -> Result<MessageSearch, Strin
     })
 }
 
+pub(crate) fn dm_results(
+    s: &AppState,
+    channel: Id,
+    query: &MessageSearch,
+    offset: u32,
+) -> Vec<Message> {
+    let text = query.text.trim().to_lowercase();
+    s.messages
+        .get(&channel)
+        .into_iter()
+        .flatten()
+        .rev()
+        .filter(|m| {
+            let at = m.created_at.timestamp_millis();
+            let image = s.dm_images.get(&m.id);
+            let transfer = crate::dm_transfer::Invitation::from_message(&m.content);
+            let name = transfer
+                .as_ref()
+                .map(|file| &file.name)
+                .or_else(|| image.and_then(|i| i.descriptor.name.as_ref()))
+                .or_else(|| m.attachment.as_ref().map(|file| &file.name));
+            m.channel_id == channel
+                && query
+                    .author
+                    .as_ref()
+                    .is_none_or(|author| author == &m.author.pubkey)
+                && query.after_ms.is_none_or(|from| at >= from)
+                && query.before_ms.is_none_or(|until| at < until)
+                && (!query.pinned_only || m.pinned)
+                && (!query.has_attachment
+                    || transfer.is_some()
+                    || image.is_some()
+                    || m.image.is_some()
+                    || m.attachment.is_some())
+                && (text.is_empty()
+                    || crate::dm_transfer::Invitation::display_text(&m.content)
+                        .to_lowercase()
+                        .contains(&text)
+                    || name.is_some_and(|name| name.to_lowercase().contains(&text)))
+        })
+        .skip(offset as usize)
+        .take(PAGE as usize)
+        .cloned()
+        .collect()
+}
+
 pub(crate) fn request(
     channel_id: Id,
     request_id: Id,
@@ -84,6 +130,61 @@ pub(crate) fn results(s: &AppState, channel: Id, request: Id) -> Option<Vec<Mess
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dm_search_filters_before_paging_and_keeps_the_newest_first() {
+        let channel = Id::new_v4();
+        let mut s = AppState::empty();
+        let messages = (0..=PAGE + 1)
+            .map(|i| {
+                serde_json::from_value(serde_json::json!({
+                    "id": Id::new_v4(), "channel_id": channel,
+                    "author": {"pubkey": if i == PAGE { "me" } else { "peer" }, "username": "name"},
+                    "content": format!("Árbol {i}"),
+                    "created_at": "2026-01-02T23:59:00Z",
+                }))
+                .unwrap()
+            })
+            .collect();
+        s.messages.insert(channel, messages);
+        let other = Id::new_v4();
+        let mut elsewhere = s.messages[&channel][0].clone();
+        elsewhere.channel_id = other;
+        elsewhere.content = "solo en otro chat".into();
+        s.messages.insert(other, vec![elsewhere]);
+        let private = query(
+            &Form {
+                text: "otro chat".into(),
+                ..Default::default()
+            },
+            false,
+        )
+        .unwrap();
+        assert!(dm_results(&s, channel, &private, 0).is_empty());
+        assert_eq!(dm_results(&s, other, &private, 0).len(), 1);
+        let mut q = query(
+            &Form {
+                text: " árbol ".into(),
+                author: "peer".into(),
+                before: "2026-01-02".into(),
+                ..Default::default()
+            },
+            false,
+        )
+        .unwrap();
+        let first = dm_results(&s, channel, &q, 0);
+        assert_eq!(first.len(), PAGE as usize);
+        assert_eq!(first[0].content, format!("Árbol {}", PAGE + 1));
+        let rest = dm_results(&s, channel, &q, PAGE);
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0].content, "Árbol 0");
+        q.has_attachment = true;
+        assert!(dm_results(&s, channel, &q, 0).is_empty());
+        s.messages.get_mut(&channel).unwrap()[0].image = Some("media:photo".into());
+        assert_eq!(dm_results(&s, channel, &q, 0).len(), 1);
+        q.before_ms = date_ms("2026-01-02", false).unwrap();
+        assert!(dm_results(&s, channel, &q, 0).is_empty());
+    }
 
     #[test]
     fn dates_bound_the_search_and_the_pinned_list_ignores_the_form() {

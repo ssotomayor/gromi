@@ -221,7 +221,7 @@ fn parse_anthropic(v: Value) -> Result<Reply, HarnessError> {
     Ok(Reply { text, tokens })
 }
 
-fn openai_body(config: &ModelConfig, prompt: &Prompt) -> Value {
+pub fn openai_body(config: &ModelConfig, prompt: &Prompt) -> Value {
     let mut messages = vec![json!({ "role": "system", "content": prompt.system })];
     messages.extend(
         prompt
@@ -236,7 +236,7 @@ fn openai_body(config: &ModelConfig, prompt: &Prompt) -> Value {
     })
 }
 
-fn parse_openai(v: Value) -> Result<Reply, HarnessError> {
+pub fn parse_openai(v: Value) -> Result<Reply, HarnessError> {
     let tokens = v["usage"]["total_tokens"].as_u64().unwrap_or(0);
     let choice = &v["choices"][0];
     if choice.is_null() {

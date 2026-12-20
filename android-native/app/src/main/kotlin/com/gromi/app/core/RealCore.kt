@@ -1,5 +1,8 @@
 package com.gromi.app.core
 
+import com.gromi.app.ffi.rulesPreview as ffiRulesPreview
+import com.gromi.app.core.mapping.markdownOf
+import com.gromi.app.model.Node
 import android.util.Log
 import com.gromi.app.core.mapping.NOT_YET
 import com.gromi.app.core.mapping.appSettings
@@ -91,6 +94,9 @@ import com.gromi.app.core.mapping.videoState
 import com.gromi.app.core.mapping.voiceInviteDialog as voiceInviteDialogOf
 import com.gromi.app.core.mapping.voiceOccupant
 import com.gromi.app.core.mapping.agentEditor as agentEditorOf
+import com.gromi.app.core.mapping.agentReply as agentReplyOf
+import com.gromi.app.core.mapping.gnomeLook as gnomeLookOf
+import com.gromi.app.core.mapping.instructionChip as instructionChipOf
 import com.gromi.app.core.mapping.agentsPanel as agentsPanelOf
 import com.gromi.app.core.mapping.appConsent as appConsentOf
 import com.gromi.app.core.mapping.discordImport as discordImportOf
@@ -111,11 +117,14 @@ import com.gromi.app.model.AgentEditor
 import com.gromi.app.model.AgentForm
 import com.gromi.app.model.AgentPlace
 import com.gromi.app.model.AgentPreset
+import com.gromi.app.model.AgentReply
 import com.gromi.app.model.AgentsPanel
 import com.gromi.app.model.AppConsent
 import com.gromi.app.model.AppsPolicy
 import com.gromi.app.model.DiscordImport
+import com.gromi.app.model.GnomeLook
 import com.gromi.app.model.GuildAgents
+import com.gromi.app.model.InstructionChip
 import com.gromi.app.model.Integrations
 import com.gromi.app.model.Intent
 import com.gromi.app.model.ServerAgentEditor
@@ -225,7 +234,11 @@ import com.gromi.app.ffi.Core as Ffi
 import com.gromi.app.ffi.CoreException
 import com.gromi.app.ffi.IdentityDraft as FfiIdentityDraft
 import com.gromi.app.ffi.Listener
+import com.gromi.app.ffi.agentAddInstruction as ffiAgentAddInstruction
+import com.gromi.app.ffi.agentAnswersADay as ffiAgentAnswersADay
 import com.gromi.app.ffi.agentDisclosed as ffiAgentDisclosed
+import com.gromi.app.ffi.agentGnomes as ffiAgentGnomes
+import com.gromi.app.ffi.agentInstructionChips as ffiAgentInstructionChips
 import com.gromi.app.ffi.Platform as FfiPlatform
 import kotlinx.coroutines.channels.Channel as Mailbox
 
@@ -625,6 +638,7 @@ class RealCore(private val scope: CoroutineScope, ffiPlatform: FfiPlatform, priv
     override fun deleteGuild(guildId: String) = command { it.deleteGuild(guildId) }
     override fun leaveGuild(guildId: String) = command { it.leaveGuild(guildId) }
     override fun acceptRules() = command { it.acceptRules() }
+    override fun rulesPreview(rules: String): List<Node> = markdownOf(ffiRulesPreview(rules))
     override fun declineRules() = command { it.declineRules() }
 
     override fun createChannel(guildId: String, name: String, kind: ChannelKind, divider: DividerStyle) =
@@ -1052,10 +1066,17 @@ class RealCore(private val scope: CoroutineScope, ffiPlatform: FfiPlatform, priv
     override suspend fun agentModels(pubkey: String?, form: AgentForm, apiKey: String, server: Boolean): Result<List<String>> =
         call { it.agentModels(pubkey, ffiAgentForm(form), apiKey, server) }
 
-    override suspend fun tryAgent(pubkey: String?, form: AgentForm, apiKey: String, question: String, server: Boolean): Result<String> =
-        call { it.tryAgent(pubkey, ffiAgentForm(form), apiKey, question, server) }
+    override suspend fun tryAgent(pubkey: String?, form: AgentForm, apiKey: String, question: String, server: Boolean): Result<AgentReply> =
+        call { agentReplyOf(it.tryAgent(pubkey, ffiAgentForm(form), apiKey, question, server)) }
 
     override fun agentDisclosed(preset: AgentPreset, baseUrl: String): String = ffiAgentDisclosed(ffiAgentPreset(preset), baseUrl)
+    override fun agentGnomes(): List<GnomeLook> = gnomes
+    override fun agentInstructionChips(): List<InstructionChip> = ffiAgentInstructionChips().map(::instructionChipOf)
+    override fun agentAddInstruction(prompt: String, sentence: String): String = ffiAgentAddInstruction(prompt, sentence)
+    override fun agentAnswersADay(dailyTokens: Long): Long = ffiAgentAnswersADay(dailyTokens.coerceAtLeast(0).toULong()).toLong()
+
+    // Drawn by the core once per process rather than on every recomposition.
+    private val gnomes by lazy { ffiAgentGnomes().map(::gnomeLookOf) }
     override suspend fun messageAgent(pubkey: String): Result<Unit> = call { it.messageAgent(pubkey) }
     override suspend fun serverAgentEditor(pubkey: String?): Result<ServerAgentEditor> = call { serverAgentEditorOf(it.serverAgentEditor(pubkey)) }
 
@@ -1069,6 +1090,7 @@ class RealCore(private val scope: CoroutineScope, ffiPlatform: FfiPlatform, priv
     ): Result<Unit> = call { it.saveServerAgent(pubkey, ffiAgentForm(form), guilds, offered, guildDailyTokens.coerceAtLeast(0).toULong(), apiKey) }
 
     override suspend fun deleteServerAgent(pubkey: String): Result<Unit> = call { it.deleteServerAgent(pubkey) }
+    override suspend fun stopServerAgentIn(pubkey: String, guildId: String): Result<Unit> = call { it.stopServerAgentIn(pubkey, guildId) }
 
     override fun guildAgents(guildId: String): StateFlow<GuildAgents> =
         keyed("guild-agents:$guildId", GuildAgents()) { core -> guildAgentsOf(core.guildAgents(guildId)) }

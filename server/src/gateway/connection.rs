@@ -4447,7 +4447,6 @@ fn check_join_gate(
     invite_code: Option<String>,
     conn_nonce: &str,
 ) -> Gate {
-    use crate::protocol::JoinGate;
     if state.is_guild_member(guild_id, pubkey) {
         return Gate::Proceed;
     }
@@ -4457,43 +4456,25 @@ fn check_join_gate(
     if panic {
         return Gate::Reject("this server is in anti-raid lockdown — try again later".into());
     }
-    match gate {
-        JoinGate::Open => Gate::Proceed,
-        JoinGate::Rules => {
-            if accept {
-                Gate::Proceed
-            } else {
-                Gate::Challenge(ServerMessage::JoinChallenge {
-                    guild_id,
-                    guild_name: Some(guild_name),
-                    gate,
-                    rules,
-                    pow_challenge: None,
-                    pow_difficulty: None,
-                    invite_code,
-                })
-            }
-        }
-        JoinGate::Pow => {
-            let challenge = pow_challenge(guild_id, pubkey, conn_nonce);
-            let solved = pow_nonce
-                .map(|n| pow_ok(&challenge, n, POW_BITS))
-                .unwrap_or(false);
-            if solved {
-                Gate::Proceed
-            } else {
-                Gate::Challenge(ServerMessage::JoinChallenge {
-                    guild_id,
-                    guild_name: Some(guild_name),
-                    gate,
-                    rules: None,
-                    pow_challenge: Some(challenge),
-                    pow_difficulty: Some(POW_BITS),
-                    invite_code,
-                })
-            }
-        }
+    let challenge = gate
+        .asks_pow()
+        .then(|| pow_challenge(guild_id, pubkey, conn_nonce));
+    let rules_ok = !gate.asks_rules() || accept;
+    let pow_solved = challenge
+        .as_deref()
+        .is_none_or(|c| pow_nonce.is_some_and(|n| pow_ok(c, n, POW_BITS)));
+    if rules_ok && pow_solved {
+        return Gate::Proceed;
     }
+    Gate::Challenge(ServerMessage::JoinChallenge {
+        guild_id,
+        guild_name: Some(guild_name),
+        gate,
+        rules: rules.filter(|_| gate.asks_rules()),
+        pow_difficulty: challenge.is_some().then_some(POW_BITS),
+        pow_challenge: challenge,
+        invite_code,
+    })
 }
 
 struct RateLimiter {
@@ -4579,7 +4560,7 @@ mod tests {
             .create_guild("Private community", None, &owner)
             .await
             .unwrap();
-        for gate in [JoinGate::Rules, JoinGate::Pow] {
+        for gate in [JoinGate::Rules, JoinGate::Pow, JoinGate::RulesAndPow] {
             state
                 .set_join_gate(guild.id, gate, Some("Be nice.".into()), &owner.pubkey)
                 .await
@@ -4607,6 +4588,59 @@ mod tests {
             assert_eq!(invite_code.as_deref(), Some("private-invite"));
             assert_eq!(actual_gate, gate);
         }
+    }
+
+    #[tokio::test]
+    async fn rules_and_pow_lets_in_only_whoever_accepted_and_solved() {
+        use crate::media::{DEFAULT_MAX_BYTES, MediaStore};
+        use crate::protocol::{JoinGate, ServerMessage, User};
+        use crate::state::AppState;
+        use crate::store::Store;
+
+        let dir = std::env::temp_dir().join(format!("gromi-join-both-{}", uuid::Uuid::new_v4()));
+        let store = Store::open_in(&dir).await.unwrap();
+        let media = MediaStore::open(dir.join("media"), DEFAULT_MAX_BYTES).unwrap();
+        let state = AppState::load_or_seed(store, media, Default::default())
+            .await
+            .unwrap();
+        let owner = User {
+            pubkey: "owner".into(),
+            username: "Owner".into(),
+        };
+        let (guild, _, _, _) = state.create_guild("Both", None, &owner).await.unwrap();
+        state
+            .set_join_gate(
+                guild.id,
+                JoinGate::RulesAndPow,
+                Some("Be nice.".into()),
+                &owner.pubkey,
+            )
+            .await
+            .unwrap();
+        let check = |accept, nonce: Option<&str>| {
+            super::check_join_gate(&state, guild.id, "guest", accept, nonce, None, "conn")
+        };
+        let super::Gate::Challenge(ServerMessage::JoinChallenge {
+            rules,
+            pow_challenge: Some(challenge),
+            pow_difficulty: Some(bits),
+            ..
+        }) = check(false, None)
+        else {
+            panic!("expected both asks in one challenge")
+        };
+        assert_eq!(rules.as_deref(), Some("Be nice."));
+        let nonce = (0u64..)
+            .map(|n| n.to_string())
+            .find(|n| super::pow_ok(&challenge, n, bits))
+            .unwrap();
+
+        assert!(matches!(check(true, None), super::Gate::Challenge(_)));
+        assert!(matches!(
+            check(false, Some(&nonce)),
+            super::Gate::Challenge(_)
+        ));
+        assert!(matches!(check(true, Some(&nonce)), super::Gate::Proceed));
     }
 
     #[test]

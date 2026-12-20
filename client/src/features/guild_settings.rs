@@ -77,7 +77,7 @@ pub fn GuildSettingsDialog(
             .unwrap_or_default()
     });
     let mut gate = use_signal(|| initial.as_ref().map(|d| d.gate).unwrap_or_default());
-    let mut rules = use_signal(|| {
+    let rules = use_signal(|| {
         initial
             .as_ref()
             .map(|d| d.rules.clone())
@@ -90,6 +90,7 @@ pub fn GuildSettingsDialog(
             .unwrap_or_default()
     });
     let mut panic_mode = use_signal(|| initial.as_ref().is_some_and(|d| d.panic_mode));
+    let mut editing_rules = use_signal(|| false);
     let mut upload_note = use_signal(|| None::<String>);
     let mut copied = use_signal(|| false);
     let mut saved = use_signal(|| false);
@@ -190,6 +191,7 @@ pub fn GuildSettingsDialog(
         JoinGate::Open => "open",
         JoinGate::Rules => "rules",
         JoinGate::Pow => "pow",
+        JoinGate::RulesAndPow => "rules_and_pow",
     };
 
     rsx! {
@@ -414,22 +416,36 @@ pub fn GuildSettingsDialog(
                                                 gate.set(match e.value().as_str() {
                                                     "rules" => JoinGate::Rules,
                                                     "pow" => JoinGate::Pow,
+                                                    "rules_and_pow" => JoinGate::RulesAndPow,
                                                     _ => JoinGate::Open,
                                                 });
                                             },
                                             option { value: "open", {crate::i18n::text("join freely", &[])} }
                                             option { value: "rules", {crate::i18n::text("accept rules", &[])} }
                                             option { value: "pow", {crate::i18n::text("solve a challenge", &[])} }
+                                            option { value: "rules_and_pow", {crate::i18n::text("accept rules and solve a challenge", &[])} }
                                         }
                                     }
-                                    if matches!(gate(), JoinGate::Rules) {
-                                        textarea {
-                                            class: "w-full mt-2 bg-transparent border border-[var(--border)] focus:border-[var(--accent)] rounded px-2 py-1 text-xs text-[var(--text)] outline-none transition-colors resize-none",
-                                            rows: 3,
-                                            maxlength: form::RULES_MAX_CHARS as i64,
-                                            placeholder: crate::i18n::text("Rules new members must accept…", &[]),
-                                            value: "{rules}",
-                                            oninput: move |e| { saved.set(false); rules.set(e.value()); },
+                                    if gate().asks_rules() {
+                                        if editing_rules() {
+                                            RulesEditor { rules, saved, on_done: move |_| editing_rules.set(false) }
+                                        } else {
+                                            div { class: "flex items-start gap-2 mt-2",
+                                                div {
+                                                    class: "flex-1 min-w-0 border border-[var(--border)] rounded px-2 py-1 text-xs text-[var(--text-muted)]",
+                                                    style: "max-height: 6rem; overflow: hidden;",
+                                                    if rules().trim().is_empty() {
+                                                        span { class: "italic text-[var(--text-dim)]", {crate::i18n::text("No rules written yet.", &[])} }
+                                                    } else {
+                                                        crate::features::markup::Markup { content: rules(), markdown: true, guild_id: None, extra: Vec::new(), mentions: Vec::new() }
+                                                    }
+                                                }
+                                                button {
+                                                    class: "dxf-btn-quiet dxf-btn-sm shrink-0",
+                                                    onclick: move |_| editing_rules.set(true),
+                                                    {crate::i18n::text("Edit rules", &[])}
+                                                }
+                                            }
                                         }
                                     }
                                     div { class: "text-[10px] text-[var(--text-dim)] mt-2",
@@ -437,6 +453,7 @@ pub fn GuildSettingsDialog(
                                             JoinGate::Open => crate::i18n::text("Anyone can join instantly.", &[]),
                                             JoinGate::Rules => crate::i18n::text("Members see the rules and must accept before joining.", &[]),
                                             JoinGate::Pow => crate::i18n::text("Members' devices solve a proof-of-work — slows automated raids.", &[]),
+                                            JoinGate::RulesAndPow => crate::i18n::text("Members accept the rules, then their devices solve a proof-of-work.", &[]),
                                         }
                                     }
                                     label { class: "flex items-center gap-2 mt-3 text-xs cursor-pointer select-none",
@@ -784,6 +801,55 @@ fn ByKeyModeration(guild_id: Id, can_kick: bool, can_ban: bool) -> Element {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// The rules are markdown and up to `RULES_MAX_CHARS` long; the three-line
+/// field they had cut both short.
+#[component]
+fn RulesEditor(rules: Signal<String>, saved: Signal<bool>, on_done: EventHandler<()>) -> Element {
+    let mut preview = use_signal(|| false);
+    let count = rules().chars().count();
+    let tab = |on: bool| {
+        if on {
+            "dxf-btn-quiet dxf-btn-sm text-[var(--accent-strong)]"
+        } else {
+            "dxf-btn-quiet dxf-btn-sm"
+        }
+    };
+    rsx! {
+        div { class: "mt-2",
+            div { class: "flex items-center gap-1 mb-1.5",
+                button { class: tab(!preview()), aria_pressed: "{!preview()}", onclick: move |_| preview.set(false), {crate::i18n::text("Write", &[])} }
+                button { class: tab(preview()), aria_pressed: "{preview()}", onclick: move |_| preview.set(true), {crate::i18n::text("Preview", &[])} }
+                div { class: "flex-1" }
+                button { class: "dxf-cta dxf-btn-sm", onclick: move |_| on_done.call(()), {crate::i18n::text("Done", &[])} }
+            }
+            if preview() {
+                div {
+                    class: "border border-[var(--border)] rounded px-3 py-2 text-sm text-[var(--text)]",
+                    style: "height: 18rem; overflow-y: auto;",
+                    if rules().trim().is_empty() {
+                        span { class: "italic text-[var(--text-dim)]", {crate::i18n::text("No rules written yet.", &[])} }
+                    } else {
+                        crate::features::markup::Markup { content: rules(), markdown: true, guild_id: None, extra: Vec::new(), mentions: Vec::new() }
+                    }
+                }
+            } else {
+                textarea {
+                    class: "w-full bg-transparent border border-[var(--border)] focus:border-[var(--accent)] rounded px-3 py-2 text-sm text-[var(--text)] font-mono outline-none transition-colors resize-none",
+                    style: "height: 18rem;",
+                    maxlength: form::RULES_MAX_CHARS as i64,
+                    placeholder: crate::i18n::text("Rules new members must accept…", &[]),
+                    value: "{rules}",
+                    oninput: move |e| { saved.set(false); rules.set(e.value()); },
+                }
+            }
+            div { class: "flex items-center gap-2 mt-1 text-[10px] text-[var(--text-dim)]",
+                span { class: "flex-1", {crate::i18n::text("Markdown: **bold**, *italic*, # heading, - list, [link](https://…). Saved with Save.", &[])} }
+                span { "{count}/{form::RULES_MAX_CHARS}" }
             }
         }
     }

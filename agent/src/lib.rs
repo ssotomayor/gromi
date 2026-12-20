@@ -13,7 +13,9 @@ mod supervise;
 pub use acp::Acp;
 pub use config::{AgentConfig, ApiKey, Limits, Look, ModelConfig, Provider};
 pub use context::system_prompt;
-pub use harness::{Harness, HarnessError, Http, Prompt, Reply, Role, Turn};
+pub use harness::{
+    Harness, HarnessError, Http, Prompt, Reply, Role, Turn, openai_body, parse_openai,
+};
 pub use limits::{Ledger, Refusal, Slot};
 pub use runner::run;
-pub use supervise::{Status, run_forever};
+pub use supervise::{Status, run_forever, run_forever_with};

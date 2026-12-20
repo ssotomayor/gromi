@@ -73,7 +73,10 @@ fn an_agent_is_saved_listed_tried_paused_and_deleted_through_the_exported_core()
         " hello ".into(),
         false,
     ));
-    assert_eq!(reply, "pong from the mock");
+    assert_eq!(
+        (reply.text.as_str(), reply.tokens),
+        ("pong from the mock", 5)
+    );
 
     front.call(front.core.set_agent_enabled(key.clone(), false));
     front.until(

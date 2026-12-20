@@ -67,7 +67,11 @@ data class SettingsAbilities(
 )
 
 /** `protocol::JoinGate`. */
-enum class JoinGate { Open, Rules, Pow }
+enum class JoinGate {
+    Open, Rules, Pow, RulesAndPow;
+
+    val asksRules: Boolean get() = this == Rules || this == RulesAndPow
+}
 
 @Immutable
 data class GateChoice(val gate: JoinGate, val label: String, val hint: String)

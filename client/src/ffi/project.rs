@@ -658,6 +658,19 @@ pub struct SwitchPrompt {
 pub struct RulesPrompt {
     pub guild_name: Option<String>,
     pub rules: String,
+    pub body: Markdown,
+}
+
+/// Text parsed as markdown, in `FlatNode`'s arena.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Markdown {
+    pub nodes: Vec<FlatNode>,
+    pub roots: u32,
+}
+
+pub(crate) fn markdown(text: &str) -> Markdown {
+    let (nodes, roots) = flatten(&markup_parse::markdown(text));
+    Markdown { nodes, roots }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -1318,6 +1331,7 @@ pub(crate) fn rules_prompt(s: &AppState) -> Option<RulesPrompt> {
     s.rules_prompt.as_ref().map(|p| RulesPrompt {
         guild_name: p.guild_name.clone(),
         rules: p.rules.clone(),
+        body: markdown(&p.rules),
     })
 }
 
@@ -2719,12 +2733,14 @@ mod tests {
             guild_name: Some("Home".into()),
             rules: "Be kind.".into(),
             invite_code: None,
+            pow: None,
         });
         assert_eq!(
             rules_prompt(&s),
             Some(RulesPrompt {
                 guild_name: Some("Home".into()),
-                rules: "Be kind.".into()
+                rules: "Be kind.".into(),
+                body: markdown("Be kind."),
             })
         );
     }

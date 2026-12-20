@@ -93,6 +93,17 @@ class GuildSettingsViewModel(
     var picker by mutableStateOf(restorePicker())
         private set
 
+    /** The rules editor is up, over the Access page. */
+    var rulesOpen by mutableStateOf(saved.get<Boolean>(RULES_OPEN) == true)
+        private set
+
+    fun showRules(open: Boolean) {
+        rulesOpen = open
+        saved[RULES_OPEN] = open
+    }
+
+    fun openLink(url: String) = platform.openExternal(url)
+
     /** The role's own page is up, over the list. */
     var roleOpen by mutableStateOf(saved.get<Boolean>(ROLE_OPEN) == true)
         private set
@@ -513,6 +524,7 @@ class GuildSettingsViewModel(
         const val DRAFT = "guildSettings.draft"
         const val SAVED = "guildSettings.saved"
         const val PICKER = "guildSettings.picker"
+        const val RULES_OPEN = "guildSettings.rulesOpen"
         const val ROLE_OPEN = "guildSettings.roleOpen"
         const val ROLE_ID = "guildSettings.roleId"
         const val ROLE_NAME = "guildSettings.roleName"

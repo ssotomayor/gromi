@@ -23,6 +23,8 @@ import com.gromi.app.model.ProfileCard
 import com.gromi.app.model.RailState
 import com.gromi.app.model.Role
 import com.gromi.app.model.RulesPrompt
+import com.gromi.app.model.Node
+import com.gromi.app.core.markupTree
 import com.gromi.app.model.ServerReach
 import com.gromi.app.model.SwitchPrompt
 import com.gromi.app.ffi.ActivityKind as FfiActivityKind
@@ -41,6 +43,7 @@ import com.gromi.app.ffi.ProfileCard as FfiProfileCard
 import com.gromi.app.ffi.RailState as FfiRailState
 import com.gromi.app.ffi.Role as FfiRole
 import com.gromi.app.ffi.RulesPrompt as FfiRulesPrompt
+import com.gromi.app.ffi.Markdown as FfiMarkdown
 import com.gromi.app.ffi.ServerReach as FfiServerReach
 import com.gromi.app.ffi.SwitchPrompt as FfiSwitchPrompt
 
@@ -212,4 +215,6 @@ fun rail(r: FfiRailState) = RailState(
 
 fun switchPrompt(p: FfiSwitchPrompt) = SwitchPrompt(p.label, p.callChannel, p.hostingOthers?.toInt())
 
-fun rulesPrompt(p: FfiRulesPrompt) = RulesPrompt(p.guildName, p.rules)
+fun rulesPrompt(p: FfiRulesPrompt) = RulesPrompt(p.guildName, p.rules, markdownOf(p.body))
+
+fun markdownOf(m: FfiMarkdown): List<Node> = markupTree(m.nodes.map(::arenaNode), m.roots.toInt())

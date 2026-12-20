@@ -3197,7 +3197,8 @@ impl AppState {
                 .map(|v| v.clone())
                 .ok_or_else(|| "unknown guild".to_string())?;
             guild.join_gate = gate;
-            guild.rules = rules.map(|r| crate::protocol::sanitize_paragraph(&r, 4000));
+            guild.rules = rules
+                .map(|r| crate::protocol::sanitize_paragraph(&r, crate::protocol::MAX_RULES_CHARS));
             guild.clone()
         };
         durable(self.store.upsert_guild(&updated).await, "join gate")?;

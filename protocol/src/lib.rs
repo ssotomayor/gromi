@@ -266,7 +266,21 @@ pub enum JoinGate {
     Open,
     Rules,
     Pow,
+    RulesAndPow,
 }
+
+impl JoinGate {
+    pub fn asks_rules(self) -> bool {
+        matches!(self, Self::Rules | Self::RulesAndPow)
+    }
+
+    pub fn asks_pow(self) -> bool {
+        matches!(self, Self::Pow | Self::RulesAndPow)
+    }
+}
+
+/// A guild's rules are markdown, drawn in the join prompt.
+pub const MAX_RULES_CHARS: usize = 4000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AuditEntry {

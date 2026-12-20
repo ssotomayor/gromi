@@ -13,7 +13,7 @@ pub(crate) const BAD_SHORTCODE: &str = "Name must be 2-32 characters of a-z, 0-9
 pub(crate) const EMOJI_TOO_LARGE: &str = "That image is over 256 KB.";
 pub(crate) const NAME_MAX_CHARS: usize = 64;
 pub(crate) const DESCRIPTION_MAX_CHARS: usize = 280;
-pub(crate) const RULES_MAX_CHARS: usize = 1000;
+pub(crate) const RULES_MAX_CHARS: usize = crate::protocol::MAX_RULES_CHARS;
 /// The Moderation tab's audit log shows the newest this many.
 pub(crate) const AUDIT_SHOWN: usize = 50;
 

@@ -1,5 +1,6 @@
 package com.gromi.app.ui.workspace
 
+import com.gromi.app.ui.chat.MarkdownBody
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -41,12 +42,14 @@ import kotlinx.coroutines.delay
 
 /** `RulesPromptDialog`: declining sends nothing, since the server re-challenges and answering would loop. */
 @Composable
-fun RulesPromptDialog(prompt: RulesPrompt, onAccept: () -> Unit, onDecline: () -> Unit) {
+fun RulesPromptDialog(prompt: RulesPrompt, onAccept: () -> Unit, onDecline: () -> Unit, onLink: (String) -> Unit) {
     val colors = Gromi.colors
     ModalCard(onDismiss = onDecline, maxWidth = 416.dp) {
         ModalHeading(prompt.guildName?.let { t("Rules for {0}", it) } ?: t("Rules for this server"))
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
-            if (prompt.rules.isNotBlank()) {
+            if (prompt.body.isNotEmpty()) {
+                MarkdownBody(prompt.body, onLink, color = colors.textMuted)
+            } else if (prompt.rules.isNotBlank()) {
                 Text(prompt.rules, color = colors.textMuted, fontSize = 14.sp, lineHeight = 20.sp)
             } else {
                 Text(

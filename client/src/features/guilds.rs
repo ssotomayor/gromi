@@ -433,8 +433,8 @@ pub fn RulesPromptDialog() -> Element {
                 div { class: "flex-1 overflow-y-auto px-4 py-3",
                     if has_rules {
                         div {
-                            class: "text-sm text-[var(--text-muted)] whitespace-pre-wrap break-words",
-                            "{p.rules}"
+                            class: "text-sm text-[var(--text-muted)] break-words",
+                            crate::features::markup::Markup { content: p.rules.clone(), markdown: true, guild_id: None, extra: Vec::new(), mentions: Vec::new() }
                         }
                     } else {
                         div { class: "text-sm text-[var(--text-dim)] italic",

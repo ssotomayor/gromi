@@ -848,7 +848,7 @@ pub fn ChatView() -> Element {
                         super::events::EventsButton { guild_id }
                     }
                 }
-                if chat_tools_on {
+                if chat_tools_on || is_dm {
                     for channel_id in selected_channel.into_iter() {
                         super::chat_tools::ChatTools { key: "{channel_id}", channel_id, pins_asked }
                     }

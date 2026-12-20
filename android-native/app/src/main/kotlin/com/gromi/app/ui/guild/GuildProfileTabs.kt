@@ -1,5 +1,9 @@
 package com.gromi.app.ui.guild
 
+import com.gromi.app.ui.components.ButtonTone
+import com.gromi.app.ui.chat.MarkdownBody
+import com.gromi.app.nav.BackPriority
+import com.gromi.app.nav.BackEntry
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.border
@@ -45,7 +49,6 @@ import com.gromi.app.i18n.t
 import com.gromi.app.model.CropShape
 import com.gromi.app.model.GuildSettings
 import com.gromi.app.model.GuildSettingsDraft
-import com.gromi.app.model.JoinGate
 import com.gromi.app.model.TabInfo
 import com.gromi.app.theme.colorMix
 import com.gromi.app.ui.components.AppliesAtOnceTag
@@ -116,6 +119,10 @@ internal fun OverviewPage(vm: GuildSettingsViewModel, settings: GuildSettings, d
 /** Access: Explore's visibility, the standing code, and what new members must do. */
 @Composable
 internal fun AccessPage(vm: GuildSettingsViewModel, settings: GuildSettings, draft: GuildSettingsDraft, info: TabInfo, onBack: () -> Unit) {
+    if (vm.rulesOpen && draft.gate.asksRules) {
+        RulesPage(vm, settings, draft)
+        return
+    }
     val colors = Gromi.colors
     var copied by rememberSaveable(settings.invite) { mutableStateOf(false) }
     SectionPage(info.title, onBack, subtitle = info.blurb, bottom = { DraftSaveBar(vm) }) {
@@ -154,14 +161,16 @@ internal fun AccessPage(vm: GuildSettingsViewModel, settings: GuildSettings, dra
                 draft.gate,
                 { gate -> vm.edit { it.copy(gate = gate) } },
             )
-            if (draft.gate == JoinGate.Rules) {
-                DxTextField(
-                    value = draft.rules,
-                    onValueChange = { typed -> if (typed.length <= settings.limits.rulesChars) vm.edit { it.copy(rules = typed) } },
-                    placeholder = t("Rules new members must accept…"),
-                    singleLine = false,
-                    minLines = 3,
-                )
+            if (draft.gate.asksRules) {
+                GroupedList {
+                    GroupedRow(
+                        title = t("Rules"),
+                        subtitle = draft.rules.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: t("No rules written yet."),
+                        minHeight = 60.dp,
+                    ) {
+                        ToneButton(t("Edit rules"), { vm.showRules(true) })
+                    }
+                }
             }
         }
         GroupedList(border = colorMix(colors.danger, 0.35f, Color.Transparent, 0f), fill = Color.Transparent) {
@@ -175,6 +184,39 @@ internal fun AccessPage(vm: GuildSettingsViewModel, settings: GuildSettings, dra
                 minHeight = 60.dp,
             )
         }
+    }
+}
+
+/** The rules as markdown, up to the core's limit; they save with the rest of the draft. */
+@Composable
+private fun RulesPage(vm: GuildSettingsViewModel, settings: GuildSettings, draft: GuildSettingsDraft) {
+    // Composed after the Access page's entry, so Back returns to it first.
+    BackEntry(BackPriority.SETTINGS, onBack = { vm.showRules(false) })
+    var preview by rememberSaveable { mutableStateOf(false) }
+    SectionPage(t("Rules"), { vm.showRules(false) }, bottom = { DraftSaveBar(vm) }) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ToneButton(t("Write"), { preview = false }, tone = if (preview) ButtonTone.Outline else ButtonTone.Soft)
+            ToneButton(t("Preview"), { preview = true }, tone = if (preview) ButtonTone.Soft else ButtonTone.Outline)
+        }
+        if (preview) {
+            val body = remember(draft.rules) { vm.core.rulesPreview(draft.rules) }
+            if (body.isEmpty()) {
+                PageNote(t("No rules written yet."))
+            } else {
+                MarkdownBody(body, vm::openLink, Modifier.fillMaxWidth())
+            }
+        } else {
+            DxTextField(
+                value = draft.rules,
+                onValueChange = { typed -> if (typed.length <= settings.limits.rulesChars) vm.edit { it.copy(rules = typed) } },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = t("Rules new members must accept…"),
+                singleLine = false,
+                minLines = 14,
+                fontFamily = MonoFamily,
+            )
+        }
+        PageNote(t("Markdown: **bold**, *italic*, # heading, - list, [link](https://…). Saved with Save.") + " ${draft.rules.length}/${settings.limits.rulesChars}")
     }
 }
 

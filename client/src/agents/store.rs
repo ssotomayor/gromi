@@ -15,28 +15,35 @@ pub enum Preset {
     OpenRouter,
     Groq,
     Ollama,
+    Forja,
     Custom,
     /// A coding agent on this computer over ACP (#457): desktop, creator only.
     Acp,
 }
 
 impl Preset {
-    pub const ALL: [Preset; 7] = [
+    pub const ALL: [Preset; 8] = [
         Preset::Anthropic,
         Preset::OpenAi,
         Preset::OpenRouter,
         Preset::Groq,
         Preset::Ollama,
+        Preset::Forja,
         Preset::Custom,
         Preset::Acp,
     ];
 
     /// A server runs no coding agent, and a phone has nothing to start one with.
     pub fn offered(on_device: bool) -> Vec<Preset> {
-        let acp = on_device && !cfg!(target_os = "android");
+        Self::offered_on(on_device, cfg!(windows), cfg!(target_os = "android"))
+    }
+
+    pub fn offered_on(on_device: bool, windows: bool, android: bool) -> Vec<Preset> {
+        let acp = on_device && !android;
         Self::ALL
             .into_iter()
             .filter(|p| *p != Preset::Acp || acp)
+            .filter(|p| *p != Preset::Forja || (on_device && windows))
             .collect()
     }
 
@@ -47,11 +54,13 @@ impl Preset {
             Preset::OpenRouter => "open_router",
             Preset::Groq => "groq",
             Preset::Ollama => "ollama",
+            Preset::Forja => "forja",
             Preset::Custom => "custom",
             Preset::Acp => "acp",
         }
     }
 
+    #[cfg(test)]
     pub fn from_id(id: &str) -> Option<Preset> {
         Self::ALL.into_iter().find(|p| p.id() == id)
     }
@@ -63,7 +72,7 @@ impl Preset {
             Preset::OpenRouter => "https://openrouter.ai/api/v1",
             Preset::Groq => "https://api.groq.com/openai/v1",
             Preset::Ollama => "http://127.0.0.1:11434/v1",
-            Preset::Custom | Preset::Acp => "",
+            Preset::Custom | Preset::Forja | Preset::Acp => "",
         }
     }
 
@@ -75,13 +84,17 @@ impl Preset {
     }
 
     pub fn needs_key(self) -> bool {
-        !matches!(self, Preset::Ollama | Preset::Custom | Preset::Acp)
+        !matches!(
+            self,
+            Preset::Ollama | Preset::Custom | Preset::Forja | Preset::Acp
+        )
     }
 
     pub fn default_model(self) -> &'static str {
         match self {
             Preset::Anthropic => "claude-opus-5-5",
             Preset::Groq => "openai/gpt-oss-20b",
+            Preset::Forja => "Forja 50",
             _ => "",
         }
     }
@@ -95,6 +108,7 @@ impl Preset {
     pub fn disclosed(self, base_url: &str) -> String {
         match self {
             Preset::Anthropic => "Anthropic".into(),
+            Preset::Forja => "Forja 50 (local)".into(),
             Preset::OpenAi => "OpenAI".into(),
             Preset::OpenRouter => "OpenRouter".into(),
             Preset::Groq => "Groq".into(),
@@ -259,7 +273,7 @@ impl AgentEntry {
         let preset = Preset::ALL
             .into_iter()
             .find(|p| {
-                !matches!(p, Preset::Custom | Preset::Acp)
+                !matches!(p, Preset::Custom | Preset::Forja | Preset::Acp)
                     && p.base_url() == s.base_url
                     && (p.provider() == Provider::Anthropic) == anthropic
             })
@@ -310,6 +324,9 @@ impl AgentEntry {
     pub fn problem(&self, has_key: bool) -> Option<String> {
         if self.name.trim().is_empty() {
             return Some(crate::i18n::text("Give it a name.", &[]));
+        }
+        if self.preset == Preset::Forja {
+            return None;
         }
         if self.preset == Preset::Acp {
             return self
@@ -671,6 +688,58 @@ mod tests {
             assert_eq!(back.preset, preset, "{preset:?}");
             assert_eq!(back.server_spec(vec![guild]), view.spec);
         }
+    }
+
+    #[test]
+    fn forja_uses_the_active_windows_model_without_credentials() {
+        assert!(!Preset::offered(false).contains(&Preset::Forja));
+        assert_eq!(
+            Preset::offered(true).contains(&Preset::Forja),
+            cfg!(windows)
+        );
+        let mut e = AgentEntry::draft();
+        e.name = "Helper".into();
+        e.preset = Preset::Forja;
+        e.base_url.clear();
+        e.model = e.preset.default_model().into();
+        assert!(e.problem(false).is_none());
+        assert!(!e.preset.needs_key());
+        assert_eq!(Preset::from_id(e.preset.id()), Some(e.preset));
+    }
+
+    #[test]
+    fn the_provider_cards_follow_where_it_runs_and_the_platform() {
+        let device_only = [Preset::Forja, Preset::Acp];
+        let everywhere: Vec<Preset> = Preset::ALL
+            .into_iter()
+            .filter(|p| !device_only.contains(p))
+            .collect();
+        for (windows, android) in [(false, false), (true, false), (false, true)] {
+            assert_eq!(
+                Preset::offered_on(false, windows, android),
+                everywhere,
+                "a server agent, windows {windows}, android {android}"
+            );
+        }
+        let device = |windows, android| Preset::offered_on(true, windows, android);
+        assert!(device(false, false).contains(&Preset::Acp));
+        assert!(!device(false, false).contains(&Preset::Forja));
+        assert!(device(true, false).contains(&Preset::Forja));
+        assert!(device(true, false).contains(&Preset::Acp));
+        assert!(!device(false, true).contains(&Preset::Acp), "a phone");
+        assert!(!device(false, true).contains(&Preset::Forja), "a phone");
+        for windows in [false, true] {
+            let cards = device(windows, false);
+            let order: Vec<_> = Preset::ALL
+                .into_iter()
+                .filter(|p| cards.contains(p))
+                .collect();
+            assert_eq!(cards, order, "cards keep Preset::ALL's order");
+        }
+        assert_eq!(
+            Preset::offered(true),
+            device(cfg!(windows), cfg!(target_os = "android"))
+        );
     }
 
     #[test]

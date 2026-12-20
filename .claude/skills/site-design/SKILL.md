@@ -220,7 +220,7 @@ The single source of truth for this skill. Edit this section to adapt it to your
 
 **Spacing:** 0, 2, 4, 8, 12, 16, 24, 32, 40, 48, 64, 80, 96px. Main buttons 8px vertical, 12px horizontal; large buttons 12 and 24. Sections 96px from 900px up, 64px below.
 
-**Radius:** 8 buttons and inner shapes, 12 code blocks, cards inside panels and icon tiles, 16 tiles, the nav and the app window, 20 feature cards and floating cards (`--r-card`), 24 sheets, 32 the download panel (`--r-4xl`), full for pills and dots. 20 and 32 come from the website handoff (`docs/design/design_handoff_gromi_website`). Nested shapes under a 32px gap use `inner = outer − gap`, applied only when the result exceeds 2.
+**Radius:** 8 buttons and inner shapes, 12 code blocks, cards inside panels and icon tiles, 16 tiles, the nav and the app window, 20 feature cards and floating cards (`--r-card`), 24 sheets, 32 the download panel (`--r-4xl`), full for pills and dots. 20 and 32 come from the website handoff. Nested shapes under a 32px gap use `inner = outer − gap`, applied only when the result exceeds 2.
 
 **Characters:** original pixel gnomes in `site/lib/sprites.ts` (waver, talker, keeper, courier, smith, lantern, plus Botto in a hat and the campfire flame), drawn by `components/Sprite.tsx` as crisp SVG with two frames, wine hats over the eyes like the mark. Decorative and `aria-hidden`; each one stands for a feature it sits beside. New ones are our own designs, never a copy of an existing game's characters.
 
