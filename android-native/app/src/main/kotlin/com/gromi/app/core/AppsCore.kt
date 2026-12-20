@@ -4,6 +4,7 @@ import com.gromi.app.model.AgentEditor
 import com.gromi.app.model.AgentForm
 import com.gromi.app.model.AgentPlace
 import com.gromi.app.model.AgentPreset
+import com.gromi.app.model.AgentReply
 import com.gromi.app.model.AgentsPanel
 import com.gromi.app.model.AppConsent
 import com.gromi.app.model.AppsPolicy
@@ -12,7 +13,9 @@ import com.gromi.app.model.CommandDialog
 import com.gromi.app.model.CommandInput
 import com.gromi.app.model.CommandNoteRow
 import com.gromi.app.model.CommandPerson
+import com.gromi.app.model.GnomeLook
 import com.gromi.app.model.GuildAgents
+import com.gromi.app.model.InstructionChip
 import com.gromi.app.model.Integrations
 import com.gromi.app.model.Intent
 import com.gromi.app.model.Permission
@@ -82,17 +85,27 @@ interface AppsCore {
     /** Pause and Resume. */
     suspend fun setAgentEnabled(pubkey: String, enabled: Boolean): Result<Unit>
 
-    /** Stop here: [place] leaves its list. */
+    /** Stop here: [place] leaves its list; for [AgentPlace.Dms], it stops answering DMs. */
     suspend fun stopAgentOn(pubkey: String, place: AgentPlace): Result<Unit>
 
     /** The provider's model list for the form as it stands; [server] for a server agent. */
     suspend fun agentModels(pubkey: String?, form: AgentForm, apiKey: String, server: Boolean): Result<List<String>>
 
     /** One awaited reply to [question], as if someone mentioned it. */
-    suspend fun tryAgent(pubkey: String?, form: AgentForm, apiKey: String, question: String, server: Boolean): Result<String>
+    suspend fun tryAgent(pubkey: String?, form: AgentForm, apiKey: String, question: String, server: Boolean): Result<AgentReply>
 
     /** Whom "Members are told that what it reads is sent to {0}" names, for the form as it stands. */
     fun agentDisclosed(preset: AgentPreset, baseUrl: String): String
+
+    /** The nine default looks, in the swatches' order. */
+    fun agentGnomes(): List<GnomeLook>
+
+    /** Personality's chips; [agentAddInstruction] adds one's sentence once, never replacing. */
+    fun agentInstructionChips(): List<InstructionChip>
+    fun agentAddInstruction(prompt: String, sentence: String): String
+
+    /** The N of "About {0} average answers a day". */
+    fun agentAnswersADay(dailyTokens: Long): Long
 
     /** Opens its DM and closes the panel. */
     suspend fun messageAgent(pubkey: String): Result<Unit>
@@ -110,6 +123,9 @@ interface AppsCore {
         apiKey: String,
     ): Result<Unit>
     suspend fun deleteServerAgent(pubkey: String): Result<Unit>
+
+    /** A server agent's Stop here: saved again without [guildId]. */
+    suspend fun stopServerAgentIn(pubkey: String, guildId: String): Result<Unit>
 
     // A guild's Integrations: my agents, added through the same consent as any app.
     fun guildAgents(guildId: String): StateFlow<GuildAgents>

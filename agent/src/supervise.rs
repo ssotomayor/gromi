@@ -33,6 +33,18 @@ pub async fn run_forever<H: Harness + Clone>(
     report: impl Fn(Status) + Send + 'static,
 ) {
     let ledger = Ledger::new(config.limits.clone());
+    run_forever_with(ledger, url, identity, config, harness, report).await
+}
+
+/// `run_forever` spending from `ledger`, which the caller keeps to read what was spent.
+pub async fn run_forever_with<H: Harness + Clone>(
+    ledger: Ledger,
+    url: String,
+    identity: BotIdentity,
+    config: AgentConfig,
+    harness: H,
+    report: impl Fn(Status) + Send + 'static,
+) {
     let mut wait = FIRST_WAIT;
     loop {
         report(Status::Connecting);

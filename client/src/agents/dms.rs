@@ -65,7 +65,9 @@ fn metadata(name: &str, provider: &str, model: &str, picture: Option<String>) ->
 
 /// One relay pool for the session (trap 33), on the creator's own DM relays,
 /// answering only `allowed`. Runs until the task is dropped.
+#[allow(clippy::too_many_arguments)]
 pub async fn answer_dms<H: Harness + Clone>(
+    ledger: Ledger,
     secret: SecretKey,
     config: AgentConfig,
     harness: H,
@@ -93,7 +95,6 @@ pub async fn answer_dms<H: Harness + Clone>(
         }],
     );
 
-    let ledger = Ledger::new(config.limits.clone());
     let mut history: HashMap<String, VecDeque<Turn>> = HashMap::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut replies: JoinSet<(String, String, Result<Reply, HarnessError>, Slot)> = JoinSet::new();

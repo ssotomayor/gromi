@@ -95,6 +95,7 @@ class AppsMappingTest {
         avatar = "data:image/png;base64,AA==",
         banner = null,
         bio = "hi",
+        gnome = "sky",
     )
 
     @Test
@@ -124,13 +125,13 @@ class AppsMappingTest {
 
     @Test
     fun agentRowsCarryTheirModelAndRuns() {
-        val run = FfiAgentRun(FfiAgentPlace.Dial("wss://x", "x"), "x", FfiAgentLight.FAILED, "no key")
+        val run = FfiAgentRun(FfiAgentPlace.Dial("wss://x", "x"), "x", FfiAgentLight.FAILED, "no key", 1_200uL)
         val panel = agentsPanel(
             FfiAgentsPanel(
-                mine = listOf(FfiAgentRow("a", "Sage", FfiAgentPreset.GROQ, "llama", FfiAgentLight.ON, true, false, listOf(run))),
+                mine = listOf(FfiAgentRow("a", "Sage", FfiAgentPreset.GROQ, "llama", FfiAgentLight.ON, true, "ember", false, listOf(run))),
                 operator = true,
-                server = listOf(FfiServerAgentRow("s", "Host", "claude", false, "Retrying")),
-                presets = listOf(FfiPresetChoice(FfiAgentPreset.CUSTOM, "Other", false, true, "", "http://")),
+                server = listOf(FfiServerAgentRow("s", "Host", "claude", "", 2u, false, "Retrying")),
+                presets = listOf(FfiPresetChoice(FfiAgentPreset.CUSTOM, "Other", "Custom address", "Any OpenAI-style API", false, true, "", "http://")),
                 serverPresets = emptyList(),
             ),
         )
@@ -140,8 +141,12 @@ class AppsMappingTest {
         assertEquals(AgentLight.On, mine.light)
         assertEquals(AgentPlace.Dial("wss://x", "x"), mine.runs.single().place)
         assertEquals(AgentLight.Failed, mine.runs.single().light)
+        assertEquals(1_200L, mine.runs.single().spentToday)
+        assertEquals("ember", mine.gnome)
         assertEquals("claude", panel.server.single().model)
+        assertEquals(2, panel.server.single().guilds)
         assertTrue(panel.presets.single().editableAddress)
+        assertEquals("Custom address" to "Any OpenAI-style API", panel.presets.single().let { it.title to it.blurb })
         for (place in listOf(AgentPlace.Dms, AgentPlace.SelfHost, AgentPlace.Dial("u", "l"))) assertEquals(place, agentPlace(ffiAgentPlace(place)))
         for (preset in AgentPreset.entries) assertEquals(preset, agentPreset(ffiAgentPreset(preset)))
     }
@@ -156,10 +161,11 @@ class AppsMappingTest {
         assertTrue(editor.keySet)
         assertEquals("llm.lan", editor.disclosed)
         val server = serverAgentEditor(
-            FfiServerAgentEditor(null, form, listOf("g"), true, 5_000uL, "API key", "llm.lan", null, false, listOf(FfiGuildChoice("g", "Club"))),
+            FfiServerAgentEditor(null, form, listOf("g"), true, 5_000uL, "API key", "llm.lan", null, false, listOf(FfiGuildChoice("g", "Club", 14u))),
         )
         assertEquals(5_000L, server.guildDailyTokens)
         assertEquals("Club", server.manageable.single().name)
+        assertEquals(14, server.manageable.single().members)
         val here = guildAgents(FfiGuildAgents(listOf(FfiGuildAgent("a", "Sage", "llama", installed = true)), canAddHere = false))
         assertEquals("llama", here.mine.single().model)
         assertFalse(here.canAddHere)
@@ -176,7 +182,7 @@ class AppsMappingTest {
             listOf(FfiServerAppRow("Club", "b0", "Dice", agent = false), FfiServerAppRow("Club", "b1", "Sage", agent = true)),
         )
         val snapshot = serverSettingsSnapshot(
-            FfiServerSettingsSnapshot(saved, pins, "Set by the host", true, "3.0", 64uL, null, listOf(FfiGuildChoice("g", "Lobby")), "Hidden", true, apps),
+            FfiServerSettingsSnapshot(saved, pins, "Set by the host", true, "3.0", 64uL, null, listOf(FfiGuildChoice("g", "Lobby", 0u)), "Hidden", true, apps),
         )
         assertEquals(saved, ffiServerSettingsForm(snapshot.form!!))
         assertTrue(snapshot.pinned.name && snapshot.pinned.mediaMaxBytes)

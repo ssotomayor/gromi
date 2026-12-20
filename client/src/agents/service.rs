@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use gromi_agent::{ApiKey, Status};
+use gromi_agent::{ApiKey, Ledger, Status};
 use gromi_bot::BotIdentity;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -19,6 +19,9 @@ pub const MAX_RUNNING: usize = 8;
 
 pub type RunKey = (String, ServerRef);
 
+/// Each run's ledger, so the dialog can read what it spent today.
+type Ledgers = Arc<std::sync::Mutex<HashMap<RunKey, Ledger>>>;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum RunState {
     Agent(Status),
@@ -31,6 +34,7 @@ pub struct Agents {
     pub owner: String,
     pub list: Store<Vec<AgentEntry>>,
     pub runs: Store<HashMap<RunKey, RunState>>,
+    ledgers: Ledgers,
     tx: UnboundedSender<Cmd>,
 }
 
@@ -58,13 +62,27 @@ impl Agents {
         runs: Store<HashMap<RunKey, RunState>>,
     ) -> Self {
         let (tx, rx) = unbounded_channel();
-        crate::service_task::spawn(serve(owner.clone(), rx, runs));
+        let ledgers = Ledgers::default();
+        crate::service_task::spawn(serve(owner.clone(), rx, runs, ledgers.clone()));
         Self {
             owner,
             list,
             runs,
+            ledgers,
             tx,
         }
+    }
+
+    /// Tokens each of `agent`'s runs spent today (UTC). A restarted run starts a new ledger.
+    pub fn spent_today(&self, agent: &str) -> HashMap<ServerRef, u64> {
+        let today = chrono::Utc::now().date_naive();
+        self.ledgers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|((a, _), _)| a == agent)
+            .map(|((_, place), ledger)| (place.clone(), ledger.spent(today)))
+            .collect()
     }
 
     /// What runs, and where: sent whenever the list, the hosted address or the DM relays move.
@@ -186,6 +204,7 @@ impl Drop for AbortOnDrop {
 struct Running {
     _task: AbortOnDrop,
     fingerprint: String,
+    ledger: Ledger,
 }
 
 /// What a run depends on: a change to any of it restarts the run.
@@ -225,6 +244,7 @@ async fn serve(
     owner: String,
     mut rx: UnboundedReceiver<Cmd>,
     mut runs: Store<HashMap<RunKey, RunState>>,
+    ledgers: Ledgers,
 ) {
     let (status_tx, mut status_rx) = unbounded_channel::<(RunKey, Status)>();
     let mut running: HashMap<RunKey, Running> = HashMap::new();
@@ -325,6 +345,7 @@ async fn serve(
                 }
             };
             let config = entry.config(ApiKey::new(keys.api_key.as_str()));
+            let ledger = Ledger::new(config.limits.clone());
             if key.1 == ServerRef::Dms {
                 let Some(setup) = dm_setup.clone() else {
                     continue;
@@ -368,6 +389,7 @@ async fn serve(
                         store::work_dir(&owner, &entry.pubkey),
                     ) {
                         Ok(acp) => tokio::spawn(super::dms::answer_dms(
+                            ledger.clone(),
                             secret,
                             config,
                             acp,
@@ -384,6 +406,7 @@ async fn serve(
                 } else {
                     let provider = super::provider::Chat::new(entry.preset, config.model.clone());
                     tokio::spawn(super::dms::answer_dms(
+                        ledger.clone(),
                         secret,
                         config,
                         provider,
@@ -400,6 +423,7 @@ async fn serve(
                     Running {
                         _task: AbortOnDrop(task),
                         fingerprint: run_fingerprint(key, url, entry),
+                        ledger,
                     },
                 );
                 continue;
@@ -424,7 +448,8 @@ async fn serve(
                     &entry.acp_command,
                     store::work_dir(&owner, &entry.pubkey),
                 ) {
-                    Ok(acp) => tokio::spawn(gromi_agent::run_forever(
+                    Ok(acp) => tokio::spawn(gromi_agent::run_forever_with(
+                        ledger.clone(),
                         url.clone(),
                         identity,
                         config,
@@ -438,7 +463,8 @@ async fn serve(
                 }
             } else {
                 let provider = super::provider::Chat::new(entry.preset, config.model.clone());
-                tokio::spawn(gromi_agent::run_forever(
+                tokio::spawn(gromi_agent::run_forever_with(
+                    ledger.clone(),
                     url.clone(),
                     identity,
                     config,
@@ -453,9 +479,16 @@ async fn serve(
                 Running {
                     _task: AbortOnDrop(task),
                     fingerprint: fingerprint(url, entry),
+                    ledger,
                 },
             );
         }
+        *ledgers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = running
+            .iter()
+            .map(|(key, run)| (key.clone(), run.ledger.clone()))
+            .collect();
     }
 }
 

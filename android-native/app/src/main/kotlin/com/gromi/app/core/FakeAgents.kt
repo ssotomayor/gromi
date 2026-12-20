@@ -6,13 +6,16 @@ import com.gromi.app.model.AgentForm
 import com.gromi.app.model.AgentLight
 import com.gromi.app.model.AgentPlace
 import com.gromi.app.model.AgentPreset
+import com.gromi.app.model.AgentReply
 import com.gromi.app.model.AgentRow
 import com.gromi.app.model.AgentRun
 import com.gromi.app.model.AgentsPanel
 import com.gromi.app.model.AppConsent
+import com.gromi.app.model.GnomeLook
 import com.gromi.app.model.GuildAgent
 import com.gromi.app.model.GuildAgents
 import com.gromi.app.model.GuildChoice
+import com.gromi.app.model.InstructionChip
 import com.gromi.app.model.Intent
 import com.gromi.app.model.Permission
 import com.gromi.app.model.PresetChoice
@@ -64,7 +67,7 @@ internal class FakeAgents(
     private val onServer = mutableListOf(
         OnServer(
             FakeWorkspace.AGENT_KEY,
-            ARCHIVIST.copy(name = "scribe", prompt = "Summarise what was said when asked.", model = "llama3.1"),
+            ARCHIVIST.copy(name = "scribe", prompt = "Summarise what was said when asked.", model = "llama3.1", gnome = "seafoam"),
             listOf("g-night"), offered = true, guildDailyTokens = 50_000, keyHint = "", online = true, status = "Online",
         ),
     )
@@ -98,10 +101,14 @@ internal class FakeAgents(
         return AgentsPanel(
             mine = mine.map { agent ->
                 val runs = runsOf(agent)
-                AgentRow(agent.pubkey, agent.form.name, agent.form.preset, agent.form.model, bestOf(runs.map { it.light }), agent.enabled, agent.form.answerDms, runs)
+                AgentRow(agent.pubkey, agent.form.name, agent.form.preset, agent.form.model, bestOf(runs.map { it.light }), agent.enabled, agent.form.answerDms, runs, wornGnome(agent.form))
             },
             operator = op,
-            server = if (op && serverLoaded) onServer.map { ServerAgentRow(it.pubkey, it.form.name, it.form.model, it.online, if (it.online) "Online" else it.status) } else emptyList(),
+            server = if (op && serverLoaded) {
+                onServer.map { ServerAgentRow(it.pubkey, it.form.name, it.form.model, it.online, if (it.online) "Online" else it.status, wornGnome(it.form), it.guilds.size) }
+            } else {
+                emptyList()
+            },
             presets = PRESETS,
             serverPresets = PRESETS,
         )
@@ -119,14 +126,14 @@ internal class FakeAgents(
                 !agent.enabled -> AgentRun(place, label, AgentLight.Off, "Not running")
                 (agent.pubkey to place) in connecting -> AgentRun(place, label, AgentLight.Busy, "Connecting…")
                 place is AgentPlace.Dial && place.url == FAR_URL -> AgentRun(place, label, AgentLight.Busy, "Retrying in 30s: connection refused")
-                else -> AgentRun(place, label, AgentLight.On, "Online")
+                else -> AgentRun(place, label, AgentLight.On, "Online", spentToday = SPENT)
             }
         }
     }
 
     fun editor(pubkey: String?): Result<AgentEditor> {
         if (pubkey == null) {
-            return Result.success(AgentEditor(null, draft(), false, "API key", disclosed(AgentPreset.Anthropic, ""), true, false, emptyList()))
+            return Result.success(AgentEditor(null, draft().copy(gnome = nextGnome()), false, "API key", disclosed(AgentPreset.Anthropic, ""), true, false, emptyList()))
         }
         val agent = mine.firstOrNull { it.pubkey == pubkey } ?: return Result.failure(CoreError(NO_AGENT))
         val needsKey = presetOf(agent.form.preset).needsKey
@@ -182,7 +189,7 @@ internal class FakeAgents(
 
     fun stopOn(pubkey: String, place: AgentPlace): Result<Unit> {
         val agent = mine.firstOrNull { it.pubkey == pubkey } ?: return Result.failure(CoreError(NO_AGENT))
-        agent.places.remove(place)
+        if (place == AgentPlace.Dms) agent.form = agent.form.copy(answerDms = false) else agent.places.remove(place)
         bump()
         return Result.success(Unit)
     }
@@ -195,12 +202,13 @@ internal class FakeAgents(
         return Result.success(listed)
     }
 
-    suspend fun tryIt(pubkey: String?, form: AgentForm, apiKey: String, question: String, server: Boolean): Result<String> {
+    suspend fun tryIt(pubkey: String?, form: AgentForm, apiKey: String, question: String, server: Boolean): Result<AgentReply> {
         keyProblem(pubkey, form, apiKey, server)?.let { return Result.failure(CoreError(it)) }
         delay(PROVIDER * 2)
         val who = myName() ?: "you"
         val name = form.name.trim().ifEmpty { "the agent" }
-        return Result.success("Hi $who, $name here. You asked: “${question.trim()}”.\nIn a guild I would answer that in the channel where I was mentioned.")
+        val text = "Hi $who, $name here. You asked: “${question.trim()}”.\nIn a guild I would answer that in the channel where I was mentioned."
+        return Result.success(AgentReply(text, tokens = text.length / 4L + question.length / 4L))
     }
 
     fun message(pubkey: String): Result<Unit> {
@@ -224,11 +232,11 @@ internal class FakeAgents(
     fun serverEditor(pubkey: String?): Result<ServerAgentEditor> {
         if (!operator()) return Result.failure(CoreError(NOT_OPERATOR))
         val view = pubkey?.let { key -> onServer.firstOrNull { it.pubkey == key } ?: return Result.failure(CoreError(NO_AGENT)) }
-        val manageable = workspace.guilds.value.filter { it.can.manageGuild }.map { GuildChoice(it.id, it.name) }
+        val manageable = workspace.guilds.value.filter { it.can.manageGuild }.map { GuildChoice(it.id, it.name, members = MEMBERS) }
         return Result.success(
             ServerAgentEditor(
                 pubkey = view?.pubkey,
-                form = view?.form ?: draft(),
+                form = view?.form ?: draft().copy(gnome = nextGnome()),
                 guilds = view?.guilds.orEmpty(),
                 offered = view?.offered == true,
                 guildDailyTokens = view?.guildDailyTokens ?: 0L,
@@ -263,6 +271,22 @@ internal class FakeAgents(
         }
         bump()
         return Result.success(Unit)
+    }
+
+    fun stopOnServerIn(pubkey: String, guildId: String): Result<Unit> {
+        if (!operator()) return Result.failure(CoreError(NOT_OPERATOR))
+        val view = onServer.firstOrNull { it.pubkey == pubkey } ?: return Result.failure(CoreError(NO_AGENT))
+        view.guilds = view.guilds - guildId
+        bump()
+        return Result.success(Unit)
+    }
+
+    /** `default_gnome`: a colour none of mine or the server's wear, at random; past nine, among the least worn. */
+    private fun nextGnome(): String {
+        val worn = (mine.map { it.form } + onServer.map { it.form }).map(::wornGnome).filter { it.isNotEmpty() }
+        val counts = GNOMES.associate { look -> look.id to worn.count { it == look.id } }
+        val least = counts.values.min()
+        return counts.filterValues { it == least }.keys.random()
     }
 
     fun deleteOnServer(pubkey: String): Result<Unit> {
@@ -330,18 +354,47 @@ internal class FakeAgents(
         const val NOT_OPERATOR = "Only this server's operator can do that."
         const val NO_PLACE_HERE = "This server has no address an agent could connect to."
         const val FAR_URL = "wss://chat.example.org"
+        const val SPENT = 12_400L
+        const val MEMBERS = 14
 
         val SAGE_KEY = "5a9e" + "21".repeat(30)
         val ARCHIVIST_KEY = "a2c4" + "68".repeat(30)
 
         val PRESETS = listOf(
-            PresetChoice(AgentPreset.Anthropic, "Anthropic", needsKey = true, editableAddress = false, defaultModel = "claude-opus-5-5", baseUrl = "https://api.anthropic.com"),
-            PresetChoice(AgentPreset.OpenAi, "OpenAI", needsKey = true, editableAddress = false, defaultModel = "", baseUrl = "https://api.openai.com/v1"),
-            PresetChoice(AgentPreset.OpenRouter, "OpenRouter", needsKey = true, editableAddress = false, defaultModel = "", baseUrl = "https://openrouter.ai/api/v1"),
-            PresetChoice(AgentPreset.Groq, "Groq", needsKey = true, editableAddress = false, defaultModel = "openai/gpt-oss-20b", baseUrl = "https://api.groq.com/openai/v1"),
-            PresetChoice(AgentPreset.Ollama, "Ollama (this computer)", needsKey = false, editableAddress = true, defaultModel = "", baseUrl = "http://127.0.0.1:11434/v1"),
-            PresetChoice(AgentPreset.Custom, "Other (OpenAI-compatible)", needsKey = false, editableAddress = true, defaultModel = "", baseUrl = ""),
+            PresetChoice(AgentPreset.Anthropic, "Anthropic", true, false, "claude-opus-5-5", "https://api.anthropic.com", "Anthropic", "Claude models"),
+            PresetChoice(AgentPreset.OpenAi, "OpenAI", true, false, "", "https://api.openai.com/v1", "OpenAI", "GPT models"),
+            PresetChoice(AgentPreset.OpenRouter, "OpenRouter", true, false, "", "https://openrouter.ai/api/v1", "OpenRouter", "Many models, one key"),
+            PresetChoice(AgentPreset.Groq, "Groq", true, false, "openai/gpt-oss-20b", "https://api.groq.com/openai/v1", "Groq", "Fast open models"),
+            PresetChoice(AgentPreset.Ollama, "Ollama (this computer)", false, true, "", "http://127.0.0.1:11434/v1", "Ollama", "On your network"),
+            PresetChoice(AgentPreset.Custom, "Other (OpenAI-compatible)", false, true, "", "", "Custom address", "Any OpenAI-style API"),
         )
+
+        /** `Gnome::ALL`; no banner: the sheet draws the plain surface where a fake has none. */
+        val GNOMES = listOf("Bluebell", "Violet", "Toadstool", "Seafoam", "Soot", "Ember", "Blossom", "Sky", "Wine")
+            .map { GnomeLook(it.lowercase(), it, banner = "") }
+
+        val CHIPS = listOf(
+            InstructionChip("Short answers", "Keep your answers short."),
+            InstructionChip("Answers in Spanish too", "When someone writes in Spanish, answer in Spanish."),
+            InstructionChip("Summarises the channel", "When asked, summarise what the channel has been talking about."),
+            InstructionChip("Plays riddle games", "If someone asks, play riddle games with them."),
+        )
+
+        /** `add_instruction`. */
+        fun addInstruction(prompt: String, sentence: String): String = when {
+            sentence in prompt -> prompt
+            prompt.isBlank() -> sentence
+            else -> prompt.trimEnd() + " " + sentence
+        }
+
+        /** `answers_a_day`. */
+        fun answersADay(dailyTokens: Long): Long {
+            val answers = dailyTokens / 2000.0
+            return if (answers < 10) Math.round(answers).coerceAtLeast(1) else Math.round(answers / 10) * 10
+        }
+
+        /** The gnome a stored look wears: a fake keeps the id itself, never an uploaded picture's hash. */
+        fun wornGnome(form: AgentForm): String = if (form.avatar == null) form.gnome else ""
 
         val MODELS = mapOf(
             AgentPreset.Anthropic to listOf("claude-opus-5-5", "claude-sonnet-5", "claude-haiku-5"),
@@ -365,6 +418,7 @@ internal class FakeAgents(
             avatar = null,
             banner = null,
             bio = "Ask me about rules.",
+            gnome = "bluebell",
         )
         val ARCHIVIST = SAGE.copy(
             name = "Archivist",
@@ -374,6 +428,7 @@ internal class FakeAgents(
             baseUrl = "http://127.0.0.1:11434/v1",
             answerDms = false,
             bio = "",
+            gnome = "toadstool",
         )
 
         fun draft(): AgentForm = SAGE.copy(name = "", prompt = "", answerDms = false, bio = "")

@@ -2,11 +2,9 @@ package com.gromi.app.ui.agents
 
 import com.gromi.app.model.AgentForm
 import com.gromi.app.model.AgentLight
-import com.gromi.app.model.AgentPlace
 import com.gromi.app.model.AgentPreset
 import com.gromi.app.model.PresetChoice
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -17,6 +15,7 @@ class AgentLogicTest {
         name = "Sage", prompt = "Helps.", preset = AgentPreset.Anthropic, model = "claude-opus-5-5",
         baseUrl = "https://api.anthropic.com", acpCommand = "", perMemberPerHour = 20, dailyTokens = 200_000,
         answerDms = true, dmAllow = "npub1a\nnpub1b", avatar = "media:" + "a".repeat(64) + ".png", banner = null, bio = "Hi",
+        gnome = "ember",
     )
 
     @Test
@@ -49,10 +48,20 @@ class AgentLogicTest {
     }
 
     @Test
-    fun stopHereIsForServersNotDms() {
-        assertFalse(stoppable(AgentPlace.Dms))
-        assertTrue(stoppable(AgentPlace.SelfHost))
-        assertTrue(stoppable(AgentPlace.Dial("quic://x", "x")))
+    fun tokenCountsReadAtAGlance() {
+        assertEquals("38", compactCount(38))
+        assertEquals("1k", compactCount(1_000))
+        assertEquals("12k", compactCount(12_400))
+        assertEquals("2.5k", compactCount(2_500))
+        assertEquals("1.5M", compactCount(1_500_000))
+    }
+
+    @Test
+    fun theBarIsTheBusiestPlaceAgainstItsDay() {
+        assertEquals(0f, budgetShare(emptyList(), 200_000))
+        assertEquals(0.5f, budgetShare(listOf(10_000, 100_000), 200_000))
+        assertEquals(1f, budgetShare(listOf(900_000), 200_000))
+        assertTrue(budgetShare(listOf(5), 0) <= 1f)
     }
 
     @Test

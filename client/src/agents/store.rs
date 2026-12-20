@@ -35,11 +35,15 @@ impl Preset {
 
     /// A server runs no coding agent, and a phone has nothing to start one with.
     pub fn offered(on_device: bool) -> Vec<Preset> {
-        let acp = on_device && !cfg!(target_os = "android");
+        Self::offered_on(on_device, cfg!(windows), cfg!(target_os = "android"))
+    }
+
+    pub fn offered_on(on_device: bool, windows: bool, android: bool) -> Vec<Preset> {
+        let acp = on_device && !android;
         Self::ALL
             .into_iter()
             .filter(|p| *p != Preset::Acp || acp)
-            .filter(|p| *p != Preset::Forja || (on_device && cfg!(windows)))
+            .filter(|p| *p != Preset::Forja || (on_device && windows))
             .collect()
     }
 
@@ -56,6 +60,7 @@ impl Preset {
         }
     }
 
+    #[cfg(test)]
     pub fn from_id(id: &str) -> Option<Preset> {
         Self::ALL.into_iter().find(|p| p.id() == id)
     }
@@ -700,6 +705,41 @@ mod tests {
         assert!(e.problem(false).is_none());
         assert!(!e.preset.needs_key());
         assert_eq!(Preset::from_id(e.preset.id()), Some(e.preset));
+    }
+
+    #[test]
+    fn the_provider_cards_follow_where_it_runs_and_the_platform() {
+        let device_only = [Preset::Forja, Preset::Acp];
+        let everywhere: Vec<Preset> = Preset::ALL
+            .into_iter()
+            .filter(|p| !device_only.contains(p))
+            .collect();
+        for (windows, android) in [(false, false), (true, false), (false, true)] {
+            assert_eq!(
+                Preset::offered_on(false, windows, android),
+                everywhere,
+                "a server agent, windows {windows}, android {android}"
+            );
+        }
+        let device = |windows, android| Preset::offered_on(true, windows, android);
+        assert!(device(false, false).contains(&Preset::Acp));
+        assert!(!device(false, false).contains(&Preset::Forja));
+        assert!(device(true, false).contains(&Preset::Forja));
+        assert!(device(true, false).contains(&Preset::Acp));
+        assert!(!device(false, true).contains(&Preset::Acp), "a phone");
+        assert!(!device(false, true).contains(&Preset::Forja), "a phone");
+        for windows in [false, true] {
+            let cards = device(windows, false);
+            let order: Vec<_> = Preset::ALL
+                .into_iter()
+                .filter(|p| cards.contains(p))
+                .collect();
+            assert_eq!(cards, order, "cards keep Preset::ALL's order");
+        }
+        assert_eq!(
+            Preset::offered(true),
+            device(cfg!(windows), cfg!(target_os = "android"))
+        );
     }
 
     #[test]

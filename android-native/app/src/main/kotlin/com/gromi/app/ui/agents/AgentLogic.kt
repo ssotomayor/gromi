@@ -2,7 +2,6 @@ package com.gromi.app.ui.agents
 
 import com.gromi.app.model.AgentForm
 import com.gromi.app.model.AgentLight
-import com.gromi.app.model.AgentPlace
 import com.gromi.app.model.AgentPreset
 import com.gromi.app.model.PresetChoice
 
@@ -33,20 +32,34 @@ fun withPreset(form: AgentForm, choice: PresetChoice): AgentForm =
 /** A number field as typed: kept only when it parses, and never under [min]. */
 fun typedCount(text: String, min: Long): Long? = text.trim().toLongOrNull()?.coerceAtLeast(min)
 
-/** Stop here is offered for a server, not for the DMs it answers. */
-fun stoppable(place: AgentPlace): Boolean = place !is AgentPlace.Dms
+/** 38, 12k, 1.5M: a token count at a glance, as the desktop page writes it. */
+fun compactCount(n: Long): String {
+    fun short(v: Double, unit: String): String {
+        val text = if (v < 10) "%.1f".format(java.util.Locale.ROOT, v) else "%.0f".format(java.util.Locale.ROOT, v)
+        return text.removeSuffix(".0") + unit
+    }
+    return when {
+        n < 1_000 -> n.toString()
+        n < 1_000_000 -> short(n / 1_000.0, "k")
+        else -> short(n / 1_000_000.0, "M")
+    }
+}
+
+/** The busiest place's share of its day, 0 to 1: the budget is per place. */
+fun budgetShare(spent: List<Long>, dailyTokens: Long): Float =
+    ((spent.maxOrNull() ?: 0L).toFloat() / dailyTokens.coerceAtLeast(1)).coerceIn(0f, 1f)
 
 /**
  * [AgentForm] as saved state holds it. A picture just cropped is a `data:` URL of up to 2 MiB,
  * past what a Bundle may carry, so a recreated editor shows it unpicked rather than crash.
  */
 object AgentFormCodec {
-    private const val FIELDS = 13
+    private const val FIELDS = 14
 
     fun encode(form: AgentForm): ArrayList<String> = arrayListOf(
         form.name, form.prompt, form.preset.name, form.model, form.baseUrl, form.acpCommand,
         form.perMemberPerHour.toString(), form.dailyTokens.toString(), form.answerDms.toString(), form.dmAllow,
-        keptPicture(form.avatar), keptPicture(form.banner), form.bio,
+        keptPicture(form.avatar), keptPicture(form.banner), form.bio, form.gnome,
     )
 
     fun decode(parts: List<String>): AgentForm? {
@@ -66,6 +79,7 @@ object AgentFormCodec {
             avatar = parts[10].ifEmpty { null },
             banner = parts[11].ifEmpty { null },
             bio = parts[12],
+            gnome = parts[13],
         )
     }
 

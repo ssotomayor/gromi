@@ -5,7 +5,7 @@
 use super::apps::{AppConsent, consent_record};
 use super::*;
 use crate::agent_editor::{self as editor, Light, LookDraft};
-use crate::agents::{AgentEntry, Agents, Preset, RunState, ServerRef};
+use crate::agents::{AgentEntry, Agents, Gnome, Preset, RunState, ServerRef};
 use crate::protocol::{AppManifest, ServerAgentView};
 
 const NO_AGENT: &str = "That agent is no longer here.";
@@ -33,6 +33,9 @@ pub enum AgentPreset {
 pub struct PresetChoice {
     pub preset: AgentPreset,
     pub label: String,
+    /// The provider card's name and its one line on what it is.
+    pub title: String,
+    pub blurb: String,
     /// An API key is asked for.
     pub needs_key: bool,
     /// The address field is shown (Ollama, Other).
@@ -71,6 +74,8 @@ pub struct AgentRun {
     pub light: AgentLight,
     /// "Not running", "Connecting…", "Online", "Retrying in Ns: why", or why it stopped.
     pub status: String,
+    /// Tokens this run spent today (UTC); a restarted run starts again from zero.
+    pub spent_today: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -84,6 +89,8 @@ pub struct AgentRow {
     pub light: AgentLight,
     /// Off after Pause: nothing runs.
     pub enabled: bool,
+    /// The gnome it wears (`Gnome::id`), empty when its picture was uploaded.
+    pub gnome: String,
     pub answer_dms: bool,
     /// DMs first when it answers them, then each server it was added to.
     pub runs: Vec<AgentRun>,
@@ -95,6 +102,10 @@ pub struct ServerAgentRow {
     pub pubkey: String,
     pub name: String,
     pub model: String,
+    /// As `AgentRow::gnome`.
+    pub gnome: String,
+    /// How many guilds it is installed in.
+    pub guilds: u32,
     pub online: bool,
     pub status: String,
 }
@@ -132,6 +143,9 @@ pub struct AgentForm {
     pub avatar: Option<String>,
     pub banner: Option<String>,
     pub bio: String,
+    /// The gnome (`Gnome::id`) worn where `avatar` or `banner` is unset; a new
+    /// agent's is picked from the colours my agents don't wear yet.
+    pub gnome: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -154,6 +168,22 @@ pub struct AgentEditor {
 pub struct GuildChoice {
     pub guild_id: String,
     pub name: String,
+    /// Members this client has loaded for it; 0 when it holds none.
+    pub members: u32,
+}
+
+/// A Personality chip: its label, and the sentence it adds to the instructions.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct InstructionChip {
+    pub label: String,
+    pub sentence: String,
+}
+
+/// Try it's answer, with what it cost.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AgentReply {
+    pub text: String,
+    pub tokens: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -197,6 +227,48 @@ pub fn agent_disclosed(preset: AgentPreset, base_url: String) -> String {
     preset_of(preset).disclosed(&base_url)
 }
 
+/// One of the nine default looks.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct GnomeLook {
+    /// `Gnome::id`, which names its picture in `res/drawable-nodpi` (`agent_gnome_<id>`).
+    pub id: String,
+    pub name: String,
+    /// The default banner: a `data:` URL of the hat-to-headset gradient.
+    pub banner: String,
+}
+
+#[uniffi::export]
+pub fn agent_gnomes() -> Vec<GnomeLook> {
+    Gnome::ALL
+        .into_iter()
+        .map(|g| GnomeLook {
+            id: g.id().to_string(),
+            name: g.name().to_string(),
+            banner: g.banner_url(),
+        })
+        .collect()
+}
+
+#[uniffi::export]
+pub fn agent_instruction_chips() -> Vec<InstructionChip> {
+    editor::instruction_chips()
+        .into_iter()
+        .map(|(label, sentence)| InstructionChip { label, sentence })
+        .collect()
+}
+
+/// A chip pressed: the sentence added once, never replacing what was typed.
+#[uniffi::export]
+pub fn agent_add_instruction(prompt: String, sentence: String) -> String {
+    editor::add_instruction(&prompt, &sentence)
+}
+
+/// The N of "About {0} average answers a day".
+#[uniffi::export]
+pub fn agent_answers_a_day(daily_tokens: u64) -> u64 {
+    editor::answers_a_day(daily_tokens)
+}
+
 #[uniffi::export]
 impl Core {
     /// As the dialog opening: an operator's client asks for the server agents.
@@ -216,7 +288,9 @@ impl Core {
             let (state, agents) = (inner.state()?, inner.account()?.agents().clone());
             let list = agents.list.peek().clone();
             let runs = agents.runs.peek().clone();
-            Ok(panel(&state.read(), &list, &runs))
+            Ok(panel(&state.read(), &list, &runs, &|key| {
+                agents.spent_today(key)
+            }))
         })
         .await
     }
@@ -243,6 +317,14 @@ impl Core {
                 .map_err(|e| CoreError::from(e.to_string()))?
             };
             let runs = agents.runs.peek().clone();
+            let loaded = LookDraft {
+                gnome: loaded.gnome.or_else(|| {
+                    let s = inner.state().ok()?;
+                    let list = agents.list.peek().clone();
+                    Some(editor::default_gnome(&list, &s.peek()))
+                }),
+                ..loaded
+            };
             Ok(AgentEditor {
                 pubkey: (!is_new).then(|| entry.pubkey.clone()),
                 form: form_record(&entry, &loaded),
@@ -251,7 +333,7 @@ impl Core {
                 disclosed: entry.preset.disclosed(&entry.base_url),
                 enabled: entry.enabled,
                 answers_dms: entry.answer_dms,
-                runs: agent_runs(&entry, &runs),
+                runs: agent_runs(&entry, &runs, &agents.spent_today(&entry.pubkey)),
             })
         })
         .await
@@ -299,12 +381,39 @@ impl Core {
         .await
     }
 
-    /// Stop here: the place leaves its list; a guild keeps the install.
+    /// Stop here: the place leaves its list; a guild keeps the install. DMs turn off.
     pub async fn stop_agent_on(&self, pubkey: String, place: AgentPlace) -> Answer<()> {
         self.run(move |inner| async move {
             let agents = inner.account()?.agents().clone();
             find(&agents, &pubkey)?;
-            Ok(editor::remove_server(&agents, &pubkey, &place_of(place))?)
+            match place_of(place) {
+                ServerRef::Dms => editor::stop_dms(&agents, &pubkey)?,
+                server => editor::remove_server(&agents, &pubkey, &server)?,
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// A server agent's Stop here: saved again without that guild.
+    pub async fn stop_server_agent_in(&self, pubkey: String, guild_id: String) -> Answer<()> {
+        let guild = id(&guild_id)?;
+        self.run(move |inner| async move {
+            let s = inner.state()?;
+            let message = {
+                let s = s.peek();
+                if !operator(&s) {
+                    return Err(NOT_OPERATOR.into());
+                }
+                let view = s
+                    .server_agents
+                    .iter()
+                    .find(|v| v.pubkey == pubkey)
+                    .ok_or_else(|| CoreError::from(NO_AGENT))?;
+                editor::server_without_guild(view, guild)
+            };
+            inner.gateway()?.send(message);
+            Ok(())
         })
         .await
     }
@@ -333,12 +442,16 @@ impl Core {
         api_key: String,
         question: String,
         server: bool,
-    ) -> Answer<String> {
+    ) -> Answer<AgentReply> {
         let question = question.trim().to_string();
         self.run(move |inner| async move {
             let me = inner.account()?.identity().display_name.clone();
             let (owner, draft) = draft_for(&inner, pubkey, &form, server)?;
-            Ok(editor::try_reply(owner, me, draft, api_key, question).await?)
+            let reply = editor::try_answer(owner, me, draft, api_key, question).await?;
+            Ok(AgentReply {
+                text: reply.text,
+                tokens: reply.tokens,
+            })
         })
         .await
     }
@@ -368,7 +481,8 @@ impl Core {
                 None => None,
                 Some(key) => Some(server_view(&s, key)?),
             };
-            Ok(server_editor(&s, view.as_ref()))
+            let mine = inner.account()?.agents().list.peek().clone();
+            Ok(server_editor(&s, view.as_ref(), &mine))
         })
         .await
     }
@@ -410,7 +524,7 @@ impl Core {
                     guild_daily_tokens,
                     &api_key,
                     view.is_none(),
-                    (look != worn).then(|| look.wire()),
+                    look.differs(&worn).then(|| look.wire()),
                 )?
             };
             gateway.send(message);
@@ -613,6 +727,8 @@ pub(crate) fn presets(on_device: bool) -> Vec<PresetChoice> {
         .map(|p| PresetChoice {
             preset: preset_record(p),
             label: editor::preset_label(p),
+            title: editor::preset_card(p).0,
+            blurb: editor::preset_card(p).1,
             needs_key: p.needs_key(),
             editable_address: p.editable_address(),
             default_model: p.default_model().to_string(),
@@ -624,6 +740,7 @@ pub(crate) fn presets(on_device: bool) -> Vec<PresetChoice> {
 pub(crate) fn agent_runs(
     e: &AgentEntry,
     runs: &std::collections::HashMap<crate::agents::service::RunKey, RunState>,
+    spent: &std::collections::HashMap<ServerRef, u64>,
 ) -> Vec<AgentRun> {
     let dms = e.answer_dms.then_some(ServerRef::Dms);
     dms.iter()
@@ -635,6 +752,7 @@ pub(crate) fn agent_runs(
                 label: place.label(),
                 light: light_record(editor::run_light(run)),
                 status: editor::describe(run),
+                spent_today: spent.get(place).copied().unwrap_or(0),
             }
         })
         .collect()
@@ -644,6 +762,7 @@ pub(crate) fn panel(
     s: &AppState,
     list: &[AgentEntry],
     runs: &std::collections::HashMap<crate::agents::service::RunKey, RunState>,
+    spent: &dyn Fn(&str) -> std::collections::HashMap<ServerRef, u64>,
 ) -> AgentsPanel {
     let operator = operator(s);
     AgentsPanel {
@@ -656,8 +775,9 @@ pub(crate) fn panel(
                 model: e.model.clone(),
                 light: light_record(editor::light_of(runs, &e.pubkey)),
                 enabled: e.enabled,
+                gnome: worn_gnome(e.look.avatar.as_deref()),
                 answer_dms: e.answer_dms,
-                runs: agent_runs(e, runs),
+                runs: agent_runs(e, runs, &spent(&e.pubkey)),
             })
             .collect(),
         operator,
@@ -668,6 +788,8 @@ pub(crate) fn panel(
                     pubkey: v.pubkey.clone(),
                     name: v.spec.name.clone(),
                     model: v.spec.model.clone(),
+                    gnome: worn_gnome(s.profile_of(&v.pubkey).and_then(|p| p.avatar.as_deref())),
+                    guilds: v.spec.guilds.len() as u32,
                     online: v.online,
                     status: editor::server_status(Some(v)).unwrap_or_default(),
                 })
@@ -678,6 +800,13 @@ pub(crate) fn panel(
         presets: presets(true),
         server_presets: presets(false),
     }
+}
+
+fn worn_gnome(avatar: Option<&str>) -> String {
+    avatar
+        .and_then(Gnome::wearing)
+        .map(|g| g.id().to_string())
+        .unwrap_or_default()
 }
 
 fn form_record(e: &AgentEntry, look: &LookDraft) -> AgentForm {
@@ -695,6 +824,7 @@ fn form_record(e: &AgentEntry, look: &LookDraft) -> AgentForm {
         avatar: look.avatar.clone(),
         banner: look.banner.clone(),
         bio: look.bio.clone(),
+        gnome: look.gnome.map(|g| g.id().to_string()).unwrap_or_default(),
     }
 }
 
@@ -714,15 +844,24 @@ pub(crate) fn entry_of(mut e: AgentEntry, f: &AgentForm) -> (AgentEntry, LookDra
         avatar: f.avatar.clone(),
         banner: f.banner.clone(),
         bio: f.bio.clone(),
+        gnome: Gnome::from_id(&f.gnome),
     };
     (e, look)
 }
 
-pub(crate) fn server_editor(s: &AppState, view: Option<&ServerAgentView>) -> ServerAgentEditor {
+pub(crate) fn server_editor(
+    s: &AppState,
+    view: Option<&ServerAgentView>,
+    mine: &[AgentEntry],
+) -> ServerAgentEditor {
     let entry = view
         .map(AgentEntry::from_server)
         .unwrap_or_else(AgentEntry::draft);
     let worn = editor::worn_look(s, view);
+    let worn = LookDraft {
+        gnome: worn.gnome.or_else(|| Some(editor::default_gnome(mine, s))),
+        ..worn
+    };
     ServerAgentEditor {
         pubkey: view.map(|v| v.pubkey.clone()),
         form: form_record(&entry, &worn),
@@ -740,6 +879,7 @@ pub(crate) fn server_editor(s: &AppState, view: Option<&ServerAgentView>) -> Ser
             .map(|(id, name)| GuildChoice {
                 guild_id: id.to_string(),
                 name,
+                members: s.members.iter().filter(|m| m.guild_id == id).count() as u32,
             })
             .collect(),
     }
@@ -836,7 +976,7 @@ mod tests {
             ("a".into(), ServerRef::Dms),
             RunState::Stopped("no key".into()),
         );
-        let panel = panel(&AppState::empty(), &[e], &runs);
+        let panel = panel(&AppState::empty(), &[e], &runs, &|_| HashMap::new());
         let row = &panel.mine[0];
         assert_eq!(row.model, "claude-test");
         assert_eq!(row.light, AgentLight::On);
@@ -877,7 +1017,11 @@ mod tests {
         let here = guild_agents(&s, guild, &[e], false);
         assert!(here.mine[0].installed && !here.can_add_here);
         assert_eq!(here.mine[0].model, "llama");
-        let new = server_editor(&s, None);
+        let new = server_editor(&s, None, &[]);
         assert!(new.pubkey.is_none() && new.status.is_none() && new.manageable.is_empty());
+        assert!(
+            Gnome::from_id(&new.form.gnome).is_some(),
+            "a new agent wears a gnome"
+        );
     }
 }

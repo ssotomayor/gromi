@@ -18,4 +18,4 @@ pub use harness::{
 };
 pub use limits::{Ledger, Refusal, Slot};
 pub use runner::run;
-pub use supervise::{Status, run_forever};
+pub use supervise::{Status, run_forever, run_forever_with};

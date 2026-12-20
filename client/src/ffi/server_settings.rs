@@ -299,6 +299,7 @@ pub(crate) fn snapshot(s: &AppState) -> ServerSettingsSnapshot {
             .map(|(id, name)| GuildChoice {
                 guild_id: id.to_string(),
                 name,
+                members: 0,
             })
             .collect(),
         private_default: matches!(unlisted, Some(UnlistedDefault::Private(_))),

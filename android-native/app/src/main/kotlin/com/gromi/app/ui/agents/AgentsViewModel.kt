@@ -11,8 +11,10 @@ import com.gromi.app.core.Platform
 import com.gromi.app.model.AgentEditor
 import com.gromi.app.model.AgentForm
 import com.gromi.app.model.AgentPlace
+import com.gromi.app.model.AgentReply
 import com.gromi.app.model.AgentsPanel
 import com.gromi.app.model.CropShape
+import com.gromi.app.model.InstructionChip
 import com.gromi.app.model.PresetChoice
 import com.gromi.app.model.ServerAgentEditor
 import com.gromi.app.ui.chat.IMAGE_EXTENSIONS
@@ -41,6 +43,10 @@ class AgentsViewModel(val core: Core, private val platform: Platform, private va
     var form by mutableStateOf(saved.get<ArrayList<String>>(FORM)?.let(AgentFormCodec::decode))
         private set
 
+    /** An existing agent shows its page; Edit opens the form. A new one is always the form. */
+    var editing by mutableStateOf(saved.get<Boolean>(EDITING) == true)
+        private set
+
     /** The server agent's guilds, offer and per-guild budget, as edited. */
     var guilds by mutableStateOf(saved.get<ArrayList<String>>(GUILDS).orEmpty().toList())
         private set
@@ -59,7 +65,15 @@ class AgentsViewModel(val core: Core, private val platform: Platform, private va
         private set
     var question by mutableStateOf(saved.get<String>(QUESTION).orEmpty())
         private set
-    var reply by mutableStateOf<String?>(null)
+    var reply by mutableStateOf<AgentReply?>(null)
+        private set
+
+    /** How long [reply] took, in seconds. */
+    var replySeconds by mutableStateOf(0f)
+        private set
+
+    /** What Try it asked last, shown above its answer. */
+    var asked by mutableStateOf<String?>(null)
         private set
     var confirmDelete by mutableStateOf(false)
         private set
@@ -93,6 +107,7 @@ class AgentsViewModel(val core: Core, private val platform: Platform, private va
 
     fun choose(next: AgentPick?) {
         storePick(next)
+        storeEditing(false)
         editor = null
         serverEditor = null
         storeForm(null)
@@ -107,6 +122,7 @@ class AgentsViewModel(val core: Core, private val platform: Platform, private va
         error = null
         models = emptyList()
         reply = null
+        asked = null
         confirmDelete = false
         pictureNote = null
         closeCrop()
@@ -141,6 +157,35 @@ class AgentsViewModel(val core: Core, private val platform: Platform, private va
         form?.let { storeForm(change(it)) }
     }
 
+    fun startEditing() {
+        confirmDelete = false
+        storeEditing(true)
+    }
+
+    /** Cancel: a new agent is dropped; an existing one goes back to its page as saved. */
+    fun cancelEditing() {
+        when (val target = pick) {
+            null -> Unit
+            is AgentPick.Mine -> if (target.pubkey == null) choose(null) else revert()
+            is AgentPick.OnServer -> if (target.pubkey == null) choose(null) else revert()
+        }
+    }
+
+    private fun revert() {
+        editor?.let { storeForm(it.form) }
+        serverEditor?.let {
+            storeForm(it.form)
+            storeServerFields(it.guilds, it.offered, it.guildDailyTokens)
+        }
+        resetTransient()
+        storeEditing(false)
+    }
+
+    fun addInstruction(chip: InstructionChip) = edit { it.copy(prompt = core.agentAddInstruction(it.prompt, chip.sentence)) }
+
+    /** A swatch: that gnome, in place of any uploaded picture. */
+    fun wearGnome(id: String) = edit { it.copy(gnome = id, avatar = null) }
+
     fun choosePreset(choice: PresetChoice) {
         val current = form ?: return
         val next = withPreset(current, choice)
@@ -164,6 +209,10 @@ class AgentsViewModel(val core: Core, private val platform: Platform, private va
         confirmDelete = true
     }
 
+    fun cancelDelete() {
+        confirmDelete = false
+    }
+
     // What the editor's buttons do.
 
     fun save() {
@@ -180,7 +229,12 @@ class AgentsViewModel(val core: Core, private val platform: Platform, private va
                 is AgentPick.OnServer -> core.saveServerAgent(target.pubkey, current, guilds, offered, guildDailyTokens, key)
                     .onSuccess {
                         apiKey = ""
-                        if (target.pubkey == null) choose(null) else load(target, keepForm = true)
+                        if (target.pubkey == null) {
+                            choose(null)
+                        } else {
+                            storeEditing(false)
+                            load(target, keepForm = true)
+                        }
                     }
                     .onFailure { error = it.message }
             }
@@ -204,7 +258,18 @@ class AgentsViewModel(val core: Core, private val platform: Platform, private va
 
     fun stopOn(place: AgentPlace) {
         val pubkey = (pick as? AgentPick.Mine)?.pubkey ?: return
-        viewModelScope.launch { core.stopAgentOn(pubkey, place).onFailure { error = it.message } }
+        viewModelScope.launch {
+            core.stopAgentOn(pubkey, place).onSuccess { load(AgentPick.Mine(pubkey), keepForm = false) }.onFailure { error = it.message }
+        }
+    }
+
+    /** A server agent's Stop here: it leaves [guildId] and keeps the rest. */
+    fun stopServerIn(guildId: String) {
+        val target = pick as? AgentPick.OnServer ?: return
+        val pubkey = target.pubkey ?: return
+        viewModelScope.launch {
+            core.stopServerAgentIn(pubkey, guildId).onSuccess { load(target, keepForm = false) }.onFailure { error = it.message }
+        }
     }
 
     fun message() {
@@ -233,9 +298,15 @@ class AgentsViewModel(val core: Core, private val platform: Platform, private va
         busy = true
         error = null
         reply = null
+        this.asked = asked
+        storeQuestion("")
+        val started = System.nanoTime()
         viewModelScope.launch {
             core.tryAgent(keyOf(target), current, apiKey, asked, target is AgentPick.OnServer)
-                .onSuccess { reply = it }
+                .onSuccess {
+                    reply = it
+                    replySeconds = (System.nanoTime() - started) / 1e9f
+                }
                 .onFailure { error = it.message }
             busy = false
         }
@@ -309,6 +380,11 @@ class AgentsViewModel(val core: Core, private val platform: Platform, private va
         }
     }
 
+    private fun storeEditing(on: Boolean) {
+        editing = on
+        saved[EDITING] = on
+    }
+
     private fun storeForm(next: AgentForm?) {
         form = next
         saved[FORM] = next?.let(AgentFormCodec::encode)
@@ -343,6 +419,7 @@ class AgentsViewModel(val core: Core, private val platform: Platform, private va
         const val OPEN = "agents.open"
         const val PICK = "agents.pick"
         const val FORM = "agents.form"
+        const val EDITING = "agents.editing"
         const val GUILDS = "agents.guilds"
         const val OFFERED = "agents.offered"
         const val GUILD_TOKENS = "agents.guildTokens"
