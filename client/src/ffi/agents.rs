@@ -288,7 +288,9 @@ impl Core {
             let (state, agents) = (inner.state()?, inner.account()?.agents().clone());
             let list = agents.list.peek().clone();
             let runs = agents.runs.peek().clone();
-            Ok(panel(&state.read(), &list, &runs, &|key| agents.spent_today(key)))
+            Ok(panel(&state.read(), &list, &runs, &|key| {
+                agents.spent_today(key)
+            }))
         })
         .await
     }
@@ -384,10 +386,11 @@ impl Core {
         self.run(move |inner| async move {
             let agents = inner.account()?.agents().clone();
             find(&agents, &pubkey)?;
-            Ok(match place_of(place) {
+            match place_of(place) {
                 ServerRef::Dms => editor::stop_dms(&agents, &pubkey)?,
                 server => editor::remove_server(&agents, &pubkey, &server)?,
-            })
+            }
+            Ok(())
         })
         .await
     }
@@ -1016,6 +1019,9 @@ mod tests {
         assert_eq!(here.mine[0].model, "llama");
         let new = server_editor(&s, None, &[]);
         assert!(new.pubkey.is_none() && new.status.is_none() && new.manageable.is_empty());
-        assert!(Gnome::from_id(&new.form.gnome).is_some(), "a new agent wears a gnome");
+        assert!(
+            Gnome::from_id(&new.form.gnome).is_some(),
+            "a new agent wears a gnome"
+        );
     }
 }

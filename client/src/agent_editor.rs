@@ -16,7 +16,7 @@ use crate::protocol::{
 use crate::state::AppState;
 use crate::store::prelude::*;
 
-#[cfg(any(feature = "ffi", test))]
+#[cfg(feature = "ffi")]
 pub fn preset_label(p: Preset) -> String {
     match p {
         Preset::Anthropic => "Anthropic".into(),
@@ -59,12 +59,26 @@ pub fn answers_a_day(daily_tokens: u64) -> u64 {
 pub fn instruction_chips() -> Vec<(String, String)> {
     [
         ("Short answers", "Keep your answers short."),
-        ("Answers in Spanish too", "When someone writes in Spanish, answer in Spanish."),
-        ("Summarises the channel", "When asked, summarise what the channel has been talking about."),
-        ("Plays riddle games", "If someone asks, play riddle games with them."),
+        (
+            "Answers in Spanish too",
+            "When someone writes in Spanish, answer in Spanish.",
+        ),
+        (
+            "Summarises the channel",
+            "When asked, summarise what the channel has been talking about.",
+        ),
+        (
+            "Plays riddle games",
+            "If someone asks, play riddle games with them.",
+        ),
     ]
     .into_iter()
-    .map(|(label, sentence)| (crate::i18n::text(label, &[]), crate::i18n::text(sentence, &[])))
+    .map(|(label, sentence)| {
+        (
+            crate::i18n::text(label, &[]),
+            crate::i18n::text(sentence, &[]),
+        )
+    })
     .collect()
 }
 

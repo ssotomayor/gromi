@@ -194,7 +194,9 @@ fn AgentsBody() -> Element {
                 .iter()
                 .filter_map(|e| {
                     let name = e.look.avatar.clone()?;
-                    Gnome::wearing(&name).is_none().then(|| (e.pubkey.clone(), name))
+                    Gnome::wearing(&name)
+                        .is_none()
+                        .then(|| (e.pubkey.clone(), name))
                 })
                 .collect();
             async move {
@@ -579,7 +581,8 @@ fn PickImage(
     let mut editing = use_signal(|| None::<String>);
     let mut over = use_signal(|| false);
     let mut take = move |bytes: &[u8], mime: String| {
-        if let Err(msg) = crate::features::profiles::check_image(bytes, &mime, shape.input_limit()) {
+        if let Err(msg) = crate::features::profiles::check_image(bytes, &mime, shape.input_limit())
+        {
             onpicked.call((None, Some(msg)));
             return;
         }
@@ -650,7 +653,12 @@ fn PickImage(
 }
 
 #[component]
-fn Section(icon_svg: &'static str, #[props(into)] title: String, #[props(into)] sub: String, children: Element) -> Element {
+fn Section(
+    icon_svg: &'static str,
+    #[props(into)] title: String,
+    #[props(into)] sub: String,
+    children: Element,
+) -> Element {
     rsx! {
         section { class: "dxf-ag-section", aria_label: "{title}",
             div { class: "dxf-ag-section-head",
@@ -1044,7 +1052,7 @@ fn AgentForm(
                         {icon(super::icons::EYE)}
                         {with_bold(
                             "Members see {0} wherever it’s installed, and under every answer.",
-                            format!("“{}”", crate::i18n::text("Sends what it reads to {0}", &[disclosed.clone()])),
+                            format!("“{}”", crate::i18n::text("Sends what it reads to {0}", std::slice::from_ref(&disclosed))),
                         )}
                     }
                 }
@@ -1444,7 +1452,10 @@ fn ServerAgentEditor(
         let worn = worn.peek().clone();
         LookDraft {
             gnome: worn.gnome.or_else(|| {
-                Some(crate::agent_editor::default_gnome(&agents.list.peek(), &state.peek()))
+                Some(crate::agent_editor::default_gnome(
+                    &agents.list.peek(),
+                    &state.peek(),
+                ))
             }),
             ..worn
         }
@@ -1472,7 +1483,9 @@ fn ServerAgentEditor(
                 *guild_tokens.peek(),
                 &api_key.peek(),
                 is_new,
-                look.peek().differs(&worn.peek()).then(|| look.peek().wire()),
+                look.peek()
+                    .differs(&worn.peek())
+                    .then(|| look.peek().wire()),
             );
             let message = match message {
                 Ok(message) => message,
@@ -1493,7 +1506,14 @@ fn ServerAgentEditor(
     let hint = form
         .read()
         .problem(!api_key.read().trim().is_empty() || !is_new)
-        .or_else(|| is_new.then(|| crate::i18n::text("The key is sent to the server once, when you create it", &[])));
+        .or_else(|| {
+            is_new.then(|| {
+                crate::i18n::text(
+                    "The key is sent to the server once, when you create it",
+                    &[],
+                )
+            })
+        });
 
     rsx! {
         div { class: "dxf-ag-editor",
@@ -1547,7 +1567,11 @@ fn ServerAgentEditor(
 /// 38, 12k, 1.5M: a token count at a glance.
 fn compact(n: u64) -> String {
     let short = |v: f64, unit: &str| {
-        let s = if v < 10.0 { format!("{v:.1}") } else { format!("{v:.0}") };
+        let s = if v < 10.0 {
+            format!("{v:.1}")
+        } else {
+            format!("{v:.0}")
+        };
         format!("{}{unit}", s.trim_end_matches(".0"))
     };
     match n {
@@ -1575,7 +1599,12 @@ fn status_chip(light: Light, enabled: bool) -> Element {
 
 /// 1d: one of mine, as it runs.
 #[component]
-fn AgentPage(entry: AgentEntry, face: Face, on_edit: EventHandler<()>, on_deleted: EventHandler<()>) -> Element {
+fn AgentPage(
+    entry: AgentEntry,
+    face: Face,
+    on_edit: EventHandler<()>,
+    on_deleted: EventHandler<()>,
+) -> Element {
     let agents = use_context::<Agents>();
     let nostr = try_use_context::<crate::nostr::service::NostrTx>();
     let mut state = use_app_state();
@@ -1636,7 +1665,11 @@ fn AgentPage(entry: AgentEntry, face: Face, on_edit: EventHandler<()>, on_delete
     let dm_line = if entry.dm_allow.is_empty() {
         crate::i18n::text("Only you", &[])
     } else {
-        crate::i18n::plural("You, and {0} person you added", "You, and {0} people you added", entry.dm_allow.len())
+        crate::i18n::plural(
+            "You, and {0} person you added",
+            "You, and {0} people you added",
+            entry.dm_allow.len(),
+        )
     };
 
     rsx! {
@@ -1790,7 +1823,12 @@ fn AgentPage(entry: AgentEntry, face: Face, on_edit: EventHandler<()>, on_delete
 
 /// 1d for an agent the operator runs in the server.
 #[component]
-fn ServerAgentPage(view: ServerAgentView, face: Face, on_edit: EventHandler<()>, on_deleted: EventHandler<()>) -> Element {
+fn ServerAgentPage(
+    view: ServerAgentView,
+    face: Face,
+    on_edit: EventHandler<()>,
+    on_deleted: EventHandler<()>,
+) -> Element {
     let state = use_app_state();
     let gateway = use_gateway();
     let mut confirm_delete = use_signal(|| false);
@@ -1800,8 +1838,15 @@ fn ServerAgentPage(view: ServerAgentView, face: Face, on_edit: EventHandler<()>,
     let model_line = {
         let provider = crate::agent_editor::preset_card(entry.preset).0;
         let model = view.spec.model.trim();
-        let head = if model.is_empty() { provider } else { format!("{provider} · {model}") };
-        format!("{head} · {}", crate::i18n::text("runs inside this server", &[]))
+        let head = if model.is_empty() {
+            provider
+        } else {
+            format!("{provider} · {model}")
+        };
+        format!(
+            "{head} · {}",
+            crate::i18n::text("runs inside this server", &[])
+        )
     };
     let guilds: Vec<(Id, String)> = {
         let s = state.read();
@@ -1809,7 +1854,12 @@ fn ServerAgentPage(view: ServerAgentView, face: Face, on_edit: EventHandler<()>,
             .guilds
             .iter()
             .map(|id| {
-                let name = s.guilds.iter().find(|g| g.id == *id).map(|g| g.name.clone()).unwrap_or_else(|| id.to_string());
+                let name = s
+                    .guilds
+                    .iter()
+                    .find(|g| g.id == *id)
+                    .map(|g| g.name.clone())
+                    .unwrap_or_else(|| id.to_string());
                 (*id, name)
             })
             .collect()
@@ -1817,7 +1867,9 @@ fn ServerAgentPage(view: ServerAgentView, face: Face, on_edit: EventHandler<()>,
     let delete = {
         let (gateway, pubkey) = (gateway.clone(), view.pubkey.clone());
         move |_| {
-            gateway.send(ClientMessage::DeleteServerAgent { pubkey: pubkey.clone() });
+            gateway.send(ClientMessage::DeleteServerAgent {
+                pubkey: pubkey.clone(),
+            });
             on_deleted.call(());
         }
     };

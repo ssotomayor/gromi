@@ -7,8 +7,8 @@ pub(crate) mod provider;
 pub mod service;
 pub mod store;
 
+pub use gnome::Gnome;
 #[cfg(feature = "ui")]
 pub use service::use_agents;
 pub use service::{Agents, RunState, current_server};
-pub use gnome::Gnome;
 pub use store::{AgentEntry, Preset, Secrets, ServerRef};

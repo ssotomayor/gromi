@@ -66,13 +66,23 @@ impl Gnome {
     /// 512×512 on cream, already fitting a circular crop.
     pub fn png(self) -> &'static [u8] {
         match self {
-            Gnome::Bluebell => include_bytes!("../../assets/brand/agent-gnomes/agent-gnome-bluebell.png"),
-            Gnome::Violet => include_bytes!("../../assets/brand/agent-gnomes/agent-gnome-violet.png"),
-            Gnome::Toadstool => include_bytes!("../../assets/brand/agent-gnomes/agent-gnome-toadstool.png"),
-            Gnome::Seafoam => include_bytes!("../../assets/brand/agent-gnomes/agent-gnome-seafoam.png"),
+            Gnome::Bluebell => {
+                include_bytes!("../../assets/brand/agent-gnomes/agent-gnome-bluebell.png")
+            }
+            Gnome::Violet => {
+                include_bytes!("../../assets/brand/agent-gnomes/agent-gnome-violet.png")
+            }
+            Gnome::Toadstool => {
+                include_bytes!("../../assets/brand/agent-gnomes/agent-gnome-toadstool.png")
+            }
+            Gnome::Seafoam => {
+                include_bytes!("../../assets/brand/agent-gnomes/agent-gnome-seafoam.png")
+            }
             Gnome::Soot => include_bytes!("../../assets/brand/agent-gnomes/agent-gnome-soot.png"),
             Gnome::Ember => include_bytes!("../../assets/brand/agent-gnomes/agent-gnome-ember.png"),
-            Gnome::Blossom => include_bytes!("../../assets/brand/agent-gnomes/agent-gnome-blossom.png"),
+            Gnome::Blossom => {
+                include_bytes!("../../assets/brand/agent-gnomes/agent-gnome-blossom.png")
+            }
             Gnome::Sky => include_bytes!("../../assets/brand/agent-gnomes/agent-gnome-sky.png"),
             Gnome::Wine => include_bytes!("../../assets/brand/agent-gnomes/agent-gnome-wine.png"),
         }
@@ -96,13 +106,17 @@ impl Gnome {
     /// or a `media:` sentinel, both the SHA-256 of the bytes.
     pub fn wearing(stored: &str) -> Option<Gnome> {
         let hash = hash_of(stored)?;
-        Self::ALL.into_iter().find(|g| hashes()[g.index()].0 == hash)
+        Self::ALL
+            .into_iter()
+            .find(|g| hashes()[g.index()].0 == hash)
     }
 
     /// The gnome whose banner `stored` is, as `wearing` reads a picture.
     pub fn banner_of(stored: &str) -> Option<Gnome> {
         let hash = hash_of(stored)?;
-        Self::ALL.into_iter().find(|g| hashes()[g.index()].1 == hash)
+        Self::ALL
+            .into_iter()
+            .find(|g| hashes()[g.index()].1 == hash)
     }
 }
 
@@ -141,9 +155,10 @@ struct Palette {
 fn palette(g: Gnome) -> &'static Palette {
     static PALETTES: OnceLock<Vec<Palette>> = OnceLock::new();
     let all = PALETTES.get_or_init(|| {
-        let listed: Vec<Palette> =
-            serde_json::from_str(include_str!("../../assets/brand/agent-gnomes/palettes.json"))
-                .expect("palettes.json is valid");
+        let listed: Vec<Palette> = serde_json::from_str(include_str!(
+            "../../assets/brand/agent-gnomes/palettes.json"
+        ))
+        .expect("palettes.json is valid");
         Gnome::ALL
             .iter()
             .map(|g| {
@@ -252,7 +267,10 @@ mod tests {
             .to_rgb8();
         assert_eq!(decoded.dimensions(), BANNER);
         assert_eq!(decoded.get_pixel(0, 0).0, rgb("#2357D9"));
-        assert_eq!(decoded.get_pixel(BANNER.0 - 1, BANNER.1 - 1).0, rgb("#63C8F2"));
+        assert_eq!(
+            decoded.get_pixel(BANNER.0 - 1, BANNER.1 - 1).0,
+            rgb("#63C8F2")
+        );
         assert_eq!(Gnome::Wine.name(), "Wine");
         assert!(crate::agent_editor::picture_mime(Gnome::Sky.png()) == Some("image/png"));
     }

@@ -46,63 +46,63 @@ Work top to bottom. Paths are from `client/src/` unless they say otherwise. Comm
 - [x] `ui/agents/AgentsSheet.kt` and `AgentFields.kt`: the same sections in the same order, provider cards in a 2-column grid, default gnomes from the same PNGs (in `res/drawable-nodpi`), and the same default-colour logic (share it if the logic is shared). No Coding agent and no Forja 50 on Android. *(The phone shows the list, or one agent in its place, and back returns to the list. The form uses the desktop's sections and order, with the preview and Try it below it and a pinned Cancel / Create bar. The colour is picked by the core, so both apps share one picker. The cards are the core's `Preset::offered` list, which never gives a phone Coding agent or Forja 50. The banner gradient comes from the core too (`agent_gnomes`), so no colour is written in Kotlin. Chips, the answers-a-day figure, today's tokens per place and Stop here for DMs and a server agent's guilds go through the FFI. New agent asks where it runs inline, since a phone has no anchored menu here. Not compiled here: this machine has no Android build output for the Kotlin type-check, so CI's `android-native` job is the first compile.)*
 
 ## 6. Finish
-- [ ] Go through the Section 0 list: every item is reachable.
-- [ ] Every new string has ES, PT, ZH and JA in `client/locales/messages.json` (and Android `i18n/Strings.kt`).
-- [ ] Check it in the Burrow and Meadow themes, at the smallest window size, and at the largest text size.
+- [x] Go through the Section 0 list: every item is reachable. *(Desktop and Android, except Coding agent and Forja 50, which a phone never offers.)*
+- [x] Every new string has ES, PT, ZH and JA in `client/locales/messages.json` (and Android `i18n/Strings.kt`). *(Android reads the same catalog as an asset, so `Strings.kt` needed no entries; `scripts/test-translations.mjs` passes.)*
+- [ ] Check it in the Burrow and Meadow themes, at the smallest window size, and at the largest text size. *(Open: needs eyes on a real window. Nothing here uses a hex colour or a new Tailwind class, and below 1000 px the preview drops under the form, but no theme, window size or text size was looked at.)*
 
 ## Section 0 list (fill in)
 
 Every item below is in today's `features/agents.rs`; each is ticked in section 6 once it is reachable again.
 
 **`AgentsDialog`**
-- [ ] Title "Agents"; ✕ Close; a click on the backdrop closes
-- [ ] An operator's client sends `FetchServerAgents` on open
-- [ ] "On this device" group (label shown to operators): each agent's light, name and model
-- [ ] "On this server" group with the Server-owner badge, operators only: online/busy light, name, model
-- [ ] New agent; New server agent (operators only)
-- [ ] Intro: what an agent is; runs on this device with your key, added from Integrations; operators can run agents inside the server
+- [x] Title "Agents"; ✕ Close; a click on the backdrop closes
+- [x] An operator's client sends `FetchServerAgents` on open
+- [x] "On this device" group (label shown to operators): each agent's light, name and model *(The label now shows to everyone; the line is provider · model.)*
+- [x] "On this server" group with the Server-owner badge, operators only: online/busy light, name, model *(The badge reads "Operator"; the line is provider · guild count.)*
+- [x] New agent; New server agent (operators only) *(One New agent; an operator picks On this device or On this server from its menu.)*
+- [x] Intro: what an agent is; runs on this device with your key, added from Integrations; operators can run agents inside the server *(The empty state's two cards, shown whenever nothing is picked.)*
 
 **`AgentFields`** (both kinds)
-- [ ] Name (32 characters at most)
-- [ ] Instructions, placeholder "Who it is and how it should answer."
-- [ ] Provider from `Preset::offered(on_device)`; a switch resets address and model and clears the model list; Forja clears the typed key
-- [ ] Coding agent: Command (placeholder path) and both warnings
-- [ ] Forja 50: `provider::instructions()` in place of Model
-- [ ] Model with List (fills the model suggestions from the provider)
-- [ ] Address when `editable_address()`
-- [ ] API key (masked) for every preset but Coding agent and Forja, with `key_placeholder` / `server_key_placeholder`
-- [ ] Questions per person per hour (at least 1)
-- [ ] Tokens per day (at least 1,000, step 1,000)
-- [ ] Disclosure: "Members are told that what it reads is sent to {0}." from `disclosed()`
-- [ ] The error line
+- [x] Name (32 characters at most)
+- [x] Instructions, placeholder "Who it is and how it should answer."
+- [x] Provider from `Preset::offered(on_device)`; a switch resets address and model and clears the model list; Forja clears the typed key
+- [x] Coding agent: Command (placeholder path) and both warnings
+- [x] Forja 50: `provider::instructions()` in place of Model
+- [x] Model with List (fills the model suggestions from the provider) *(The button is now "Models".)*
+- [x] Address when `editable_address()`
+- [x] API key (masked) for every preset but Coding agent and Forja, with `key_placeholder` / `server_key_placeholder` *(Marked optional for Ollama and Custom address, as before it was optional there; a show toggle was added.)*
+- [x] Questions per person per hour (at least 1)
+- [x] Tokens per day (at least 1,000, step 1,000) *(The stepper moves by 10,000; any value from 1,000 can be typed.)*
+- [x] Disclosure: "Members are told that what it reads is sent to {0}." from `disclosed()` *(Worded as the mock: "Members see “Sends what it reads to {0}” wherever it’s installed, and under every answer." Same `disclosed()`.)*
+- [x] The error line *(In the pinned bar.)*
 
 **`TryIt`**
-- [ ] "Try it"; question field ("Ask something, as if you mentioned it"); Enter or Send asks; the reply; disabled while busy
+- [x] "Try it"; question field ("Ask something, as if you mentioned it"); Enter or Send asks; the reply; disabled while busy
 
 **`LookFields`**
-- [ ] "Picture, banner and bio"; picture and banner previews
-- [ ] Picture… (square crop) and Clear picture
-- [ ] Banner… (banner crop) and Clear banner
-- [ ] Bio (`MAX_BIO_CHARS`), placeholder "Bio on its profile card…"
-- [ ] The picker's note (too big, unreadable)
-- [ ] "Every guild shows these unless it gives the agent a look of its own in Integrations."
+- [x] "Picture, banner and bio"; picture and banner previews *(The Profile card section's subtitle; the picture is in the identity header.)*
+- [x] Picture… (square crop) and Clear picture *(The upload button on the portrait.)*
+- [x] Banner… (banner crop) and Clear banner *(The banner area: click, or drop a file on desktop.)*
+- [x] Bio (`MAX_BIO_CHARS`), placeholder "Bio on its profile card…"
+- [x] The picker's note (too big, unreadable)
+- [x] "Every guild shows these unless it gives the agent a look of its own in Integrations." *(Worded as the mock: "Guilds show this look unless they give the agent one of their own in Integrations.")*
 
 **`AgentEditor`** (on this device)
-- [ ] "Answer my direct messages"
-- [ ] "Others it answers, one key per line" (npub1… placeholder) and its help line, while DMs are on
-- [ ] Create / Save, disabled while busy, through `prepare` and `commit`
-- [ ] Message it (saved, answers DMs): opens the DM and closes the dialog
-- [ ] Pause / Resume
-- [ ] Delete → Delete for good, and "Its keys are erased from this device. Guilds that installed it keep it until an admin uninstalls it."
-- [ ] Try it
-- [ ] "Where it runs": "Nowhere yet. Open a guild's Integrations to add it there."; the DM row (light, label, status); each server (light, label, status, Stop here)
+- [x] "Answer my direct messages"
+- [x] "Others it answers, one key per line" (npub1… placeholder) and its help line, while DMs are on *(Folded under "Also answer these people"; the help line is the switch's.)*
+- [x] Create / Save, disabled while busy, through `prepare` and `commit`
+- [x] Message it (saved, answers DMs): opens the DM and closes the dialog
+- [x] Pause / Resume
+- [x] Delete → Delete for good, and "Its keys are erased from this device. Guilds that installed it keep it until an admin uninstalls it."
+- [x] Try it *(In the form, beside the preview.)*
+- [x] "Where it runs": "Nowhere yet. Open a guild's Integrations to add it there."; the DM row (light, label, status); each server (light, label, status, Stop here) *(The page's "Where it answers"; DMs can now be stopped there too.)*
 
 **`ServerAgentEditor`** (on this server)
-- [ ] "Runs inside this server, so it stays online when your app is closed. The server keeps its key and never sends it back."
-- [ ] Status line with its light (`server_status`)
-- [ ] The same fields and look; the look is sent only when it changed; the typed key is cleared after Save
-- [ ] "Guilds": a checkbox per guild I manage; "Only guilds you manage are listed." when there are none
-- [ ] "Offer it to other guilds' admins"
-- [ ] "Tokens per guild per day (0 for no limit)"
-- [ ] Create / Save; Delete → Delete for good
-- [ ] Try it (asks for the key typed here, the server's never comes back)
+- [x] "Runs inside this server, so it stays online when your app is closed. The server keeps its key and never sends it back."
+- [x] Status line with its light (`server_status`) *(The status chip on its page.)*
+- [x] The same fields and look; the look is sent only when it changed; the typed key is cleared after Save
+- [x] "Guilds": a checkbox per guild I manage; "Only guilds you manage are listed." when there are none *("Where it's available"; the line now always shows.)*
+- [x] "Offer it to other guilds' admins"
+- [x] "Tokens per guild per day (0 for no limit)" *(A stepper under Budget, "0 = no limit", shown whether or not it is offered.)*
+- [x] Create / Save; Delete → Delete for good *(Delete moved to its page.)*
+- [x] Try it (asks for the key typed here, the server's never comes back)

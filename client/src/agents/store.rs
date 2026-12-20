@@ -730,7 +730,10 @@ mod tests {
         assert!(!device(false, true).contains(&Preset::Forja), "a phone");
         for windows in [false, true] {
             let cards = device(windows, false);
-            let order: Vec<_> = Preset::ALL.into_iter().filter(|p| cards.contains(p)).collect();
+            let order: Vec<_> = Preset::ALL
+                .into_iter()
+                .filter(|p| cards.contains(p))
+                .collect();
             assert_eq!(cards, order, "cards keep Preset::ALL's order");
         }
         assert_eq!(
