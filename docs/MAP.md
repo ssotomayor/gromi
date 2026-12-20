@@ -1,7 +1,5 @@
 # Map
 
-The original UI prototype lives in [docs/design](design/ui-prototype.html).
-
 Where things are, so a reader greps once instead of three times. `CLAUDE.md`
 carries the rules and invariants; this carries where to open, what moves
 together and how the parts connect.
