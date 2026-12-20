@@ -56,15 +56,18 @@ pub(crate) fn send_reorder(gw: &GatewayTx, group: &[Channel], moved: Id, target:
     });
 }
 
-/// The create form's submit: a blank name sends nothing.
+/// Create channel's submit: a blank name sends nothing. Only a voice channel keeps
+/// its limit (0 is none) and only a text channel its topic.
 pub(crate) fn create(
     guild_id: Id,
     name: &str,
     kind: ChannelKind,
     divider: DividerStyle,
     user_limit: u16,
+    topic: &str,
 ) -> Option<ClientMessage> {
     let name = name.trim().to_string();
+    let topic = topic.trim();
     (!name.is_empty()).then_some(ClientMessage::CreateChannel {
         user_limit: if kind == ChannelKind::Voice {
             user_limit
@@ -75,7 +78,7 @@ pub(crate) fn create(
         guild_id,
         name,
         kind,
-        topic: None,
+        topic: (kind == ChannelKind::Text && !topic.is_empty()).then(|| topic.to_string()),
     })
 }
 
@@ -187,11 +190,63 @@ mod tests {
     }
 
     #[test]
+    fn each_kind_sends_only_its_own_fields() {
+        let gid = Id::from_u128(1);
+        let sent = |kind, limit, topic| {
+            create(gid, "  lobby ", kind, DividerStyle::Centered, limit, topic)
+        };
+        match sent(ChannelKind::Text, 9, " rules here ") {
+            Some(ClientMessage::CreateChannel {
+                name,
+                kind,
+                user_limit,
+                topic,
+                guild_id,
+                ..
+            }) => {
+                assert_eq!(
+                    (name.as_str(), kind, user_limit, topic.as_deref(), guild_id),
+                    ("lobby", ChannelKind::Text, 0, Some("rules here"), gid)
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(
+            sent(ChannelKind::Text, 0, "   "),
+            Some(ClientMessage::CreateChannel { topic: None, .. })
+        ));
+        assert!(matches!(
+            sent(ChannelKind::Voice, 0, "ignored"),
+            Some(ClientMessage::CreateChannel {
+                kind: ChannelKind::Voice,
+                user_limit: 0,
+                topic: None,
+                ..
+            })
+        ));
+        assert!(matches!(
+            sent(ChannelKind::Voice, 12, ""),
+            Some(ClientMessage::CreateChannel { user_limit: 12, .. })
+        ));
+        assert!(matches!(
+            sent(ChannelKind::Divider, 12, "ignored"),
+            Some(ClientMessage::CreateChannel {
+                kind: ChannelKind::Divider,
+                divider: DividerStyle::Centered,
+                user_limit: 0,
+                topic: None,
+                ..
+            })
+        ));
+        assert!(create(gid, "  ", ChannelKind::Text, DividerStyle::Title, 0, "x").is_none());
+    }
+
+    #[test]
     fn voice_limit_is_independent_of_other_edits() {
         let mut ch = text("Duo", None);
         ch.kind = ChannelKind::Voice;
         assert!(matches!(
-            create(ch.guild_id, "Duo", ch.kind, ch.divider, 2),
+            create(ch.guild_id, "Duo", ch.kind, ch.divider, 2, ""),
             Some(ClientMessage::CreateChannel { user_limit: 2, .. })
         ));
         assert!(matches!(

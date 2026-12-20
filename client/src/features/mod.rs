@@ -33,6 +33,8 @@ pub mod connect;
 #[cfg(feature = "ui")]
 mod connections;
 #[cfg(feature = "ui")]
+pub mod create_channel;
+#[cfg(feature = "ui")]
 mod date_picker;
 #[cfg(feature = "ui")]
 pub mod discord_import;
@@ -64,9 +66,13 @@ mod globe_geometry;
 #[cfg(feature = "ui")]
 pub mod google_backup;
 #[cfg(feature = "ui")]
+pub mod guild_emoji;
+#[cfg(feature = "ui")]
 mod guild_hub;
 #[cfg(feature = "ui")]
 pub mod guild_leveling;
+#[cfg(feature = "ui")]
+pub mod guild_moderation;
 #[cfg(feature = "ui")]
 pub mod guild_settings;
 #[cfg(feature = "ui")]

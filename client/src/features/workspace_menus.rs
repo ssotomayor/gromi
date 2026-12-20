@@ -13,18 +13,22 @@ use crate::state::{ConnectionStatus, GuildDialog, SessionMode, use_app_state, us
 pub struct WorkspaceMenus {
     pub server: Signal<Option<At>>,
     pub guild: Signal<Option<(Id, At)>>,
-    /// The guild whose Create channel form is open in the channels panel.
+    /// The guild whose Create channel dialog is open.
     pub create_channel: Signal<Option<Id>>,
+    /// A voice channel or divider just made here, marked in the list for a moment.
+    pub fresh_channel: Signal<Option<Id>>,
 }
 
 pub fn use_workspace_menus() -> WorkspaceMenus {
     let server = use_signal(|| None);
     let guild = use_signal(|| None);
     let create_channel = use_signal(|| None);
+    let fresh_channel = use_signal(|| None);
     use_context_provider(|| WorkspaceMenus {
         server,
         guild,
         create_channel,
+        fresh_channel,
     })
 }
 
@@ -41,7 +45,13 @@ pub fn MenuHost(on_disconnect: EventHandler<()>) -> Element {
     let menus = use_context::<WorkspaceMenus>();
     let mut server = menus.server;
     let mut guild = menus.guild;
+    let mut create = menus.create_channel;
+    let state = use_app_state();
+    let creating = create().filter(|gid| state.read().can(*gid, Permission::ManageChannels));
     rsx! {
+        if let Some(gid) = creating {
+            super::create_channel::CreateChannelDialog { key: "{gid}", guild_id: gid, on_close: move |_| create.set(None) }
+        }
         if let Some(at) = server() {
             ServerMenu { at, on_close: move |_| server.set(None), on_disconnect }
         }

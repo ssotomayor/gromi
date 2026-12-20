@@ -390,7 +390,7 @@ pub(super) fn TransferPicker(guild_id: Id, on_done: EventHandler<()>) -> Element
     }
 }
 
-fn initials(name: &str) -> String {
+pub(crate) fn initials(name: &str) -> String {
     name.split_whitespace()
         .filter_map(|w| w.chars().next())
         .take(2)

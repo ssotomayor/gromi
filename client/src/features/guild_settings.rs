@@ -1,11 +1,56 @@
 use dioxus::prelude::*;
 
+use super::form_kit::{Card, ChoiceOption, Choices, Switch, icon};
 pub use crate::guild_settings_form::GuildTab;
 pub(crate) use crate::guild_settings_form::provenance;
 use crate::guild_settings_form::{self as form, Draft};
-use crate::identity::truncate_pubkey;
-use crate::protocol::{ClientMessage, Id, JoinGate, MemberSort};
+use crate::protocol::{Id, JoinGate, Leveling};
 use crate::state::{use_app_state, use_gateway};
+
+/// Everything Save covers, one signal per field, so each tab edits the same draft.
+#[derive(Clone, Copy, PartialEq)]
+struct Drafts {
+    name: Signal<String>,
+    description: Signal<String>,
+    icon: Signal<Option<String>>,
+    banner: Signal<Option<String>>,
+    private: Signal<bool>,
+    retention: Signal<String>,
+    gate: Signal<JoinGate>,
+    rules: Signal<String>,
+    leveling: Signal<Leveling>,
+    panic_mode: Signal<bool>,
+}
+
+impl Drafts {
+    fn read(&self) -> Draft {
+        Draft {
+            name: (self.name)(),
+            description: (self.description)(),
+            icon: (self.icon)(),
+            banner: (self.banner)(),
+            private: (self.private)(),
+            retention: (self.retention)(),
+            gate: (self.gate)(),
+            rules: (self.rules)(),
+            leveling: (self.leveling)(),
+            panic_mode: (self.panic_mode)(),
+        }
+    }
+
+    fn set(mut self, d: Draft) {
+        self.name.set(d.name);
+        self.description.set(d.description);
+        self.icon.set(d.icon);
+        self.banner.set(d.banner);
+        self.private.set(d.private);
+        self.retention.set(d.retention);
+        self.gate.set(d.gate);
+        self.rules.set(d.rules);
+        self.leveling.set(d.leveling);
+        self.panic_mode.set(d.panic_mode);
+    }
+}
 
 #[component]
 pub fn GuildSettingsDialog(
@@ -13,7 +58,7 @@ pub fn GuildSettingsDialog(
     #[props(default = GuildTab::Overview)] open_on: GuildTab,
     on_close: EventHandler<()>,
 ) -> Element {
-    let mut state = use_app_state();
+    let state = use_app_state();
     let gateway = use_gateway();
 
     let guild = use_memo(move || {
@@ -24,77 +69,55 @@ pub fn GuildSettingsDialog(
             .find(|g| g.id == guild_id)
             .cloned()
     });
-    let invite = use_memo(move || state.read().invites.get(&guild_id).cloned());
-    let bans = use_memo(move || {
-        state
-            .read()
-            .bans
-            .get(&guild_id)
-            .cloned()
-            .unwrap_or_default()
-    });
-    let more_bans = state.read().ban_next.contains_key(&guild_id);
-    let ban_gateway = gateway.clone();
-    let load_bans = use_callback(move |()| {
-        if let Some(after) = state.write().ban_next.remove(&guild_id) {
-            ban_gateway.send(ClientMessage::FetchBans {
-                guild_id,
-                after: Some(after),
-                limit: None,
-            });
-        }
-    });
     let can = form::abilities(&state.read(), guild_id);
-    let (can_ban, can_kick, can_emojis, can_manage, can_roles, can_sounds) = (
-        can.ban, can.kick, can.emojis, can.manage, can.roles, can.sounds,
-    );
 
     {
         let gw = gateway.clone();
-        let fetch_bans = can_ban;
+        let fetch_bans = can.ban;
         use_hook(move || form::open(&gw, guild_id, fetch_bans));
     }
 
     let initial = use_hook(move || {
         let s = state.read();
         let guild = s.guilds.iter().find(|g| g.id == guild_id);
-        guild.map(|g| Draft::of(g, &s.server_info.limits))
+        guild
+            .map(|g| Draft::of(g, &s.server_info.limits))
+            .unwrap_or_else(|| Draft {
+                name: String::new(),
+                description: String::new(),
+                icon: None,
+                banner: None,
+                private: false,
+                retention: String::new(),
+                gate: JoinGate::default(),
+                rules: String::new(),
+                leveling: Leveling::default(),
+                panic_mode: false,
+            })
     });
-    let mut name = use_signal(|| initial.as_ref().map(|d| d.name.clone()).unwrap_or_default());
-    let mut description = use_signal(|| {
-        initial
-            .as_ref()
-            .map(|d| d.description.clone())
-            .unwrap_or_default()
-    });
-    let mut icon = use_signal(|| initial.as_ref().and_then(|d| d.icon.clone()));
-    let mut banner = use_signal(|| initial.as_ref().and_then(|d| d.banner.clone()));
-    let mut private = use_signal(|| initial.as_ref().is_some_and(|d| d.private));
-    let mut retention = use_signal(|| {
-        initial
-            .as_ref()
-            .map(|d| d.retention.clone())
-            .unwrap_or_default()
-    });
-    let mut gate = use_signal(|| initial.as_ref().map(|d| d.gate).unwrap_or_default());
-    let rules = use_signal(|| {
-        initial
-            .as_ref()
-            .map(|d| d.rules.clone())
-            .unwrap_or_default()
-    });
-    let mut leveling = use_signal(|| {
-        initial
-            .as_ref()
-            .map(|d| d.leveling.clone())
-            .unwrap_or_default()
-    });
-    let mut panic_mode = use_signal(|| initial.as_ref().is_some_and(|d| d.panic_mode));
+    let drafts = Drafts {
+        name: use_signal(|| initial.name.clone()),
+        description: use_signal(|| initial.description.clone()),
+        icon: use_signal(|| initial.icon.clone()),
+        banner: use_signal(|| initial.banner.clone()),
+        private: use_signal(|| initial.private),
+        retention: use_signal(|| initial.retention.clone()),
+        gate: use_signal(|| initial.gate),
+        rules: use_signal(|| initial.rules.clone()),
+        leveling: use_signal(|| initial.leveling.clone()),
+        panic_mode: use_signal(|| initial.panic_mode),
+    };
     let mut editing_rules = use_signal(|| false);
     let mut upload_note = use_signal(|| None::<String>);
-    let mut copied = use_signal(|| false);
-    let mut saved = use_signal(|| false);
+    let mut phase = use_signal(|| SavePhase::Idle);
+    let mut asking_discard = use_signal(|| false);
     let mut awaiting_echo = use_signal(|| false);
+
+    use_hook(|| {
+        super::focus::remember_opener();
+        super::focus::focus_first(DIALOG);
+    });
+    use_drop(super::focus::restore_opener);
 
     // What we picked is a data URL; what comes back is a `media:` sentinel for
     // the same bytes, so adopting the echo is what stops the form reading dirty.
@@ -102,6 +125,7 @@ pub fn GuildSettingsDialog(
         let Some(g) = guild() else { return };
         if *awaiting_echo.peek() {
             awaiting_echo.set(false);
+            let (mut icon, mut banner) = (drafts.icon, drafts.banner);
             icon.set(g.icon_image);
             banner.set(g.banner);
         }
@@ -111,30 +135,25 @@ pub fn GuildSettingsDialog(
         return rsx! { Fragment {} };
     };
 
-    let retention_cap = state.read().server_info.limits.max_message_retention_days;
-    let changes = form::changes(
-        &g,
-        &state.read().server_info.limits,
-        &Draft {
-            name: name(),
-            description: description(),
-            icon: icon(),
-            banner: banner(),
-            private: private(),
-            retention: retention(),
-            gate: gate(),
-            rules: rules(),
-            leveling: leveling(),
-            panic_mode: panic_mode(),
-        },
-    );
+    let changes = form::changes(&g, &state.read().server_info.limits, &drafts.read());
     let dirty = changes.dirty();
     let name_empty = changes.name_empty;
 
-    let save_all = {
+    // "Saved." shows once the echo makes the form clean, then the bar hides.
+    if !dirty && phase() == SavePhase::Saving {
+        phase.set(SavePhase::Saved);
+        spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            if phase() == SavePhase::Saved {
+                phase.set(SavePhase::Idle);
+            }
+        });
+    }
+
+    let mut save_all = {
         let gateway = gateway.clone();
         let changes = changes.clone();
-        move |_| {
+        move || {
             if changes.name_empty {
                 return;
             }
@@ -144,532 +163,666 @@ pub fn GuildSettingsDialog(
             for message in changes.messages(guild_id) {
                 gateway.send(message);
             }
-            saved.set(true);
+            phase.set(SavePhase::Saving);
+            spawn(async move {
+                tokio::time::sleep(SAVE_PATIENCE).await;
+                if phase() == SavePhase::Saving {
+                    phase.set(SavePhase::Idle);
+                }
+            });
         }
     };
+    let reset = use_callback(move |()| {
+        let Some(g) = guild.peek().clone() else {
+            return;
+        };
+        drafts.set(Draft::of(&g, &state.peek().server_info.limits));
+        upload_note.set(None);
+        editing_rules.set(false);
+        phase.set(SavePhase::Idle);
+    });
+    let try_close = use_callback(move |()| {
+        if dirty {
+            asking_discard.set(true);
+        } else {
+            on_close.call(());
+        }
+    });
 
-    // A short `/image-data/` path, not the base64 original: inlined, a 2 MB
-    // banner rode the dialog's first edit and held the whole dialog back.
-    let icon_preview = icon().and_then(|i| crate::image_assets::media_uri(&state.read(), &i));
-    let banner_preview = banner().and_then(|b| crate::image_assets::media_uri(&state.read(), &b));
-    // Only the tabs this member may use: Manage roles alone opens this dialog
-    // on its Roles tab, and must not be shown forms the server will refuse.
-    let tabs: Vec<_> = form::tabs(can)
-        .into_iter()
-        .map(|t| {
-            let icon = match t {
-                GuildTab::Overview => crate::features::icons::GEAR,
-                GuildTab::Access => crate::features::icons::SHIELD,
-                GuildTab::Moderation => crate::features::icons::USER_X,
-                GuildTab::Leveling => crate::features::icons::AWARD,
-                GuildTab::Roles => crate::features::icons::USERS,
-                GuildTab::Emoji => crate::features::icons::SMILE,
-                GuildTab::Soundboard => crate::features::icons::SOUNDBOARD,
-            };
-            (t, t.label(), icon, changes.unsaved(t))
-        })
-        .collect();
-    let first_tab = tabs.first().map(|t| t.0).unwrap_or(GuildTab::Overview);
+    let allowed = form::tabs(can);
+    let menu = form::menu(&allowed);
+    let first_tab = allowed.first().copied().unwrap_or(GuildTab::Overview);
     let mut tab = use_signal(move || open_on);
-    let current = if tabs.iter().any(|t| t.0 == tab()) {
+    let current = if allowed.contains(&tab()) {
         tab()
     } else {
         first_tab
     };
-    let (tab_title, tab_blurb) = current.heading();
-    let tab_title = crate::i18n::label(tab_title);
-    let tab_blurb = crate::i18n::label(tab_blurb);
-    let (sort_value, sort_label) = match g.leveling.member_sort {
-        MemberSort::Name => ("name", "By name"),
-        MemberSort::Level => ("level", "By level"),
-        MemberSort::Role => ("role", "By role"),
-        MemberSort::Rank => ("rank", "By rank"),
+    let tab_title = crate::i18n::label(current.label());
+    let tab_blurb = crate::i18n::label(current.blurb());
+    let emoji_count = state.read().emojis_of(guild_id).len();
+    let sound_count = state.read().sounds_of(guild_id).len();
+    let meter = |t: GuildTab| match t {
+        GuildTab::Emoji => Some((emoji_count, crate::protocol::MAX_EMOJIS_PER_GUILD)),
+        GuildTab::Soundboard => Some((sound_count, crate::protocol::MAX_SOUNDS_PER_GUILD)),
+        _ => None,
     };
-    let gw_sort = gateway.clone();
+    let unsaved_in: Vec<String> = allowed
+        .iter()
+        .filter(|t| changes.unsaved(**t))
+        .map(|t| crate::i18n::label(t.label()).to_string())
+        .collect();
+    let bar = match phase() {
+        _ if dirty && phase() != SavePhase::Saving => Some(BarState::Unsaved),
+        SavePhase::Saving => Some(BarState::Saving),
+        SavePhase::Saved => Some(BarState::Saved),
+        SavePhase::Idle => None,
+    };
 
-    let gate_value = match gate() {
-        JoinGate::Open => "open",
-        JoinGate::Rules => "rules",
-        JoinGate::Pow => "pow",
-        JoinGate::RulesAndPow => "rules_and_pow",
+    let guild_picture = rsx! {
+        GuildPicture { guild_id, icon: g.icon_image.clone(), name: g.name.clone(), class: "dxf-gs-picture" }
     };
 
     rsx! {
         div {
-            class: "dxf-sheet-backdrop dxf-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6",
-            onclick: move |_| on_close.call(()),
+            class: "dxf-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/50",
+            onclick: move |_| try_close.call(()),
+            super::form_kit::KitStyle {}
+            style { {include_str!("../../assets/guild_settings.css")} }
             div {
+                id: DIALOG,
                 // Fixed, not shrink-wrapped, so switching tabs moves nothing.
-                class: "dxf-sheet dxf-modal-in w-[820px] h-[600px] max-w-full max-h-full flex flex-col bg-[var(--panel-solid)] border border-[var(--border)] rounded-lg shadow-xl overflow-hidden",
+                class: "dxf-sheet dxf-modal-in dxf-kit-dialog dxf-gs-dialog",
                 role: "dialog",
                 aria_modal: "true",
+                aria_labelledby: "dxf-gs-title",
+                "data-dxf-steady": "true",
                 onclick: move |e| e.stop_propagation(),
-                div { class: "dxf-sheet-heading px-4 py-3 border-b border-[var(--border)] flex items-center shrink-0",
-                    h3 { class: "text-sm font-medium text-[var(--accent-strong)] flex-1 truncate", {crate::i18n::text("Guild settings — {0}", std::slice::from_ref(&(g . name)))} }
-                    button {
-                        class: "text-[var(--text-dim)] hover:text-[var(--text)] text-lg leading-none",
-                        onclick: move |_| on_close.call(()),
-                        "✕"
+                onkeydown: move |e| {
+                    if super::focus::trap(&e, DIALOG) {
+                        try_close.call(());
                     }
+                },
+                super::form_kit::DialogHead {
+                    title_id: "dxf-gs-title",
+                    title: crate::i18n::text("Guild settings", &[]),
+                    sub: g.name.clone(),
+                    picture: guild_picture,
+                    on_close: move |_| try_close.call(()),
                 }
-                div { class: "dxf-sheet-body flex-1 flex min-h-0",
-                    div { class: "dxf-sheet-nav w-48 shrink-0 border-r border-[var(--border)] bg-[var(--panel2)] p-2 flex flex-col gap-0.5 overflow-y-auto",
-                        for (t, label, icon, unsaved) in tabs.iter().copied() {
-                            {
-                                let selected = current == t;
-                                let cls = if selected {
-                                    "relative w-full h-9 px-2.5 flex items-center gap-2 rounded-lg text-left text-[13px] font-medium bg-[var(--panel-solid)] text-[var(--text)]"
-                                } else {
-                                    "relative w-full h-9 px-2.5 flex items-center gap-2 rounded-lg text-left text-[13px] text-[var(--text-dim)] hover:text-[var(--text-muted)] hover:bg-white/[0.03] transition-colors"
-                                };
-                                rsx! {
-                                    button {
-                                        key: "{label}",
-                                        class: "{cls}",
-                                        onclick: move |_| tab.set(t),
-                                        if selected {
-                                            span {
-                                                class: "absolute",
-                                                style: "left:-8px; top:50%; transform:translateY(-50%); width:3px; height:18px; border-radius:0 3px 3px 0; background: var(--accent);",
-                                            }
-                                        }
-                                        span { class: "block w-4 h-4 shrink-0", dangerous_inner_html: icon }
-                                        span { class: "flex-1 truncate", {crate::i18n::label(label)} }
-                                        if unsaved {
-                                            span {
-                                                class: "w-1.5 h-1.5 rounded-full shrink-0 bg-[var(--warn)]",
-                                                title: crate::i18n::text("Unsaved changes here", &[]),
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    div { class: "flex-1 min-w-0 overflow-y-auto p-4",
-                        h3 { class: "dxf-display text-[17px] font-bold tracking-tight text-[var(--text)]", "{tab_title}" }
-                        p { class: "mt-0.5 mb-4 text-[12.5px] text-[var(--text-dim)]", "{tab_blurb}" }
-                        div { class: "space-y-4 [&>*:first-child]:border-t-0 [&>*:first-child]:pt-0",
-                            if current == GuildTab::Overview {
-                                div {
-                                    div { class: "text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5",
-                                        {crate::i18n::text("Identity", &[])}
-                                    }
-                                    input {
-                                        class: "w-full bg-transparent border border-[var(--border)] focus:border-[var(--accent)] rounded px-2 py-1 text-xs text-[var(--text)] outline-none transition-colors",
-                                        placeholder: crate::i18n::text("Guild name", &[]),
-                                        maxlength: form::NAME_MAX_CHARS as i64,
-                                        value: "{name}",
-                                        oninput: move |e| { saved.set(false); name.set(e.value()); },
-                                    }
-                                    if name_empty {
-                                        div { class: "text-[10px] text-[var(--danger)] mt-1", {crate::i18n::text("A guild needs a name.", &[])} }
-                                    }
-                                    textarea {
-                                        class: "w-full mt-2 bg-transparent border border-[var(--border)] focus:border-[var(--accent)] rounded px-2 py-1 text-xs text-[var(--text)] outline-none transition-colors resize-none",
-                                        rows: 2,
-                                        maxlength: form::DESCRIPTION_MAX_CHARS as i64,
-                                        placeholder: crate::i18n::text("Describe this guild…", &[]),
-                                        value: "{description}",
-                                        oninput: move |e| { saved.set(false); description.set(e.value()); },
-                                    }
-                                    div { class: "flex items-center gap-3 mt-2",
-                                        div { class: "shrink-0 text-center",
-                                            if let Some(src) = icon_preview {
-                                                img {
-                                                    class: "w-10 h-10 rounded-md object-cover border border-[var(--border)]",
-                                                    src: "{src}", alt: crate::i18n::text("guild icon", &[]),
-                                                    "data-gif-hover": "true",
-                                                }
-                                            } else {
-                                                div { class: "w-10 h-10 rounded-md border border-dashed border-[var(--border)] flex items-center justify-center text-[10px] text-[var(--text-dim)]",
-                                                    {crate::i18n::text("none", &[])}
-                                                }
-                                            }
-                                            div { class: "text-[9px] text-[var(--text-dim)] mt-0.5", {crate::i18n::text("Icon", &[])} }
-                                        }
-                                        div { class: "flex-1 min-w-0 text-center",
-                                            if let Some(src) = banner_preview {
-                                                img {
-                                                    class: "w-full h-10 rounded-md object-cover border border-[var(--border)]",
-                                                    src: "{src}", alt: crate::i18n::text("guild banner", &[]),
-                                                }
-                                            } else {
-                                                div { class: "w-full h-10 rounded-md border border-dashed border-[var(--border)] flex items-center justify-center text-[10px] text-[var(--text-dim)]",
-                                                    {crate::i18n::text("no banner", &[])}
-                                                }
-                                            }
-                                            div { class: "text-[9px] text-[var(--text-dim)] mt-0.5",
-                                                {crate::i18n::text("Banner — shown above the channel list", &[])}
-                                            }
-                                        }
-                                    }
-                                    div { class: "flex flex-wrap gap-2 mt-2",
-                                        ImagePickButton {
-                                            label: crate::i18n::text("Icon…", &[]),
-                                            shape: crate::features::image_editor::CropShape::Square,
-                                            onpicked: move |(url, note): (Option<String>, Option<String>)| {
-                                                upload_note.set(note);
-                                                if url.is_some() {
-                                                    saved.set(false);
-                                                    icon.set(url);
-                                                }
-                                            },
-                                        }
-                                        if icon().is_some() {
-                                            button {
-                                                class: "rounded px-2 py-1 text-[10px] uppercase tracking-wider text-[var(--text-dim)] hover:text-[var(--danger)] transition-colors",
-                                                onclick: move |_| { saved.set(false); icon.set(None); },
-                                                {crate::i18n::text("Clear icon", &[])}
-                                            }
-                                        }
-                                        ImagePickButton {
-                                            label: crate::i18n::text("Banner…", &[]),
-                                            shape: crate::features::image_editor::CropShape::Banner,
-                                            onpicked: move |(url, note): (Option<String>, Option<String>)| {
-                                                upload_note.set(note);
-                                                if url.is_some() {
-                                                    saved.set(false);
-                                                    banner.set(url);
-                                                }
-                                            },
-                                        }
-                                        if banner().is_some() {
-                                            button {
-                                                class: "rounded px-2 py-1 text-[10px] uppercase tracking-wider text-[var(--text-dim)] hover:text-[var(--danger)] transition-colors",
-                                                onclick: move |_| { saved.set(false); banner.set(None); },
-                                                {crate::i18n::text("Clear banner", &[])}
-                                            }
-                                        }
-                                    }
-                                    div { class: "text-[10px] text-[var(--text-dim)] mt-1",
-                                        {crate::i18n::text("Icon: square works best. Banner: wide (about 4:1). ", &[])}
-                                        {crate::i18n::label(crate::features::profiles::IMAGE_HELP)}
-                                    }
-                                    if let Some(note) = upload_note() {
-                                        div { class: "text-[10px] text-[var(--warn)] mt-1", "{note}" }
-                                    }
-                                }
-                            }
-                            if current == GuildTab::Access {
-                                div { class: "border-t border-[var(--border)] pt-3",
-                                    div { class: "text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5",
-                                        {crate::i18n::text("Visibility", &[])}
-                                    }
-                                    label { class: "flex items-center gap-2 text-xs text-[var(--text)] cursor-pointer select-none",
-                                        input {
-                                            r#type: "checkbox",
-                                            checked: private(),
-                                            onchange: move |_| { saved.set(false); private.toggle(); },
-                                        }
-                                        span { {crate::i18n::text("Private (invite-only)", &[])} }
-                                    }
-                                    div { class: "text-[10px] text-[var(--text-dim)] mt-1",
-                                        {crate::i18n::text("Private guilds are hidden from the browse directory; people join with the invite code below.", &[])}
-                                    }
-                                }
-                                div { class: "border-t border-[var(--border)] pt-3",
-                                    div { class: "text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5",
-                                        {crate::i18n::text("Invite code", &[])}
-                                    }
-                                    div { class: "flex items-center gap-2",
-                                        code { class: "flex-1 px-2 py-1 rounded border border-[var(--border)] text-xs text-[var(--text)] select-all truncate",
-                                            {invite().unwrap_or_else(|| "…".into())}
-                                        }
-                                        button {
-                                            class: "dxf-btn-quiet dxf-btn-sm",
-                                            onclick: move |_| {
-                                                if let Some(code) = invite() {
-                                                    copied.set(crate::clipboard::copy_text(&code));
-                                                }
-                                            },
-                                            if copied() { {crate::i18n::text("Copied!", &[])} } else { {crate::i18n::text("Copy", &[])} }
-                                        }
-                                        button {
-                                            class: "dxf-btn-quiet dxf-btn-sm",
-                                            title: crate::i18n::text("Invalidate the current code and mint a new one", &[]),
-                                            onclick: {
-                                                let gateway = gateway.clone();
-                                                move |_| {
-                                                    copied.set(false);
-                                                    crate::invites::rotate(&gateway, guild_id);
-                                                }
-                                            },
-                                            {crate::i18n::text("Rotate", &[])}
-                                        }
-                                    }
-                                    div { class: "text-[10px] text-[var(--text-dim)] mt-1",
-                                        {crate::i18n::text("Rotating takes effect at once — it is not held for the Save button.", &[])}
-                                    }
-                                }
-                                div { class: "border-t border-[var(--border)] pt-3",
-                                    div { class: "text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5",
-                                        {crate::i18n::text("Community safety", &[])}
-                                    }
-                                    div { class: "flex items-center gap-2",
-                                        span { class: "text-xs text-[var(--text-muted)] flex-1", {crate::i18n::text("New members must…", &[])} }
-                                        select {
-                                            class: "bg-[var(--panel-solid)] border border-[var(--border)] focus:border-[var(--accent)] rounded px-2 py-1 text-xs text-[var(--text)] outline-none",
-                                            value: "{gate_value}",
-                                            onchange: move |e| {
-                                                saved.set(false);
-                                                gate.set(match e.value().as_str() {
-                                                    "rules" => JoinGate::Rules,
-                                                    "pow" => JoinGate::Pow,
-                                                    "rules_and_pow" => JoinGate::RulesAndPow,
-                                                    _ => JoinGate::Open,
-                                                });
-                                            },
-                                            option { value: "open", {crate::i18n::text("join freely", &[])} }
-                                            option { value: "rules", {crate::i18n::text("accept rules", &[])} }
-                                            option { value: "pow", {crate::i18n::text("solve a challenge", &[])} }
-                                            option { value: "rules_and_pow", {crate::i18n::text("accept rules and solve a challenge", &[])} }
-                                        }
-                                    }
-                                    if gate().asks_rules() {
-                                        if editing_rules() {
-                                            RulesEditor { rules, saved, on_done: move |_| editing_rules.set(false) }
+                div { class: "dxf-gs-body",
+                    nav { class: "dxf-gs-nav", aria_label: crate::i18n::text("Guild settings", &[]),
+                        for (group, tabs) in menu.iter().cloned() {
+                            div { key: "{group}", class: "dxf-gs-group",
+                                div { class: "dxf-kit-overline dxf-gs-group-title", {crate::i18n::label(group)} }
+                                for t in tabs.iter().copied() {
+                                    {
+                                        let label = crate::i18n::label(t.label()).to_string();
+                                        let full = meter(t).is_some_and(|(n, max)| n >= max);
+                                        let count = meter(t).map(|(n, max)| if full {
+                                            crate::i18n::text("FULL", &[])
                                         } else {
-                                            div { class: "flex items-start gap-2 mt-2",
-                                                div {
-                                                    class: "flex-1 min-w-0 border border-[var(--border)] rounded px-2 py-1 text-xs text-[var(--text-muted)]",
-                                                    style: "max-height: 6rem; overflow: hidden;",
-                                                    if rules().trim().is_empty() {
-                                                        span { class: "italic text-[var(--text-dim)]", {crate::i18n::text("No rules written yet.", &[])} }
-                                                    } else {
-                                                        crate::features::markup::Markup { content: rules(), markdown: true, guild_id: None, extra: Vec::new(), mentions: Vec::new() }
-                                                    }
+                                            format!("{n}/{max}")
+                                        });
+                                        let unsaved = changes.unsaved(t);
+                                        rsx! {
+                                            button {
+                                                key: "{label}",
+                                                r#type: "button",
+                                                class: "dxf-gs-nav-item",
+                                                aria_current: if current == t { "page" } else { "false" },
+                                                aria_label: if unsaved { crate::i18n::text("{0}, unsaved changes", std::slice::from_ref(&label)) } else { label.clone() },
+                                                title: "{label}",
+                                                onclick: move |_| tab.set(t),
+                                                {icon(tab_icon(t))}
+                                                span { class: "dxf-gs-nav-label", "{label}" }
+                                                if let Some(count) = count {
+                                                    span { class: if full { "dxf-gs-nav-count dxf-gs-full" } else { "dxf-gs-nav-count" }, "{count}" }
                                                 }
-                                                button {
-                                                    class: "dxf-btn-quiet dxf-btn-sm shrink-0",
-                                                    onclick: move |_| editing_rules.set(true),
-                                                    {crate::i18n::text("Edit rules", &[])}
-                                                }
-                                            }
-                                        }
-                                    }
-                                    div { class: "text-[10px] text-[var(--text-dim)] mt-2",
-                                        match gate() {
-                                            JoinGate::Open => crate::i18n::text("Anyone can join instantly.", &[]),
-                                            JoinGate::Rules => crate::i18n::text("Members see the rules and must accept before joining.", &[]),
-                                            JoinGate::Pow => crate::i18n::text("Members' devices solve a proof-of-work — slows automated raids.", &[]),
-                                            JoinGate::RulesAndPow => crate::i18n::text("Members accept the rules, then their devices solve a proof-of-work.", &[]),
-                                        }
-                                    }
-                                    label { class: "flex items-center gap-2 mt-3 text-xs cursor-pointer select-none",
-                                        input {
-                                            r#type: "checkbox",
-                                            checked: panic_mode(),
-                                            onchange: move |_| { saved.set(false); panic_mode.toggle(); },
-                                        }
-                                        span {
-                                            class: if panic_mode() { "text-[var(--warn)] font-medium" } else { "text-[var(--text)]" },
-                                            {crate::i18n::text("🚨 Lockdown — reject all new joins", &[])}
-                                        }
-                                    }
-                                }
-                            }
-                            if current == GuildTab::Moderation {
-                                div { class: "border-t border-[var(--edge)] pt-3",
-                                    div { class: "text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5",
-                                        {crate::i18n::text("Message retention", &[])}
-                                    }
-                                    div { class: "flex items-center gap-2",
-                                        input {
-                                            class: "w-24 bg-transparent border border-[var(--edge)] focus:border-[var(--accent)] rounded px-2 py-1 text-xs text-[var(--text)] outline-none transition-colors",
-                                            r#type: "number",
-                                            min: "1",
-                                            max: retention_cap.unwrap_or(3650).to_string(),
-                                            placeholder: match retention_cap {
-                                                Some(cap) => cap.to_string(),
-                                                None => crate::i18n::text("forever", &[]),
-                                            },
-                                            value: "{retention}",
-                                            oninput: move |e| { saved.set(false); retention.set(e.value()); },
-                                        }
-                                        span { class: "text-xs text-[var(--text-muted)] flex-1", {crate::i18n::text("days", &[])} }
-                                    }
-                                    div { class: "text-[10px] text-[var(--text-dim)] mt-1",
-                                        match retention_cap {
-                                            Some(cap) => rsx! { {crate::i18n::text("Messages older than this are deleted (hourly sweep). This server keeps them at most {0} days, which also applies when blank.", &[cap.to_string()])} },
-                                            None => rsx! { {crate::i18n::text("Messages older than this are deleted (hourly sweep). Blank keeps everything forever.", &[])} },
-                                        }
-                                    }
-                                }
-                                if can_kick || can_ban {
-                                    ByKeyModeration { guild_id, can_kick, can_ban }
-                                }
-                                if can_ban {
-                                    div { class: "border-t border-[var(--border)] pt-3",
-                                        div { class: "text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5",
-                                            {crate::i18n::text("Bans", &[])}
-                                        }
-                                        if bans().is_empty() {
-                                            div { class: "text-xs text-[var(--text-dim)]", {crate::i18n::text("Nobody is banned.", &[])} }
-                                        }
-                                        div { style: "max-height: 18rem; overflow-y: auto;",
-                                            onscroll: move |e| {
-                                                if e.scroll_top() + f64::from(e.client_height() + 80) >= f64::from(e.scroll_height()) {
-                                                    load_bans.call(());
-                                                }
-                                            },
-                                            for banned in bans().iter().cloned() {
-                                                {
-                                                    let gw = gateway.clone();
-                                                    let pk = banned.pubkey.clone();
-                                                    rsx! {
-                                                        div {
-                                                            key: "{banned.pubkey}",
-                                                            class: "flex items-center gap-2 py-1",
-                                                            span { class: "text-xs text-[var(--text)] truncate flex-1",
-                                                                title: "{banned.pubkey}",
-                                                                "{banned.username} "
-                                                                span { class: "font-mono text-[10px] text-[var(--text-dim)]",
-                                                                    "{truncate_pubkey(&banned.pubkey)}"
-                                                                }
-                                                            }
-                                                            button {
-                                                                class: "dxf-btn-quiet dxf-btn-sm",
-                                                                onclick: move |_| gw.send(ClientMessage::UnbanMember {
-                                                                    guild_id,
-                                                                    user_pubkey: pk.clone(),
-                                                                }),
-                                                                {crate::i18n::text("Unban", &[])}
-                                                            }
-                                                        }
+                                                if unsaved {
+                                                    span {
+                                                        class: "dxf-gs-dot",
+                                                        title: crate::i18n::text("Unsaved changes here", &[]),
                                                     }
                                                 }
                                             }
-                                            if more_bans {
-                                                button { class: "dxf-btn-quiet dxf-btn-sm", onclick: move |_| load_bans.call(()), {crate::i18n::text("Load more", &[])} }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    div { class: "dxf-gs-main",
+                        div { class: "dxf-gs-tab-head",
+                            div { class: "dxf-gs-tab-text",
+                                div { class: "dxf-gs-tab-title-row",
+                                    h3 { class: "dxf-kit-display dxf-gs-tab-title", "{tab_title}" }
+                                    if current.applies_at_once() {
+                                        super::form_kit::AtOnceChip {}
+                                    }
+                                }
+                                p { class: "dxf-kit-help", "{tab_blurb}" }
+                            }
+                            if let Some((n, max)) = meter(current) {
+                                super::form_kit::Meter { n, max }
+                            }
+                        }
+                        div { class: "dxf-gs-scroll",
+                            match current {
+                                GuildTab::Overview => rsx! { OverviewTab { guild_id, drafts, name_empty, upload_note } },
+                                GuildTab::Access => rsx! { AccessTab { guild_id, drafts, editing_rules } },
+                                GuildTab::Moderation => rsx! {
+                                    super::guild_moderation::ModerationTab { guild_id, retention: drafts.retention, can_kick: can.kick, can_ban: can.ban }
+                                },
+                                GuildTab::Leveling => rsx! {
+                                    super::guild_leveling::LevelingEditor { guild_id, draft: drafts.leveling }
+                                },
+                                GuildTab::Roles => rsx! {
+                                    super::roles::RolesTab { guild_id, leveling: drafts.leveling, can_manage: can.manage }
+                                },
+                                GuildTab::Emoji => rsx! { super::guild_emoji::EmojiSettings { guild_id } },
+                                GuildTab::Soundboard => rsx! { super::soundboard::SoundSettings { guild_id } },
+                            }
+                        }
+                        if let Some(bar) = bar {
+                            div { class: "dxf-gs-float", role: "status",
+                                match bar {
+                                    BarState::Unsaved => rsx! {
+                                        span { class: "dxf-gs-dot" }
+                                        span { class: "dxf-gs-float-text",
+                                            if name_empty {
+                                                span { class: "dxf-kit-error", {crate::i18n::text("A guild needs a name.", &[])} }
+                                            } else {
+                                                {crate::i18n::text("Unsaved changes in {0}", &[unsaved_in.join(", ")])}
                                             }
                                         }
-                                    }
-                                }
-                                div { class: "border-t border-[var(--border)] pt-3",
-                                    AuditLog { guild_id }
-                                }
-                            }
-                            if current == GuildTab::Leveling {
-                                crate::features::guild_leveling::LevelingEditor { guild_id, draft: leveling }
-                            }
-                            if current == GuildTab::Roles && can_roles {
-                                div {
-                                    div { class: "text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5",
-                                        {crate::i18n::text("Member list order", &[])}
-                                    }
-                                    if can_manage {
-                                        select {
-                                            class: "w-64 bg-[var(--panel-solid)] border border-[var(--border)] focus:border-[var(--accent)] rounded px-2 py-1 text-xs text-[var(--text)] outline-none",
-                                            value: "{sort_value}",
-                                            onchange: move |e| {
-                                                let next = match e.value().as_str() {
-                                                    "level" => MemberSort::Level,
-                                                    "role" => MemberSort::Role,
-                                                    "rank" => MemberSort::Rank,
-                                                    _ => MemberSort::Name,
-                                                };
-                                                // The draft follows, or Save would send the old order back.
-                                                leveling.write().member_sort = next;
-                                                if let Some(g) = guild() {
-                                                    gw_sort.send(form::member_sort(&g, next));
-                                                }
-                                            },
-                                            option { value: "name", {crate::i18n::text("By name", &[])} }
-                                            option { value: "level", {crate::i18n::text("By level — most experienced first", &[])} }
-                                            option { value: "role", {crate::i18n::text("By role — in the order below", &[])} }
-                                            option { value: "rank", {crate::i18n::text("By rank — highest first", &[])} }
+                                        button {
+                                            r#type: "button",
+                                            class: "dxf-btn-quiet",
+                                            onclick: move |_| reset.call(()),
+                                            {crate::i18n::text("Discard", &[])}
                                         }
-                                    } else {
-                                        div { class: "text-xs text-[var(--text)]", {crate::i18n::label(sort_label)} }
-                                    }
-                                    div { class: "text-[10px] text-[var(--text-dim)] mt-1",
-                                        {crate::i18n::text("Applies at once. Whoever is online or in voice still comes first; by role or by rank, each online member is listed under their highest role or their rank.", &[])}
-                                    }
+                                        button {
+                                            r#type: "button",
+                                            class: "dxf-cta",
+                                            disabled: name_empty,
+                                            onclick: move |_| save_all(),
+                                            {icon(super::icons::CHECK)}
+                                            {crate::i18n::text("Save changes", &[])}
+                                        }
+                                    },
+                                    BarState::Saving => rsx! {
+                                        span { class: "dxf-gs-float-text", {crate::i18n::text("Saving…", &[])} }
+                                    },
+                                    BarState::Saved => rsx! {
+                                        span { class: "dxf-gs-saved", {icon(super::icons::CHECK)} }
+                                        span { class: "dxf-gs-float-text", {crate::i18n::text("Saved.", &[])} }
+                                    },
                                 }
-                                div { class: "border-t border-[var(--border)] pt-3",
-                                    crate::features::roles::RolesEditor { guild_id }
-                                }
-                            }
-                            if current == GuildTab::Emoji && can_emojis {
-                                EmojiSettings { guild_id }
-                            }
-                            if current == GuildTab::Soundboard && can_sounds {
-                                crate::features::soundboard::SoundSettings { guild_id }
                             }
                         }
                     }
                 }
-                div { class: "px-3 py-2.5 border-t border-[var(--border)] flex items-center gap-2 shrink-0",
-                    span { class: "text-[10px] text-[var(--text-dim)] flex-1",
-                        if dirty {
-                            {crate::i18n::text("Unsaved changes.", &[])}
-                        } else if saved() {
-                            {crate::i18n::text("Saved.", &[])}
-                        }
-                    }
-                    button {
-                        class: "dxf-btn-quiet",
-                        onclick: move |_| on_close.call(()),
-                        if dirty { {crate::i18n::text("Discard", &[])} } else { {crate::i18n::text("Close", &[])} }
-                    }
-                    button {
-                        class: "dxf-cta",
-                        disabled: !dirty || name_empty,
-                        onclick: save_all,
-                        {crate::i18n::text("Save changes", &[])}
+                if asking_discard() {
+                    super::form_kit::DiscardPrompt {
+                        on_keep: move |_| {
+                            asking_discard.set(false);
+                            super::focus::focus_first(DIALOG);
+                        },
+                        on_discard: move |_| {
+                            asking_discard.set(false);
+                            on_close.call(());
+                        },
                     }
                 }
+            }
+        }
+    }
+}
+
+const DIALOG: &str = "dxf-gs-dialog";
+/// How long "Saving…" waits for the echo before the bar goes back to unsaved.
+const SAVE_PATIENCE: std::time::Duration = std::time::Duration::from_secs(8);
+
+#[derive(Clone, Copy, PartialEq)]
+enum SavePhase {
+    Idle,
+    Saving,
+    Saved,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum BarState {
+    Unsaved,
+    Saving,
+    Saved,
+}
+
+fn tab_icon(t: GuildTab) -> &'static str {
+    use super::icons;
+    match t {
+        GuildTab::Overview => icons::GEAR,
+        GuildTab::Access => icons::SHIELD,
+        GuildTab::Moderation => icons::USER_X,
+        GuildTab::Leveling => icons::AWARD,
+        GuildTab::Roles => icons::USERS,
+        GuildTab::Emoji => icons::SMILE,
+        GuildTab::Soundboard => icons::SOUNDBOARD,
+    }
+}
+
+/// A guild's picture, or its initials on a colour taken from its id.
+#[component]
+fn GuildPicture(
+    guild_id: Id,
+    icon: Option<String>,
+    name: String,
+    #[props(into)] class: String,
+) -> Element {
+    let state = use_app_state();
+    let src = icon
+        .as_deref()
+        .and_then(|i| crate::image_assets::media_uri(&state.read(), i));
+    let tint = crate::identity::signature_accent(&guild_id.to_string());
+    rsx! {
+        span {
+            class: "{class}",
+            style: "color: {tint}; background-color: color-mix(in srgb, {tint} 16%, transparent);",
+            if let Some(src) = src {
+                img { src: "{src}", alt: "" }
+            } else {
+                {super::guilds::initials(&name)}
             }
         }
     }
 }
 
 #[component]
-fn AuditLog(guild_id: Id) -> Element {
+fn OverviewTab(
+    guild_id: Id,
+    drafts: Drafts,
+    name_empty: bool,
+    upload_note: Signal<Option<String>>,
+) -> Element {
     let state = use_app_state();
-    let entries = use_memo(move || form::audit_shown(&state.read(), guild_id));
+    let Drafts {
+        mut name,
+        mut description,
+        mut icon,
+        mut banner,
+        ..
+    } = drafts;
+    // A short `/image-data/` path, not the base64 original: inlined, a 2 MB
+    // banner rode the dialog's first edit and held the whole dialog back.
+    let banner_src = banner().and_then(|b| crate::image_assets::media_uri(&state.read(), &b));
+    let banner_style = banner_src
+        .as_deref()
+        .map(|src| format!("background-image: url(\"{src}\");"))
+        .unwrap_or_default();
+    let shown_name = if name().trim().is_empty() {
+        crate::i18n::text("Guild name", &[])
+    } else {
+        name().trim().to_string()
+    };
+    let shown_description = description().trim().to_string();
+    let members = state.read().members_of(guild_id).len();
+    let name_count = name().chars().count();
+    let description_count = description().chars().count();
+    let mut pick_note = move |(url, note): (Option<String>, Option<String>),
+                              target: Signal<Option<String>>| {
+        upload_note.set(note);
+        if url.is_some() {
+            let mut target = target;
+            target.set(url);
+        }
+    };
 
     rsx! {
-        div {
-            div { class: "text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1",
-                {crate::i18n::text("Audit log", &[])}
-            }
-            if entries().is_empty() {
-                div { class: "text-[10px] text-[var(--text-dim)]", {crate::i18n::text("No moderation actions yet.", &[])} }
-            }
-            div { class: "max-h-72 overflow-y-auto space-y-0.5",
-                for e in entries().iter().cloned() {
-                    {
-                        let actor = state.read().display_name(&e.actor_pubkey);
-                        rsx! {
-                            div {
-                                key: "{e.at_ms}-{e.action}-{e.target}",
-                                class: "text-[10px] text-[var(--text-dim)] font-mono flex gap-2",
-                                span {
-                                    class: "truncate text-[var(--text-muted)] shrink-0",
-                                    title: "{e.actor_pubkey}",
-                                    "{actor}"
+        div { class: "dxf-gs-split",
+            div { class: "dxf-gs-col",
+                Card { icon_svg: super::icons::TYPE, title: crate::i18n::text("Name and description", &[]),
+                    div { class: "dxf-kit-field",
+                        label { class: "dxf-kit-label", r#for: "dxf-gs-name", {crate::i18n::text("Guild name", &[])} }
+                        input {
+                            id: "dxf-gs-name",
+                            class: "dxf-input",
+                            maxlength: form::NAME_MAX_CHARS as i64,
+                            aria_invalid: "{name_empty}",
+                            value: "{name}",
+                            oninput: move |e| name.set(e.value()),
+                        }
+                        div { class: "dxf-gs-field-foot",
+                            if name_empty {
+                                span { class: "dxf-kit-error", {crate::i18n::text("A guild needs a name.", &[])} }
+                            }
+                            span { class: "dxf-gs-count", "{name_count}/{form::NAME_MAX_CHARS}" }
+                        }
+                    }
+                    div { class: "dxf-kit-field",
+                        label { class: "dxf-kit-label", r#for: "dxf-gs-description", {crate::i18n::text("Description", &[])} }
+                        textarea {
+                            id: "dxf-gs-description",
+                            class: "dxf-input",
+                            rows: 3,
+                            maxlength: form::DESCRIPTION_MAX_CHARS as i64,
+                            placeholder: crate::i18n::text("Describe this guild…", &[]),
+                            value: "{description}",
+                            oninput: move |e| description.set(e.value()),
+                        }
+                        div { class: "dxf-gs-field-foot",
+                            span { class: "dxf-gs-count", "{description_count}/{form::DESCRIPTION_MAX_CHARS}" }
+                        }
+                    }
+                }
+                Card {
+                    icon_svg: super::icons::IMAGE,
+                    title: crate::i18n::text("Icon and banner", &[]),
+                    sub: format!(
+                        "{}{}",
+                        crate::i18n::text("Icon: square works best. Banner: wide (about 4:1). ", &[]),
+                        crate::i18n::label(crate::features::profiles::IMAGE_HELP)
+                    ),
+                    div { class: "dxf-gs-art",
+                        div { class: "dxf-gs-banner", style: "{banner_style}",
+                            if banner_src.is_none() {
+                                span { class: "dxf-gs-banner-empty", {crate::i18n::text("no banner", &[])} }
+                            }
+                            div { class: "dxf-gs-on-banner-row",
+                                ImagePickButton {
+                                    label: crate::i18n::text("Change banner", &[]),
+                                    shape: crate::features::image_editor::CropShape::Banner,
+                                    class: "dxf-gs-on-banner",
+                                    icon_svg: super::icons::IMAGE,
+                                    onpicked: move |picked| pick_note(picked, banner),
                                 }
-                                span { class: "text-[var(--accent-strong)]", {crate::i18n::label(&e.action)} }
-                                span { class: "truncate", "{truncate_pubkey(&e.target)}" }
-                                if !e.detail.is_empty() {
-                                    span { class: "truncate text-[var(--text-muted)]", "{e.detail}" }
+                                if banner().is_some() {
+                                    button {
+                                        r#type: "button",
+                                        class: "dxf-gs-on-banner dxf-gs-round",
+                                        aria_label: crate::i18n::text("Clear banner", &[]),
+                                        title: crate::i18n::text("Clear banner", &[]),
+                                        onclick: move |_| banner.set(None),
+                                        {super::form_kit::icon(super::icons::CLOSE)}
+                                    }
+                                }
+                            }
+                        }
+                        div { class: "dxf-gs-icon-row",
+                            GuildPicture { guild_id, icon: icon(), name: shown_name.clone(), class: "dxf-gs-icon-big" }
+                            div { class: "dxf-gs-icon-actions",
+                                ImagePickButton {
+                                    label: crate::i18n::text("Change icon", &[]),
+                                    shape: crate::features::image_editor::CropShape::Square,
+                                    icon_svg: super::icons::IMAGE,
+                                    onpicked: move |picked| pick_note(picked, icon),
+                                }
+                                if icon().is_some() {
+                                    button {
+                                        r#type: "button",
+                                        class: "dxf-kit-link",
+                                        onclick: move |_| icon.set(None),
+                                        {crate::i18n::text("Clear icon", &[])}
+                                    }
                                 }
                             }
                         }
                     }
+                    if let Some(note) = upload_note() {
+                        p { class: "dxf-gs-warn-text", role: "alert", "{note}" }
+                    }
                 }
+            }
+            aside { class: "dxf-gs-aside", aria_label: crate::i18n::text("Preview", &[]),
+                span { class: "dxf-kit-overline", {crate::i18n::text("In the channel list", &[])} }
+                div { class: "dxf-gs-pv-panel",
+                    if banner_src.is_some() {
+                        div { class: "dxf-gs-pv-panel-banner", style: "{banner_style}" }
+                    }
+                    div { class: "dxf-gs-pv-panel-head",
+                        span { class: "dxf-kit-display dxf-gs-pv-name", "{shown_name}" }
+                        {super::form_kit::icon(super::icons::CHEVRON_DOWN)}
+                    }
+                    div { class: "dxf-gs-pv-row", {super::form_kit::icon(super::icons::HASH)} span { "general" } }
+                }
+                span { class: "dxf-kit-overline", {crate::i18n::text("In browse and invites", &[])} }
+                div { class: "dxf-gs-pv-card",
+                    div { class: "dxf-gs-pv-card-banner", style: "{banner_style}" }
+                    div { class: "dxf-gs-pv-card-body",
+                        GuildPicture { guild_id, icon: icon(), name: shown_name.clone(), class: "dxf-gs-pv-card-icon" }
+                        span { class: "dxf-kit-display dxf-gs-pv-name", "{shown_name}" }
+                        if shown_description.is_empty() {
+                            p { class: "dxf-kit-help dxf-gs-pv-empty", {crate::i18n::text("No description yet", &[])} }
+                        } else {
+                            p { class: "dxf-kit-bio", "{shown_description}" }
+                        }
+                        span { class: "dxf-kit-note",
+                            {super::form_kit::icon(super::icons::USERS)}
+                            {crate::i18n::plural("{0} member", "{0} members", members)}
+                        }
+                    }
+                }
+                p { class: "dxf-kit-help", {crate::i18n::text("The preview updates as you type.", &[])} }
             }
         }
     }
 }
 
+#[component]
+fn AccessTab(guild_id: Id, drafts: Drafts, editing_rules: Signal<bool>) -> Element {
+    let state = use_app_state();
+    let gateway = use_gateway();
+    let Drafts {
+        mut private,
+        mut gate,
+        rules,
+        mut panic_mode,
+        ..
+    } = drafts;
+    let invite = use_memo(move || state.read().invites.get(&guild_id).cloned());
+    let mut copied = use_signal(|| false);
+
+    let gates = [
+        JoinGate::Open,
+        JoinGate::Rules,
+        JoinGate::Pow,
+        JoinGate::RulesAndPow,
+    ];
+    let gate_options: Vec<ChoiceOption> = gates
+        .iter()
+        .map(|g| match g {
+            JoinGate::Open => ChoiceOption {
+                icon: super::icons::LOG_OUT,
+                title: crate::i18n::text("Join freely", &[]),
+                help: crate::i18n::text("Anyone can join instantly.", &[]),
+            },
+            JoinGate::Rules => ChoiceOption {
+                icon: super::icons::CHECK_CIRCLE,
+                title: crate::i18n::text("Accept rules", &[]),
+                help: crate::i18n::text(
+                    "Members see the rules and must accept before joining.",
+                    &[],
+                ),
+            },
+            JoinGate::Pow => ChoiceOption {
+                icon: super::icons::CPU,
+                title: crate::i18n::text("Solve a challenge", &[]),
+                help: crate::i18n::text(
+                    "Members' devices solve a proof-of-work — slows automated raids.",
+                    &[],
+                ),
+            },
+            JoinGate::RulesAndPow => ChoiceOption {
+                icon: super::icons::SHIELD,
+                title: crate::i18n::text("Rules and challenge", &[]),
+                help: crate::i18n::text(
+                    "Members accept the rules, then their devices solve a proof-of-work.",
+                    &[],
+                ),
+            },
+        })
+        .collect();
+    let gate_at = gates.iter().position(|g| *g == gate()).unwrap_or(0);
+    let no_rules = rules().trim().is_empty();
+
+    rsx! {
+        Card { icon_svg: super::icons::GLOBE, title: crate::i18n::text("Who can find it", &[]),
+            Choices {
+                label: crate::i18n::text("Who can find it", &[]),
+                options: vec![
+                    ChoiceOption {
+                        icon: super::icons::GLOBE,
+                        title: crate::i18n::text("Public", &[]),
+                        help: crate::i18n::text("Listed in browse and on the globe.", &[]),
+                    },
+                    ChoiceOption {
+                        icon: super::icons::LOCK,
+                        title: crate::i18n::text("Private", &[]),
+                        help: crate::i18n::text("Hidden. People join with the invite code.", &[]),
+                    },
+                ],
+                selected: usize::from(private()),
+                onpick: move |i| private.set(i == 1),
+            }
+        }
+        Card {
+            icon_svg: super::icons::LINK,
+            title: crate::i18n::text("Invite code", &[]),
+            sub: crate::i18n::text("Share it with people you want here.", &[]),
+            at_once: true,
+            div { class: "dxf-gs-invite",
+                code { class: "dxf-gs-code dxf-kit-mono", aria_label: crate::i18n::text("Invite code", &[]),
+                    {invite().unwrap_or_else(|| "…".into())}
+                }
+                button {
+                    r#type: "button",
+                    class: "dxf-btn-quiet",
+                    disabled: invite().is_none(),
+                    onclick: move |_| {
+                        if let Some(code) = invite() {
+                            copied.set(crate::clipboard::copy_text(&code));
+                        }
+                    },
+                    {icon(super::icons::COPY)}
+                    if copied() { {crate::i18n::text("Copied!", &[])} } else { {crate::i18n::text("Copy", &[])} }
+                }
+                button {
+                    r#type: "button",
+                    class: "dxf-btn-quiet",
+                    title: crate::i18n::text("Invalidate the current code and mint a new one", &[]),
+                    onclick: move |_| {
+                        copied.set(false);
+                        crate::invites::rotate(&gateway, guild_id);
+                    },
+                    {icon(super::icons::REFRESH)}
+                    {crate::i18n::text("New code", &[])}
+                }
+            }
+            p { class: "dxf-kit-help", {crate::i18n::text("A new code stops the old one working straight away.", &[])} }
+        }
+        Card { icon_svg: super::icons::CHECK_CIRCLE, title: crate::i18n::text("What new members must do", &[]),
+            Choices {
+                label: crate::i18n::text("What new members must do", &[]),
+                options: gate_options,
+                selected: gate_at,
+                onpick: move |i: usize| gate.set(gates[i]),
+            }
+            if gate().asks_rules() {
+                if editing_rules() {
+                    RulesEditor { rules, on_done: move |_| editing_rules.set(false) }
+                } else if no_rules {
+                    div { class: "dxf-gs-warn", role: "alert",
+                        {icon(super::icons::ALERT)}
+                        span { class: "dxf-gs-warn-text", {crate::i18n::text("Members must accept the rules, but no rules are written yet.", &[])} }
+                        button {
+                            r#type: "button",
+                            class: "dxf-cta dxf-btn-sm",
+                            onclick: move |_| editing_rules.set(true),
+                            {icon(super::icons::PENCIL)}
+                            {crate::i18n::text("Write rules", &[])}
+                        }
+                    }
+                } else {
+                    div { class: "dxf-gs-rules",
+                        div { class: "dxf-gs-rules-text",
+                            crate::features::markup::Markup { content: rules(), markdown: true, guild_id: None, extra: Vec::new(), mentions: Vec::new() }
+                        }
+                        button {
+                            r#type: "button",
+                            class: "dxf-btn-quiet dxf-btn-sm",
+                            onclick: move |_| editing_rules.set(true),
+                            {icon(super::icons::PENCIL)}
+                            {crate::i18n::text("Edit rules", &[])}
+                        }
+                    }
+                }
+            }
+        }
+        div { class: "dxf-kit-card dxf-gs-lockdown",
+            Switch {
+                label: crate::i18n::text("Lockdown", &[]),
+                help: crate::i18n::text("Reject every new join, even with the code. For raids or emergencies.", &[]),
+                icon_svg: super::icons::ALERT,
+                on: panic_mode(),
+                onchange: move |on| panic_mode.set(on),
+            }
+        }
+    }
+}
+
+/// The rules are markdown and up to `RULES_MAX_CHARS` long; the three-line
+/// field they had cut both short.
+#[component]
+fn RulesEditor(rules: Signal<String>, on_done: EventHandler<()>) -> Element {
+    let mut preview = use_signal(|| false);
+    let count = rules().chars().count();
+    use_hook(|| {
+        document::eval(
+            "requestAnimationFrame(()=>{const e=document.getElementById('dxf-gs-rules-input');if(e)e.focus();});",
+        );
+    });
+    rsx! {
+        div { class: "dxf-gs-rules-editor",
+            div { class: "dxf-gs-rules-tabs",
+                button { r#type: "button", class: "dxf-btn-quiet dxf-btn-sm", aria_pressed: "{!preview()}", onclick: move |_| preview.set(false), {crate::i18n::text("Write", &[])} }
+                button { r#type: "button", class: "dxf-btn-quiet dxf-btn-sm", aria_pressed: "{preview()}", onclick: move |_| preview.set(true), {crate::i18n::text("Preview", &[])} }
+                div { class: "flex-1" }
+                button { r#type: "button", class: "dxf-cta dxf-btn-sm", onclick: move |_| on_done.call(()), {crate::i18n::text("Done", &[])} }
+            }
+            if preview() {
+                div { class: "dxf-gs-rules-box",
+                    if rules().trim().is_empty() {
+                        span { class: "dxf-kit-help", {crate::i18n::text("No rules written yet.", &[])} }
+                    } else {
+                        crate::features::markup::Markup { content: rules(), markdown: true, guild_id: None, extra: Vec::new(), mentions: Vec::new() }
+                    }
+                }
+            } else {
+                textarea {
+                    id: "dxf-gs-rules-input",
+                    class: "dxf-input dxf-kit-mono dxf-gs-rules-box",
+                    aria_label: crate::i18n::text("Rules", &[]),
+                    maxlength: form::RULES_MAX_CHARS as i64,
+                    placeholder: crate::i18n::text("Rules new members must accept…", &[]),
+                    value: "{rules}",
+                    oninput: move |e| rules.set(e.value()),
+                }
+            }
+            div { class: "dxf-gs-field-foot",
+                span { class: "dxf-kit-help", {crate::i18n::text("Markdown: **bold**, *italic*, # heading, - list, [link](https://…). Saved with Save.", &[])} }
+                span { class: "dxf-gs-count", "{count}/{form::RULES_MAX_CHARS}" }
+            }
+        }
+    }
+}
+
+/// Picks an image and crops it; the file input stays in the tab order, the label draws it.
 #[component]
 pub(crate) fn ImagePickButton(
     #[props(into)] label: String,
     shape: crate::features::image_editor::CropShape,
     onpicked: EventHandler<(Option<String>, Option<String>)>,
+    #[props(into, default = "dxf-btn-quiet dxf-btn-sm".to_string())] class: String,
+    #[props(default)] icon_svg: Option<&'static str>,
 ) -> Element {
     let mut editing = use_signal(|| None::<String>);
     rsx! {
@@ -684,12 +837,16 @@ pub(crate) fn ImagePickButton(
                 },
             }
         }
-        label { class: "dxf-btn-quiet dxf-btn-sm",
+        label { class: "{class}",
+            if let Some(svg) = icon_svg {
+                {icon(svg)}
+            }
             "{label}"
             input {
+                class: "dxf-kit-file",
                 r#type: "file",
                 accept: "image/*",
-                style: "display:none",
+                aria_label: "{label}",
                 onchange: move |evt| {
                     let files = evt.files();
                     let onpicked = onpicked;
@@ -716,309 +873,6 @@ pub(crate) fn ImagePickButton(
                         }
                     });
                 },
-            }
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum ByKey {
-    Kick,
-    Ban,
-}
-
-/// Kick or ban by npub, for someone the member list doesn't show: a ban also
-/// holds for a key that never joined.
-#[component]
-fn ByKeyModeration(guild_id: Id, can_kick: bool, can_ban: bool) -> Element {
-    let state = use_app_state();
-    let gateway = use_gateway();
-    let mut input = use_signal(String::new);
-    let mut error = use_signal(|| None::<String>);
-    let mut confirm = use_signal(|| None::<(ByKey, String)>);
-
-    let mut ask = move |action: ByKey| match crate::identity::pubkey_from_input(&input()) {
-        Ok(key) => {
-            error.set(None);
-            confirm.set(Some((action, key)));
-        }
-        Err(why) => error.set(Some(why)),
-    };
-
-    rsx! {
-        div { class: "border-t border-[var(--border)] pt-3",
-            div { class: "text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5",
-                {crate::i18n::text("Kick or ban by key", &[])}
-            }
-            match confirm() {
-                None => rsx! {
-                    div { class: "flex items-center gap-2",
-                        input {
-                            class: "flex-1 bg-transparent border border-[var(--edge)] focus:border-[var(--accent)] rounded px-2 py-1 text-xs text-[var(--text)] outline-none transition-colors font-mono",
-                            placeholder: crate::i18n::text("npub1… or hex key", &[]),
-                            value: "{input}",
-                            oninput: move |e| { error.set(None); input.set(e.value()); },
-                        }
-                        if can_kick {
-                            button { class: "dxf-btn-quiet dxf-btn-sm", onclick: move |_| ask(ByKey::Kick), {crate::i18n::text("Kick", &[])} }
-                        }
-                        if can_ban {
-                            button { class: "dxf-btn-danger dxf-btn-sm", onclick: move |_| ask(ByKey::Ban), {crate::i18n::text("Ban", &[])} }
-                        }
-                    }
-                    if let Some(e) = error() {
-                        div { class: "text-[10px] text-[var(--danger)] mt-1", {crate::i18n::message(&e)} }
-                    }
-                },
-                Some((action, key)) => {
-                    let name = state.read().display_name(&key);
-                    let question = match action {
-                        ByKey::Kick => crate::i18n::text("Kick {0}? They lose their roles, level and rank here. They can rejoin later, starting over.", &[name]),
-                        ByKey::Ban => crate::i18n::text("Ban {0}? They lose their roles, level and rank here, and can't rejoin, even by invite.", &[name]),
-                    };
-                    let verb = match action {
-                        ByKey::Kick => crate::i18n::text("Kick", &[]),
-                        ByKey::Ban => crate::i18n::text("Ban", &[]),
-                    };
-                    let gw = gateway.clone();
-                    rsx! {
-                        div { class: "text-xs text-[var(--text-muted)] mb-1.5", "{question}" }
-                        div { class: "flex items-center gap-2",
-                            button {
-                                class: "dxf-btn-danger dxf-btn-sm",
-                                onclick: move |_| {
-                                    let user_pubkey = key.clone();
-                                    gw.send(match action {
-                                        ByKey::Kick => ClientMessage::KickMember { guild_id, user_pubkey },
-                                        ByKey::Ban => ClientMessage::BanMember { guild_id, user_pubkey },
-                                    });
-                                    input.set(String::new());
-                                    confirm.set(None);
-                                },
-                                "{verb}"
-                            }
-                            button { class: "dxf-btn-quiet dxf-btn-sm", onclick: move |_| confirm.set(None), {crate::i18n::text("Cancel", &[])} }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// The rules are markdown and up to `RULES_MAX_CHARS` long; the three-line
-/// field they had cut both short.
-#[component]
-fn RulesEditor(rules: Signal<String>, saved: Signal<bool>, on_done: EventHandler<()>) -> Element {
-    let mut preview = use_signal(|| false);
-    let count = rules().chars().count();
-    let tab = |on: bool| {
-        if on {
-            "dxf-btn-quiet dxf-btn-sm text-[var(--accent-strong)]"
-        } else {
-            "dxf-btn-quiet dxf-btn-sm"
-        }
-    };
-    rsx! {
-        div { class: "mt-2",
-            div { class: "flex items-center gap-1 mb-1.5",
-                button { class: tab(!preview()), aria_pressed: "{!preview()}", onclick: move |_| preview.set(false), {crate::i18n::text("Write", &[])} }
-                button { class: tab(preview()), aria_pressed: "{preview()}", onclick: move |_| preview.set(true), {crate::i18n::text("Preview", &[])} }
-                div { class: "flex-1" }
-                button { class: "dxf-cta dxf-btn-sm", onclick: move |_| on_done.call(()), {crate::i18n::text("Done", &[])} }
-            }
-            if preview() {
-                div {
-                    class: "border border-[var(--border)] rounded px-3 py-2 text-sm text-[var(--text)]",
-                    style: "height: 18rem; overflow-y: auto;",
-                    if rules().trim().is_empty() {
-                        span { class: "italic text-[var(--text-dim)]", {crate::i18n::text("No rules written yet.", &[])} }
-                    } else {
-                        crate::features::markup::Markup { content: rules(), markdown: true, guild_id: None, extra: Vec::new(), mentions: Vec::new() }
-                    }
-                }
-            } else {
-                textarea {
-                    class: "w-full bg-transparent border border-[var(--border)] focus:border-[var(--accent)] rounded px-3 py-2 text-sm text-[var(--text)] font-mono outline-none transition-colors resize-none",
-                    style: "height: 18rem;",
-                    maxlength: form::RULES_MAX_CHARS as i64,
-                    placeholder: crate::i18n::text("Rules new members must accept…", &[]),
-                    value: "{rules}",
-                    oninput: move |e| { saved.set(false); rules.set(e.value()); },
-                }
-            }
-            div { class: "flex items-center gap-2 mt-1 text-[10px] text-[var(--text-dim)]",
-                span { class: "flex-1", {crate::i18n::text("Markdown: **bold**, *italic*, # heading, - list, [link](https://…). Saved with Save.", &[])} }
-                span { "{count}/{form::RULES_MAX_CHARS}" }
-            }
-        }
-    }
-}
-
-#[component]
-fn EmojiSettings(guild_id: Id) -> Element {
-    let state = use_app_state();
-    let gateway = use_gateway();
-
-    let emojis = use_memo(move || state.read().emojis_of(guild_id).to_vec());
-    let mut shortcode = use_signal(String::new);
-    let mut pending = use_signal(|| None::<String>);
-    let mut error = use_signal(|| None::<String>);
-    let mut renaming = use_signal(|| None::<Id>);
-    let mut rename_draft = use_signal(String::new);
-
-    let count = emojis().len();
-    let full = count >= crate::protocol::MAX_EMOJIS_PER_GUILD;
-
-    let submit = {
-        let gateway = gateway.clone();
-        move |_| {
-            if let Err(why) = form::add_emoji(&gateway, guild_id, &shortcode(), pending()) {
-                error.set(Some(why.into()));
-                return;
-            }
-            error.set(None);
-            shortcode.set(String::new());
-            pending.set(None);
-        }
-    };
-
-    rsx! {
-        div { class: "border-t border-[var(--border)] pt-3",
-            div { class: "flex items-center gap-2 mb-1.5",
-                div { class: "text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex-1",
-                    {crate::i18n::text("Custom emoji", &[])}
-                }
-                div { class: "text-[10px] text-[var(--text-dim)]",
-                    "{count}/{crate::protocol::MAX_EMOJIS_PER_GUILD}"
-                }
-            }
-            div { class: "text-[10px] text-[var(--text-dim)] mb-2",
-                {crate::i18n::text("Members of this guild type :name: to use them. PNG, JPEG, GIF or WebP, up to 256 KB.", &[])}
-            }
-
-            if !full {
-                div { class: "flex items-center gap-2 mb-2",
-                    label {
-                        class: "shrink-0 w-8 h-8 rounded border border-dashed border-[var(--border)] flex items-center justify-center cursor-pointer text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--accent-strong)] transition-colors",
-                        title: crate::i18n::text("Choose an image", &[]),
-                        if let Some(img) = pending() {
-                            img { src: "{img}", style: "max-height:100%;max-width:100%;" }
-                        } else {
-                            span { class: "text-sm leading-none", "+" }
-                        }
-                        input {
-                            r#type: "file",
-                            accept: "image/*",
-                            class: "hidden",
-                            onchange: move |evt: FormEvent| {
-                                let files = evt.files();
-                                spawn(async move {
-                                    let Some(file) = files.into_iter().next() else { return };
-                                    match file.read_bytes().await {
-                                        Ok(bytes) => match form::emoji_image(&bytes, file.content_type()) {
-                                            Ok(image) => {
-                                                error.set(None);
-                                                pending.set(Some(image));
-                                            }
-                                            Err(why) => error.set(Some(why.into())),
-                                        },
-                                        Err(_) => error.set(Some("Couldn't read that file.".into())),
-                                    }
-                                });
-                            },
-                        }
-                    }
-                    input {
-                        class: "flex-1 bg-transparent border border-[var(--border)] rounded px-2 py-1 text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]",
-                        placeholder: crate::i18n::text("name", &[]),
-                        maxlength: crate::protocol::MAX_SHORTCODE_LEN as i64,
-                        value: "{shortcode}",
-                        oninput: move |e| shortcode.set(e.value()),
-                    }
-                    button {
-                        class: "dxf-cta dxf-btn-sm",
-                        disabled: pending().is_none() || shortcode().trim().is_empty(),
-                        onclick: submit,
-                        {crate::i18n::text("Add", &[])}
-                    }
-                }
-            } else {
-                div { class: "text-[10px] text-[var(--warn)] mb-2",
-                    {crate::i18n::text("This guild has reached the emoji limit. Remove one to add another.", &[])}
-                }
-            }
-            if let Some(e) = error() {
-                div { class: "text-[10px] text-[var(--danger)] mb-2", {crate::i18n::message(&(e).to_string())} }
-            }
-
-            if emojis().is_empty() {
-                div { class: "text-xs text-[var(--text-dim)]", {crate::i18n::text("No custom emoji yet.", &[])} }
-            }
-            for e in emojis().iter().cloned() {
-                {
-                    let url = crate::image_assets::cached_uri(&state.read().emoji_images, &e.image).unwrap_or_default();
-                    let gw_del = gateway.clone();
-                    let gw_ren = gateway.clone();
-                    let id = e.id;
-                    let code = e.shortcode.clone();
-                    let is_renaming = renaming() == Some(id);
-                    let adder = state.read().display_name(&e.added_by);
-                    let provenance = provenance(&e.added_by, &adder, e.created_ms);
-                    rsx! {
-                        div { key: "{e.id}", class: "flex items-center gap-2 py-1",
-                            if url.is_empty() {
-                                div { class: "w-6 h-6 rounded bg-[var(--bg2)] shrink-0" }
-                            } else {
-                                img { src: "{url}", style: "height:1.5rem;width:auto;", alt: ":{code}:" }
-                            }
-                            if is_renaming {
-                                input {
-                                    class: "flex-1 bg-transparent border border-[var(--border)] rounded px-2 py-0.5 text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]",
-                                    maxlength: crate::protocol::MAX_SHORTCODE_LEN as i64,
-                                    value: "{rename_draft}",
-                                    oninput: move |ev| rename_draft.set(ev.value()),
-                                }
-                                button {
-                                    class: "dxf-cta dxf-btn-sm",
-                                    onclick: move |_| {
-                                        if form::rename_emoji(&gw_ren, guild_id, id, &rename_draft()) {
-                                            renaming.set(None);
-                                        }
-                                    },
-                                    {crate::i18n::text("Save", &[])}
-                                }
-                            } else {
-                                div { class: "flex-1 min-w-0",
-                                    div { class: "text-xs text-[var(--text)] font-mono truncate", ":{code}:" }
-                                    if let Some(line) = provenance {
-                                        div {
-                                            class: "text-[10px] text-[var(--text-dim)] truncate",
-                                            title: "{e.added_by}",
-                                            "{line}"
-                                        }
-                                    }
-                                }
-                                button {
-                                    class: "text-[10px] uppercase tracking-wider text-[var(--text-dim)] hover:text-[var(--text)] transition-colors",
-                                    onclick: move |_| {
-                                        rename_draft.set(code.clone());
-                                        renaming.set(Some(id));
-                                    },
-                                    {crate::i18n::text("Rename", &[])}
-                                }
-                            }
-                            button {
-                                class: "text-[10px] uppercase tracking-wider text-[var(--text-dim)] hover:text-[var(--danger)] transition-colors",
-                                onclick: move |_| gw_del.send(ClientMessage::DeleteGuildEmoji {
-                                    guild_id,
-                                    emoji_id: id,
-                                }),
-                                {crate::i18n::text("Remove", &[])}
-                            }
-                        }
-                    }
-                }
             }
         }
     }

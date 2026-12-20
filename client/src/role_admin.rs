@@ -44,6 +44,36 @@ pub(crate) fn grants(is_owner: bool) -> Vec<Grant> {
         .collect()
 }
 
+/// The editor's four groups, each permission in exactly one.
+#[cfg(any(feature = "ui", test))]
+pub(crate) fn grant_groups(is_owner: bool) -> Vec<(&'static str, Vec<Grant>)> {
+    let group_of = |p: Permission| match p {
+        Permission::KickMembers
+        | Permission::BanMembers
+        | Permission::CreateInvite
+        | Permission::ManageXp => "Members",
+        Permission::DisconnectMembers | Permission::MoveMembers => "Voice",
+        Permission::ManageRoles
+        | Permission::ManageGuild
+        | Permission::ManageEmojis
+        | Permission::ManageEvents => "Guild",
+        _ => "Channels and messages",
+    };
+    let mut groups: Vec<(&'static str, Vec<Grant>)> =
+        ["Channels and messages", "Members", "Voice", "Guild"]
+            .into_iter()
+            .map(|g| (g, Vec::new()))
+            .collect();
+    for grant in grants(is_owner) {
+        let name = group_of(grant.permission);
+        if let Some((_, v)) = groups.iter_mut().find(|(g, _)| *g == name) {
+            v.push(grant);
+        }
+    }
+    groups.retain(|(_, v)| !v.is_empty());
+    groups
+}
+
 /// Create role, or Save role for `editing`; a blank name sends nothing.
 pub(crate) fn save(
     gateway: &GatewayTx,
@@ -112,6 +142,18 @@ mod tests {
         let v = ids(3);
         assert!(moved_order(&v, v[1], v[1]).is_none());
         assert!(moved_order(&v, Id::from_u128(99), v[0]).is_none());
+    }
+
+    #[test]
+    fn every_grant_is_in_one_group() {
+        let flat: Vec<Permission> = grant_groups(true)
+            .into_iter()
+            .flat_map(|(_, v)| v.into_iter().map(|g| g.permission))
+            .collect();
+        let all: Vec<Permission> = grants(true).into_iter().map(|g| g.permission).collect();
+        assert_eq!(flat.len(), all.len());
+        assert!(all.iter().all(|p| flat.contains(p)));
+        assert_eq!(grant_groups(true).len(), 4);
     }
 
     #[test]

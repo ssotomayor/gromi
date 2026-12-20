@@ -1,0 +1,28 @@
+/* Create channel (features/create_channel.rs); its frame, choices and stepper are form_kit.css. */
+.dxf-cc-dialog { width: 860px; max-width: 94vw; max-height: 94vh; }
+.dxf-cc-head-icon { width: 40px; height: 40px; border-radius: 12px; }
+.dxf-cc-body { flex: 1; min-height: 0; display: flex; gap: 18px; overflow-y: auto; }
+.dxf-cc-form { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 18px; padding: 20px 24px; }
+.dxf-cc-aside { width: 260px; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 20px 20px 20px 0; }
+.dxf-cc-name { position: relative; display: flex; align-items: center; gap: 8px; }
+.dxf-cc-prefix { position: absolute; left: 11px; color: var(--text-dim); display: flex; pointer-events: none; }
+.dxf-cc-prefix + .dxf-cc-name-input { padding-left: 34px; }
+.dxf-cc-name-input { flex: 1; min-width: 0; }
+.dxf-cc-emoji { position: relative; flex: none; display: flex; align-items: center; }
+.dxf-cc-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dxf-cc-ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dxf-cc-styles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.dxf-cc-style { flex-direction: column; align-items: stretch; gap: 8px; }
+.dxf-cc-divider { display: flex; align-items: center; gap: 8px; min-width: 0; width: 100%; }
+.dxf-cc-divider-text {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(11px * var(--ui-scale, 1));
+  font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-dim);
+}
+.dxf-cc-rule { flex: 1; min-width: 12px; height: 1px; background-color: var(--border-strong); }
+.dxf-cc-list { display: flex; flex-direction: column; gap: 2px; padding: 8px; border-radius: 14px; border: 1px solid var(--edge-strong); background-color: var(--panel); }
+.dxf-cc-row { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; border-radius: 8px; color: var(--text-muted); font-size: calc(13.5px * var(--ui-scale, 1)); }
+.dxf-cc-fresh { color: var(--text); background-color: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+@media (max-width: 760px) {
+  .dxf-cc-body { flex-direction: column; gap: 0; }
+  .dxf-cc-aside { width: auto; padding: 0 24px 18px; }
+}

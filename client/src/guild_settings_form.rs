@@ -14,6 +14,8 @@ pub(crate) const EMOJI_TOO_LARGE: &str = "That image is over 256 KB.";
 pub(crate) const NAME_MAX_CHARS: usize = 64;
 pub(crate) const DESCRIPTION_MAX_CHARS: usize = 280;
 pub(crate) const RULES_MAX_CHARS: usize = crate::protocol::MAX_RULES_CHARS;
+#[cfg(any(feature = "ui", test))]
+const LEVEL_TWO_XP: u64 = 10;
 /// The Moderation tab's audit log shows the newest this many.
 pub(crate) const AUDIT_SHOWN: usize = 50;
 
@@ -30,7 +32,37 @@ pub enum GuildTab {
     Soundboard,
 }
 
+/// The menu's groups, in order; a tab the member may not use is left out of its group.
+#[cfg(any(feature = "ui", test))]
+pub(crate) const MENU: [(&str, [Option<GuildTab>; 3]); 3] = [
+    (
+        "Guild",
+        [
+            Some(GuildTab::Overview),
+            Some(GuildTab::Access),
+            Some(GuildTab::Roles),
+        ],
+    ),
+    (
+        "Community",
+        [Some(GuildTab::Moderation), Some(GuildTab::Leveling), None],
+    ),
+    (
+        "Expression",
+        [Some(GuildTab::Emoji), Some(GuildTab::Soundboard), None],
+    ),
+];
+
 impl GuildTab {
+    /// Nothing in these tabs is held for Save: each change is sent when it is made.
+    #[cfg(any(feature = "ui", test))]
+    pub(crate) fn applies_at_once(self) -> bool {
+        matches!(
+            self,
+            GuildTab::Roles | GuildTab::Emoji | GuildTab::Soundboard
+        )
+    }
+
     pub(crate) fn label(self) -> &'static str {
         match self {
             GuildTab::Overview => "Overview",
@@ -40,6 +72,18 @@ impl GuildTab {
             GuildTab::Roles => "Roles",
             GuildTab::Emoji => "Emoji",
             GuildTab::Soundboard => "Soundboard",
+        }
+    }
+
+    /// The desktop dialog's line under the title: its "Applies at once" chip says
+    /// what Android's `heading` still has to spell out.
+    #[cfg(any(feature = "ui", test))]
+    pub(crate) fn blurb(self) -> &'static str {
+        match self {
+            GuildTab::Roles => "The order of roles and what each may do.",
+            GuildTab::Emoji => "Custom emoji for this guild.",
+            GuildTab::Soundboard => "Short sounds people in voice can play.",
+            other => other.heading().1,
         }
     }
 
@@ -119,6 +163,23 @@ pub(crate) fn tabs(can: Abilities) -> Vec<GuildTab> {
         tabs.push(GuildTab::Soundboard);
     }
     tabs
+}
+
+/// `tabs` as the menu shows them: grouped, each group only with what is left in it.
+#[cfg(any(feature = "ui", test))]
+pub(crate) fn menu(allowed: &[GuildTab]) -> Vec<(&'static str, Vec<GuildTab>)> {
+    MENU.iter()
+        .map(|(group, tabs)| {
+            let kept: Vec<_> = tabs
+                .iter()
+                .flatten()
+                .copied()
+                .filter(|t| allowed.contains(t))
+                .collect();
+            (*group, kept)
+        })
+        .filter(|(_, tabs)| !tabs.is_empty())
+        .collect()
 }
 
 /// The dialog's opening: the invite code, the audit log, and the bans for whoever may lift them.
@@ -217,6 +278,10 @@ pub(crate) fn changes(g: &Guild, limits: &ServerLimits, d: &Draft) -> Changes {
     // Compared through the same filter the server will apply, so re-ordering a
     // tier list into the order it already had does not read as an edit.
     let leveling_now = crate::protocol::sanitize_leveling(d.leveling.clone());
+    // The member-list order is sent the moment it is picked (`sort_members`), so
+    // it never counts as unsaved; Save still carries the draft's, the newest.
+    let mut leveling_held = leveling_now.clone();
+    leveling_held.member_sort = g.leveling.member_sort;
     Changes {
         name_empty: name.is_empty(),
         profile: name_changed
@@ -227,7 +292,7 @@ pub(crate) fn changes(g: &Guild, limits: &ServerLimits, d: &Draft) -> Changes {
         retention: retention_now != limits.message_retention(g.retention_days),
         gate: d.gate != g.join_gate || rules_now != g.rules,
         panic: d.panic_mode != g.panic_mode,
-        leveling: leveling_now != g.leveling,
+        leveling: leveling_held != g.leveling,
         name,
         description,
         icon: d.icon.clone(),
@@ -312,6 +377,14 @@ impl Changes {
     }
 }
 
+/// The member-list order as the dialog sets it: the draft follows, or a later
+/// Save would send the old order back.
+#[cfg(any(feature = "ui", test))]
+pub(crate) fn sort_members(g: &Guild, draft: &mut Leveling, next: MemberSort) -> ClientMessage {
+    draft.member_sort = next;
+    member_sort(g, next)
+}
+
 /// The Roles tab's member-list order applies at once, from what is saved.
 pub(crate) fn member_sort(g: &Guild, next: MemberSort) -> ClientMessage {
     let mut saved = g.leveling.clone();
@@ -357,11 +430,161 @@ pub(crate) fn next_tier(tiers: &[crate::protocol::LevelTier]) -> crate::protocol
     }
 }
 
-/// The audit log as shown: newest first, at most `AUDIT_SHOWN`.
+/// The announcement as the server would post it for `who` reaching the first rank
+/// (or level 2 without ranks): the same formatter, on the draft as it would be saved.
+#[cfg(any(feature = "ui", test))]
+pub(crate) fn level_up_preview(draft: &Leveling, who: &str) -> String {
+    let l = crate::protocol::sanitize_leveling(draft.clone());
+    let xp = l.tiers.first().map(|t| t.xp).unwrap_or(LEVEL_TWO_XP);
+    l.level_up_text(who, xp)
+}
+
+/// The audit log as Android shows it: newest first, at most `AUDIT_SHOWN`.
+#[cfg(feature = "ffi")]
 pub(crate) fn audit_shown(s: &AppState, guild: Id) -> Vec<crate::protocol::AuditEntry> {
     s.audit_logs
         .get(&guild)
         .map(|log| log.iter().rev().take(AUDIT_SHOWN).cloned().collect())
+        .unwrap_or_default()
+}
+
+/// An audit entry as the table shows it: every part already in words.
+#[cfg(any(feature = "ui", test))]
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) struct AuditRow {
+    pub actor: String,
+    pub actor_key: String,
+    pub action: String,
+    pub label: &'static str,
+    pub target: String,
+    pub detail: String,
+    pub at_ms: i64,
+}
+
+/// The readable name of an action code; one the client doesn't know shows as itself.
+#[cfg(any(feature = "ui", test))]
+pub(crate) fn audit_label(action: &str, detail: &str) -> Option<&'static str> {
+    Some(match action {
+        "kick" => "Kicked",
+        "ban" => "Banned",
+        "unban" => "Lifted the ban on",
+        "set_panic_mode" if detail == "false" => "Turned lockdown off",
+        "set_panic_mode" => "Turned lockdown on",
+        "auto_panic" => "Lockdown turned itself on",
+        "set_join_gate" => "Changed what new members must do",
+        "channel_access" => "Changed who can see",
+        "move_voice" => "Moved between voice channels",
+        "disconnect_voice" => "Disconnected from voice",
+        _ => return None,
+    })
+}
+
+/// Who did it, to whom and how, resolved against what this client holds; a key or
+/// channel it no longer knows falls back to its short form.
+#[cfg(any(feature = "ui", test))]
+pub(crate) fn audit_row(s: &AppState, guild: Id, e: &crate::protocol::AuditEntry) -> AuditRow {
+    let channel = |id: &str| -> Option<String> {
+        let id: Id = id.trim().parse().ok()?;
+        let c = s
+            .channels
+            .iter()
+            .find(|c| c.id == id && c.guild_id == guild)?;
+        Some(channel_name(c))
+    };
+    let person = |key: &str| -> String {
+        if crate::protocol::is_canonical_pubkey(key) {
+            s.display_name(key)
+        } else {
+            key.to_string()
+        }
+    };
+    let actor = if e.actor_pubkey.is_empty() {
+        crate::i18n::label("The server").to_string()
+    } else {
+        person(&e.actor_pubkey)
+    };
+    let target = match e.action.as_str() {
+        // Logged by name, so a later rename shows the name it had then.
+        "channel_access" => s
+            .channels
+            .iter()
+            .find(|c| c.guild_id == guild && c.name == e.target)
+            .map(channel_name)
+            .unwrap_or_else(|| format!("#{}", e.target)),
+        _ if e.target.is_empty() => String::new(),
+        _ => person(&e.target),
+    };
+    let detail = match e.action.as_str() {
+        "move_voice" => match e.detail.split_once("->") {
+            Some((from, to)) => format!(
+                "{} → {}",
+                channel(from).unwrap_or_else(|| crate::identity::truncate_pubkey(from.trim())),
+                channel(to).unwrap_or_else(|| crate::identity::truncate_pubkey(to.trim())),
+            ),
+            None => e.detail.clone(),
+        },
+        "set_join_gate" => match e.detail.as_str() {
+            "Open" => crate::i18n::label("Join freely").to_string(),
+            "Rules" => crate::i18n::label("Accept rules").to_string(),
+            "Pow" => crate::i18n::label("Solve a challenge").to_string(),
+            "RulesAndPow" => crate::i18n::label("Rules and challenge").to_string(),
+            other => other.to_string(),
+        },
+        "set_panic_mode" => String::new(),
+        _ => e.detail.clone(),
+    };
+    AuditRow {
+        actor,
+        actor_key: e.actor_pubkey.clone(),
+        label: audit_label(&e.action, &e.detail).unwrap_or(""),
+        action: e.action.clone(),
+        target,
+        detail,
+        at_ms: e.at_ms,
+    }
+}
+
+#[cfg(any(feature = "ui", test))]
+fn channel_name(c: &crate::protocol::Channel) -> String {
+    match c.kind {
+        crate::protocol::ChannelKind::Voice => format!("🔊 {}", c.name),
+        _ => format!("#{}", c.name),
+    }
+}
+
+/// The filter's choices: each action present, once, newest first.
+#[cfg(any(feature = "ui", test))]
+pub(crate) fn audit_kinds(entries: &[crate::protocol::AuditEntry]) -> Vec<String> {
+    let mut kinds: Vec<String> = Vec::new();
+    for e in entries {
+        if !kinds.contains(&e.action) {
+            kinds.push(e.action.clone());
+        }
+    }
+    kinds
+}
+
+/// "3 min ago" and so on; past a week, the date.
+#[cfg(any(feature = "ui", test))]
+pub(crate) fn ago(at_ms: i64, now_ms: i64) -> String {
+    let secs = (now_ms - at_ms).max(0) / 1000;
+    match secs {
+        0..60 => crate::i18n::text("just now", &[]),
+        60..3600 => crate::i18n::text("{0} min ago", &[(secs / 60).to_string()]),
+        3600..86_400 => crate::i18n::text("{0} h ago", &[(secs / 3600).to_string()]),
+        86_400..604_800 => crate::i18n::text("{0} d ago", &[(secs / 86_400).to_string()]),
+        _ => full_date(at_ms),
+    }
+}
+
+#[cfg(any(feature = "ui", test))]
+pub(crate) fn full_date(at_ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(at_ms)
+        .map(|t| {
+            t.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M")
+                .to_string()
+        })
         .unwrap_or_default()
 }
 
@@ -397,6 +620,31 @@ pub(crate) fn emoji_image(bytes: &[u8], mime: Option<String>) -> Result<String, 
         .filter(|m| m.starts_with("image/"))
         .unwrap_or_else(|| "image/png".to_string());
     Ok(crate::chat_image::data_url(&mime, bytes))
+}
+
+/// A first guess at an emoji's name from its file: `Party Parrot.gif` → `party_parrot`.
+#[cfg(any(feature = "ui", test))]
+pub(crate) fn emoji_name_from_file(file_name: &str) -> String {
+    let stem = file_name.rsplit_once('.').map_or(file_name, |(s, _)| s);
+    let mut out = String::new();
+    for c in stem.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            out.push(c);
+        } else if !out.ends_with('_') && !out.is_empty() {
+            out.push('_');
+        }
+    }
+    let out = out.trim_end_matches('_');
+    out.chars()
+        .take(crate::protocol::MAX_SHORTCODE_LEN)
+        .collect()
+}
+
+/// Search in Emoji and Soundboard: by name, ignoring case and colons.
+#[cfg(any(feature = "ui", test))]
+pub(crate) fn name_matches(name: &str, query: &str) -> bool {
+    let q = query.trim().trim_matches(':').to_lowercase();
+    q.is_empty() || name.to_lowercase().contains(&q)
 }
 
 pub(crate) fn add_emoji(
@@ -496,6 +744,159 @@ mod tests {
         ));
         d.name = "   ".into();
         assert!(changes(&g, &limits, &d).messages(g.id).is_empty());
+    }
+
+    #[test]
+    fn what_applies_at_once_never_counts_as_unsaved() {
+        let mut g = guild();
+        let limits = ServerLimits::default();
+        let mut d = Draft::of(&g, &limits);
+        let sent = sort_members(&g, &mut d.leveling, MemberSort::Rank);
+        assert!(matches!(
+            &sent,
+            ClientMessage::SetGuildLeveling { leveling, .. }
+                if leveling.member_sort == MemberSort::Rank && leveling.per_message == g.leveling.per_message
+        ));
+        // Before the server's echo and after it.
+        assert!(!changes(&g, &limits, &d).dirty());
+        g.leveling.member_sort = MemberSort::Rank;
+        assert!(!changes(&g, &limits, &d).dirty());
+
+        d.leveling.per_message += 1;
+        let c = changes(&g, &limits, &d);
+        assert!(c.unsaved(GuildTab::Leveling));
+        assert!(matches!(
+            &c.messages(g.id)[0],
+            ClientMessage::SetGuildLeveling { leveling, .. } if leveling.member_sort == MemberSort::Rank
+        ));
+        d.description = "x".into();
+        d.private = true;
+        d.retention = "7".into();
+        d.panic_mode = true;
+        let c = changes(&g, &limits, &d);
+        for tab in [GuildTab::Roles, GuildTab::Emoji, GuildTab::Soundboard] {
+            assert!(tab.applies_at_once() && !c.unsaved(tab), "{tab:?}");
+        }
+        for tab in [
+            GuildTab::Overview,
+            GuildTab::Access,
+            GuildTab::Moderation,
+            GuildTab::Leveling,
+        ] {
+            assert!(!tab.applies_at_once() && c.unsaved(tab), "{tab:?}");
+        }
+    }
+
+    #[test]
+    fn the_menu_groups_only_what_the_member_may_use() {
+        let all = [
+            GuildTab::Overview,
+            GuildTab::Access,
+            GuildTab::Moderation,
+            GuildTab::Leveling,
+            GuildTab::Roles,
+            GuildTab::Emoji,
+            GuildTab::Soundboard,
+        ];
+        let m = menu(&all);
+        assert_eq!(
+            m.iter().map(|(g, _)| *g).collect::<Vec<_>>(),
+            ["Guild", "Community", "Expression"]
+        );
+        assert_eq!(
+            m[0].1,
+            [GuildTab::Overview, GuildTab::Access, GuildTab::Roles]
+        );
+        assert_eq!(menu(&[GuildTab::Roles]), [("Guild", vec![GuildTab::Roles])]);
+    }
+
+    #[test]
+    fn the_announcement_preview_fills_the_tokens() {
+        let mut l = Leveling {
+            level_up_message: "{user} is now {rankEmoji} {rank}".into(),
+            ..Default::default()
+        };
+        l.tiers.push(crate::protocol::LevelTier {
+            emoji: "🌱".into(),
+            xp: 10,
+            name: "Sprout".into(),
+            color: None,
+        });
+        assert_eq!(level_up_preview(&l, "ana"), "@ana is now 🌱 Sprout");
+        l.level_up_message = "  ".into();
+        assert!(level_up_preview(&l, "ana").starts_with("Congratulations @ana"));
+    }
+
+    #[test]
+    fn a_file_name_becomes_an_emoji_name_and_search_ignores_case() {
+        assert_eq!(emoji_name_from_file("Party Parrot.gif"), "party_parrot");
+        assert_eq!(emoji_name_from_file("--x--.png"), "x");
+        assert_eq!(
+            emoji_name_from_file(&format!("{}.png", "a".repeat(40))).len(),
+            crate::protocol::MAX_SHORTCODE_LEN
+        );
+        assert!(name_matches("party_parrot", ":Parrot"));
+        assert!(name_matches("airhorn", " "));
+        assert!(!name_matches("airhorn", "laugh"));
+    }
+
+    #[test]
+    fn the_audit_log_reads_as_words() {
+        let gid = Id::from_u128(1);
+        let mut s = AppState::empty();
+        let voice: crate::protocol::Channel = serde_json::from_value(serde_json::json!({
+            "id": Id::from_u128(7), "guild_id": gid, "name": "Chill", "kind": "voice", "position": 0
+        }))
+        .unwrap();
+        let text: crate::protocol::Channel = serde_json::from_value(serde_json::json!({
+            "id": Id::from_u128(8), "guild_id": gid, "name": "reglas", "kind": "text", "position": 1
+        }))
+        .unwrap();
+        s.channels = vec![voice.clone(), text];
+        let mover = "a".repeat(64);
+        let entry = |action: &str, target: &str, detail: &str| crate::protocol::AuditEntry {
+            at_ms: 1,
+            actor_pubkey: mover.clone(),
+            action: action.into(),
+            target: target.into(),
+            detail: detail.into(),
+        };
+        let gone = Id::from_u128(9);
+        let moved = audit_row(
+            &s,
+            gid,
+            &entry(
+                "move_voice",
+                &"b".repeat(64),
+                &format!("{} -> {gone}", voice.id),
+            ),
+        );
+        assert_eq!(moved.label, "Moved between voice channels");
+        assert!(moved.detail.starts_with("🔊 Chill → "), "{}", moved.detail);
+        assert!(!moved.detail.contains(&gone.to_string()));
+        assert!(moved.actor.len() < 64 && moved.target.len() < 64);
+
+        let access = audit_row(&s, gid, &entry("channel_access", "reglas", "roles"));
+        assert_eq!(
+            (access.label, access.target.as_str()),
+            ("Changed who can see", "#reglas")
+        );
+        assert_eq!(
+            audit_row(&s, gid, &entry("set_panic_mode", "", "false")).label,
+            "Turned lockdown off"
+        );
+        assert_eq!(audit_row(&s, gid, &entry("future_thing", "", "")).label, "");
+        assert_eq!(
+            audit_kinds(&[
+                entry("kick", "", ""),
+                entry("ban", "", ""),
+                entry("kick", "", "")
+            ]),
+            ["kick", "ban"]
+        );
+        assert_eq!(ago(0, 30_000), "just now");
+        assert_eq!(ago(0, 5 * 60_000), "5 min ago");
+        assert_eq!(ago(0, 3 * 86_400_000), "3 d ago");
     }
 
     #[test]
