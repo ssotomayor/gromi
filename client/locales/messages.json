@@ -2150,7 +2150,7 @@
   "简体中文": ["简体中文", "简体中文", "简体中文", "简体中文"],
   "日本語": ["日本語", "日本語", "日本語", "日本語"],
   "Voice channel": ["Canal de voz", "Canal de voz", "语音频道", "ボイスチャンネル"],
-  "Community": ["Comunidad", "Comunidade", "社区", "コミュニティ"],
+  "Community": ["Convivencia", "Convivência", "社群互动", "交流"],
   "Message sounds": ["Sonidos de mensajes", "Sons de mensagens", "消息提示音", "メッセージ音"],
   "Call sounds": ["Sonidos de llamadas", "Sons de chamadas", "通话提示音", "通話音"],
   "Connection sounds": ["Sonidos de conexión", "Sons de conexão", "连接提示音", "接続音"],
@@ -2975,5 +2975,14 @@
   "Discard changes?": ["¿Descartar los cambios?", "Descartar as alterações?", "放弃更改？", "変更を破棄しますか？"],
   "What you changed here hasn't been saved.": ["Lo que cambiaste aquí no se ha guardado.", "O que você mudou aqui não foi salvo.", "你在这里的更改尚未保存。", "ここでの変更はまだ保存されていません。"],
   "Keep editing": ["Seguir editando", "Continuar editando", "继续编辑", "編集を続ける"],
-  "File server address": ["Dirección del servidor de archivos", "Endereço do servidor de arquivos", "文件服务器地址", "ファイルサーバーのアドレス"]
+  "File server address": ["Dirección del servidor de archivos", "Endereço do servidor de arquivos", "文件服务器地址", "ファイルサーバーのアドレス"],
+  "Guild": ["Comunidad", "Comunidade", "社区", "コミュニティ"],
+  "Expression": ["Expresión", "Expressão", "表达", "表現"],
+  "FULL": ["LLENO", "CHEIO", "已满", "満杯"],
+  "{0}, unsaved changes": ["{0}, cambios sin guardar", "{0}, alterações não salvas", "{0}，有未保存的更改", "{0}、未保存の変更あり"],
+  "Unsaved changes in {0}": ["Cambios sin guardar en {0}", "Alterações não salvas em {0}", "{0} 中有未保存的更改", "{0} に未保存の変更があります"],
+  "{0} of {1} used": ["{0} de {1} en uso", "{0} de {1} em uso", "已用 {0}/{1}", "{1} 件中 {0} 件使用中"],
+  "Custom emoji for this guild.": ["Emoji personalizados de esta comunidad.", "Emojis personalizados desta comunidade.", "此社区的自定义表情。", "このコミュニティのカスタム絵文字。"],
+  "Short sounds people in voice can play.": ["Sonidos cortos que se pueden reproducir en voz.", "Sons curtos que quem está na voz pode tocar.", "语音中的人可以播放的短音效。", "ボイスにいる人が再生できる短いサウンド。"],
+  "The order of roles and what each may do.": ["El orden de los roles y lo que puede hacer cada uno.", "A ordem dos cargos e o que cada um pode fazer.", "角色的顺序以及每个角色能做什么。", "ロールの順番と、それぞれができること。"]
 }

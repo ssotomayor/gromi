@@ -9,9 +9,13 @@ Work top to bottom. Paths are from `client/src/`. Commit after each task.
   - *Note:* they exist in `features/form_kit.rs` + `assets/form_kit.css` (`DialogHead`, `Section`, `Switch`, `SaveBar`, `DiscardPrompt`, `icon`). Reused here; the chip, choice cards, stepper, meter and floating bar this dialog adds go into the same kit, so Agents and Edit profile can take them later.
 
 ## 1. Frame and save model
-- [ ] **The dialog:** a header (guild icon, "Guild settings", guild name, ×), and a grouped menu with counts and the unsaved dot (README rule 2).
-- [ ] **Tab header:** a title, a description, an optional "Applies at once" chip, and an optional right-side meter.
-- [ ] **The floating unsaved bar** and the discard-on-close confirm (README rule 3). Remove the old permanent footer. Add a test that at-once actions never make the draft dirty.
+- [x] **The dialog:** a header (guild icon, "Guild settings", guild name, ×), and a grouped menu with counts and the unsaved dot (README rule 2).
+- [x] **Tab header:** a title, a description, an optional "Applies at once" chip, and an optional right-side meter.
+- [x] **The floating unsaved bar** and the discard-on-close confirm (README rule 3). Remove the old permanent footer. Add a test that at-once actions never make the draft dirty.
+  - *Note:* picking a member-list order used to mark Leveling unsaved until the server's echo arrived, because the draft's `member_sort` follows the pick. `changes` now compares Leveling without it (Save still sends the draft's). Test: `what_applies_at_once_never_counts_as_unsaved`.
+  - *Note:* after Save the bar says "Saving…" until the echo makes the form clean, then "Saved." for 2 s; with no echo in 8 s it goes back to the unsaved state.
+  - *Note:* the tab blurbs for Roles, Emoji and Soundboard are shorter on desktop (`GuildTab::blurb`), because the chip says "Applies at once". Android still reads `heading()`, unchanged.
+  - *Note:* the catalogue translates "guild" as "comunidad / comunidade / 社区 / コミュニティ", so the existing, otherwise unused "Community" entry was retranslated ("Convivencia", "Convivência", "社群互动", "交流") to keep the two menu headings apart.
 
 ## 2. Tabs
 - [ ] **Overview:** the name and description card, the banner with the overlapping icon and its buttons, and the live preview column.

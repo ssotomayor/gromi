@@ -30,7 +30,37 @@ pub enum GuildTab {
     Soundboard,
 }
 
+/// The menu's groups, in order; a tab the member may not use is left out of its group.
+#[cfg(any(feature = "ui", test))]
+pub(crate) const MENU: [(&str, [Option<GuildTab>; 3]); 3] = [
+    (
+        "Guild",
+        [
+            Some(GuildTab::Overview),
+            Some(GuildTab::Access),
+            Some(GuildTab::Roles),
+        ],
+    ),
+    (
+        "Community",
+        [Some(GuildTab::Moderation), Some(GuildTab::Leveling), None],
+    ),
+    (
+        "Expression",
+        [Some(GuildTab::Emoji), Some(GuildTab::Soundboard), None],
+    ),
+];
+
 impl GuildTab {
+    /// Nothing in these tabs is held for Save: each change is sent when it is made.
+    #[cfg(any(feature = "ui", test))]
+    pub(crate) fn applies_at_once(self) -> bool {
+        matches!(
+            self,
+            GuildTab::Roles | GuildTab::Emoji | GuildTab::Soundboard
+        )
+    }
+
     pub(crate) fn label(self) -> &'static str {
         match self {
             GuildTab::Overview => "Overview",
@@ -40,6 +70,18 @@ impl GuildTab {
             GuildTab::Roles => "Roles",
             GuildTab::Emoji => "Emoji",
             GuildTab::Soundboard => "Soundboard",
+        }
+    }
+
+    /// The desktop dialog's line under the title: its "Applies at once" chip says
+    /// what Android's `heading` still has to spell out.
+    #[cfg(any(feature = "ui", test))]
+    pub(crate) fn blurb(self) -> &'static str {
+        match self {
+            GuildTab::Roles => "The order of roles and what each may do.",
+            GuildTab::Emoji => "Custom emoji for this guild.",
+            GuildTab::Soundboard => "Short sounds people in voice can play.",
+            other => other.heading().1,
         }
     }
 
@@ -119,6 +161,23 @@ pub(crate) fn tabs(can: Abilities) -> Vec<GuildTab> {
         tabs.push(GuildTab::Soundboard);
     }
     tabs
+}
+
+/// `tabs` as the menu shows them: grouped, each group only with what is left in it.
+#[cfg(any(feature = "ui", test))]
+pub(crate) fn menu(allowed: &[GuildTab]) -> Vec<(&'static str, Vec<GuildTab>)> {
+    MENU.iter()
+        .map(|(group, tabs)| {
+            let kept: Vec<_> = tabs
+                .iter()
+                .flatten()
+                .copied()
+                .filter(|t| allowed.contains(t))
+                .collect();
+            (*group, kept)
+        })
+        .filter(|(_, tabs)| !tabs.is_empty())
+        .collect()
 }
 
 /// The dialog's opening: the invite code, the audit log, and the bans for whoever may lift them.
@@ -217,6 +276,10 @@ pub(crate) fn changes(g: &Guild, limits: &ServerLimits, d: &Draft) -> Changes {
     // Compared through the same filter the server will apply, so re-ordering a
     // tier list into the order it already had does not read as an edit.
     let leveling_now = crate::protocol::sanitize_leveling(d.leveling.clone());
+    // The member-list order is sent the moment it is picked (`sort_members`), so
+    // it never counts as unsaved; Save still carries the draft's, the newest.
+    let mut leveling_held = leveling_now.clone();
+    leveling_held.member_sort = g.leveling.member_sort;
     Changes {
         name_empty: name.is_empty(),
         profile: name_changed
@@ -227,7 +290,7 @@ pub(crate) fn changes(g: &Guild, limits: &ServerLimits, d: &Draft) -> Changes {
         retention: retention_now != limits.message_retention(g.retention_days),
         gate: d.gate != g.join_gate || rules_now != g.rules,
         panic: d.panic_mode != g.panic_mode,
-        leveling: leveling_now != g.leveling,
+        leveling: leveling_held != g.leveling,
         name,
         description,
         icon: d.icon.clone(),
@@ -310,6 +373,14 @@ impl Changes {
         }
         out
     }
+}
+
+/// The member-list order as the dialog sets it: the draft follows, or a later
+/// Save would send the old order back.
+#[cfg(any(feature = "ui", test))]
+pub(crate) fn sort_members(g: &Guild, draft: &mut Leveling, next: MemberSort) -> ClientMessage {
+    draft.member_sort = next;
+    member_sort(g, next)
 }
 
 /// The Roles tab's member-list order applies at once, from what is saved.
@@ -496,6 +567,70 @@ mod tests {
         ));
         d.name = "   ".into();
         assert!(changes(&g, &limits, &d).messages(g.id).is_empty());
+    }
+
+    #[test]
+    fn what_applies_at_once_never_counts_as_unsaved() {
+        let mut g = guild();
+        let limits = ServerLimits::default();
+        let mut d = Draft::of(&g, &limits);
+        let sent = sort_members(&g, &mut d.leveling, MemberSort::Rank);
+        assert!(matches!(
+            &sent,
+            ClientMessage::SetGuildLeveling { leveling, .. }
+                if leveling.member_sort == MemberSort::Rank && leveling.per_message == g.leveling.per_message
+        ));
+        // Before the server's echo and after it.
+        assert!(!changes(&g, &limits, &d).dirty());
+        g.leveling.member_sort = MemberSort::Rank;
+        assert!(!changes(&g, &limits, &d).dirty());
+
+        d.leveling.per_message += 1;
+        let c = changes(&g, &limits, &d);
+        assert!(c.unsaved(GuildTab::Leveling));
+        assert!(matches!(
+            &c.messages(g.id)[0],
+            ClientMessage::SetGuildLeveling { leveling, .. } if leveling.member_sort == MemberSort::Rank
+        ));
+        d.description = "x".into();
+        d.private = true;
+        d.retention = "7".into();
+        d.panic_mode = true;
+        let c = changes(&g, &limits, &d);
+        for tab in [GuildTab::Roles, GuildTab::Emoji, GuildTab::Soundboard] {
+            assert!(tab.applies_at_once() && !c.unsaved(tab), "{tab:?}");
+        }
+        for tab in [
+            GuildTab::Overview,
+            GuildTab::Access,
+            GuildTab::Moderation,
+            GuildTab::Leveling,
+        ] {
+            assert!(!tab.applies_at_once() && c.unsaved(tab), "{tab:?}");
+        }
+    }
+
+    #[test]
+    fn the_menu_groups_only_what_the_member_may_use() {
+        let all = [
+            GuildTab::Overview,
+            GuildTab::Access,
+            GuildTab::Moderation,
+            GuildTab::Leveling,
+            GuildTab::Roles,
+            GuildTab::Emoji,
+            GuildTab::Soundboard,
+        ];
+        let m = menu(&all);
+        assert_eq!(
+            m.iter().map(|(g, _)| *g).collect::<Vec<_>>(),
+            ["Guild", "Community", "Expression"]
+        );
+        assert_eq!(
+            m[0].1,
+            [GuildTab::Overview, GuildTab::Access, GuildTab::Roles]
+        );
+        assert_eq!(menu(&[GuildTab::Roles]), [("Guild", vec![GuildTab::Roles])]);
     }
 
     #[test]

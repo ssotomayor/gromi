@@ -94,7 +94,15 @@ pub fn GuildSettingsDialog(
     let mut upload_note = use_signal(|| None::<String>);
     let mut copied = use_signal(|| false);
     let mut saved = use_signal(|| false);
+    let mut phase = use_signal(|| SavePhase::Idle);
+    let mut asking_discard = use_signal(|| false);
     let mut awaiting_echo = use_signal(|| false);
+
+    use_hook(|| {
+        super::focus::remember_opener();
+        super::focus::focus_first(DIALOG);
+    });
+    use_drop(super::focus::restore_opener);
 
     // What we picked is a data URL; what comes back is a `media:` sentinel for
     // the same bytes, so adopting the echo is what stops the form reading dirty.
@@ -131,10 +139,21 @@ pub fn GuildSettingsDialog(
     let dirty = changes.dirty();
     let name_empty = changes.name_empty;
 
-    let save_all = {
+    // "Saved." shows once the echo makes the form clean, then the bar hides.
+    if !dirty && phase() == SavePhase::Saving {
+        phase.set(SavePhase::Saved);
+        spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            if phase() == SavePhase::Saved {
+                phase.set(SavePhase::Idle);
+            }
+        });
+    }
+
+    let mut save_all = {
         let gateway = gateway.clone();
         let changes = changes.clone();
-        move |_| {
+        move |()| {
             if changes.name_empty {
                 return;
             }
@@ -145,8 +164,40 @@ pub fn GuildSettingsDialog(
                 gateway.send(message);
             }
             saved.set(true);
+            phase.set(SavePhase::Saving);
+            spawn(async move {
+                tokio::time::sleep(SAVE_PATIENCE).await;
+                if phase() == SavePhase::Saving {
+                    phase.set(SavePhase::Idle);
+                }
+            });
         }
     };
+    let reset = use_callback(move |()| {
+        let Some(g) = guild.peek().clone() else { return };
+        let d = Draft::of(&g, &state.peek().server_info.limits);
+        name.set(d.name);
+        description.set(d.description);
+        icon.set(d.icon);
+        banner.set(d.banner);
+        private.set(d.private);
+        retention.set(d.retention);
+        gate.set(d.gate);
+        let mut rules = rules;
+        rules.set(d.rules);
+        leveling.set(d.leveling);
+        panic_mode.set(d.panic_mode);
+        upload_note.set(None);
+        editing_rules.set(false);
+        phase.set(SavePhase::Idle);
+    });
+    let try_close = use_callback(move |()| {
+        if dirty {
+            asking_discard.set(true);
+        } else {
+            on_close.call(());
+        }
+    });
 
     // A short `/image-data/` path, not the base64 original: inlined, a 2 MB
     // banner rode the dialog's first edit and held the whole dialog back.
@@ -154,31 +205,35 @@ pub fn GuildSettingsDialog(
     let banner_preview = banner().and_then(|b| crate::image_assets::media_uri(&state.read(), &b));
     // Only the tabs this member may use: Manage roles alone opens this dialog
     // on its Roles tab, and must not be shown forms the server will refuse.
-    let tabs: Vec<_> = form::tabs(can)
-        .into_iter()
-        .map(|t| {
-            let icon = match t {
-                GuildTab::Overview => crate::features::icons::GEAR,
-                GuildTab::Access => crate::features::icons::SHIELD,
-                GuildTab::Moderation => crate::features::icons::USER_X,
-                GuildTab::Leveling => crate::features::icons::AWARD,
-                GuildTab::Roles => crate::features::icons::USERS,
-                GuildTab::Emoji => crate::features::icons::SMILE,
-                GuildTab::Soundboard => crate::features::icons::SOUNDBOARD,
-            };
-            (t, t.label(), icon, changes.unsaved(t))
-        })
-        .collect();
-    let first_tab = tabs.first().map(|t| t.0).unwrap_or(GuildTab::Overview);
+    let allowed = form::tabs(can);
+    let menu = form::menu(&allowed);
+    let first_tab = allowed.first().copied().unwrap_or(GuildTab::Overview);
     let mut tab = use_signal(move || open_on);
-    let current = if tabs.iter().any(|t| t.0 == tab()) {
+    let current = if allowed.contains(&tab()) {
         tab()
     } else {
         first_tab
     };
-    let (tab_title, tab_blurb) = current.heading();
-    let tab_title = crate::i18n::label(tab_title);
-    let tab_blurb = crate::i18n::label(tab_blurb);
+    let tab_title = crate::i18n::label(current.label());
+    let tab_blurb = crate::i18n::label(current.blurb());
+    let emoji_count = state.read().emojis_of(guild_id).len();
+    let sound_count = state.read().sounds_of(guild_id).len();
+    let meter = |t: GuildTab| match t {
+        GuildTab::Emoji => Some((emoji_count, crate::protocol::MAX_EMOJIS_PER_GUILD)),
+        GuildTab::Soundboard => Some((sound_count, crate::protocol::MAX_SOUNDS_PER_GUILD)),
+        _ => None,
+    };
+    let unsaved_in: Vec<String> = allowed
+        .iter()
+        .filter(|t| changes.unsaved(**t))
+        .map(|t| crate::i18n::label(t.label()).to_string())
+        .collect();
+    let bar = match phase() {
+        _ if dirty && phase() != SavePhase::Saving => Some(BarState::Unsaved),
+        SavePhase::Saving => Some(BarState::Saving),
+        SavePhase::Saved => Some(BarState::Saved),
+        SavePhase::Idle => None,
+    };
     let (sort_value, sort_label) = match g.leveling.member_sort {
         MemberSort::Name => ("name", "By name"),
         MemberSort::Level => ("level", "By level"),
@@ -194,51 +249,82 @@ pub fn GuildSettingsDialog(
         JoinGate::RulesAndPow => "rules_and_pow",
     };
 
+    let guild_picture = {
+        let src = g.icon_image.as_deref().and_then(|i| crate::image_assets::media_uri(&state.read(), i));
+        let tint = crate::identity::signature_accent(&g.id.to_string());
+        rsx! {
+            span { class: "dxf-gs-picture", style: "color: {tint}; background-color: color-mix(in srgb, {tint} 16%, transparent);",
+                if let Some(src) = src {
+                    img { src: "{src}", alt: "" }
+                } else {
+                    {g.icon.clone().unwrap_or_else(|| super::guilds::initials(&g.name))}
+                }
+            }
+        }
+    };
+
     rsx! {
         div {
-            class: "dxf-sheet-backdrop dxf-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6",
-            onclick: move |_| on_close.call(()),
+            class: "dxf-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/50",
+            onclick: move |_| try_close.call(()),
+            super::form_kit::KitStyle {}
+            style { {include_str!("../../assets/guild_settings.css")} }
             div {
+                id: DIALOG,
                 // Fixed, not shrink-wrapped, so switching tabs moves nothing.
-                class: "dxf-sheet dxf-modal-in w-[820px] h-[600px] max-w-full max-h-full flex flex-col bg-[var(--panel-solid)] border border-[var(--border)] rounded-lg shadow-xl overflow-hidden",
+                class: "dxf-sheet dxf-modal-in dxf-kit-dialog dxf-gs-dialog",
                 role: "dialog",
                 aria_modal: "true",
+                aria_labelledby: "dxf-gs-title",
+                "data-dxf-steady": "true",
                 onclick: move |e| e.stop_propagation(),
-                div { class: "dxf-sheet-heading px-4 py-3 border-b border-[var(--border)] flex items-center shrink-0",
-                    h3 { class: "text-sm font-medium text-[var(--accent-strong)] flex-1 truncate", {crate::i18n::text("Guild settings — {0}", std::slice::from_ref(&(g . name)))} }
-                    button {
-                        class: "text-[var(--text-dim)] hover:text-[var(--text)] text-lg leading-none",
-                        onclick: move |_| on_close.call(()),
-                        "✕"
+                onkeydown: move |e| {
+                    if super::focus::trap(&e, DIALOG) {
+                        try_close.call(());
                     }
+                },
+                super::form_kit::DialogHead {
+                    title_id: "dxf-gs-title",
+                    title: crate::i18n::text("Guild settings", &[]),
+                    sub: g.name.clone(),
+                    picture: guild_picture,
+                    on_close: move |_| try_close.call(()),
                 }
-                div { class: "dxf-sheet-body flex-1 flex min-h-0",
-                    div { class: "dxf-sheet-nav w-48 shrink-0 border-r border-[var(--border)] bg-[var(--panel2)] p-2 flex flex-col gap-0.5 overflow-y-auto",
-                        for (t, label, icon, unsaved) in tabs.iter().copied() {
-                            {
-                                let selected = current == t;
-                                let cls = if selected {
-                                    "relative w-full h-9 px-2.5 flex items-center gap-2 rounded-lg text-left text-[13px] font-medium bg-[var(--panel-solid)] text-[var(--text)]"
-                                } else {
-                                    "relative w-full h-9 px-2.5 flex items-center gap-2 rounded-lg text-left text-[13px] text-[var(--text-dim)] hover:text-[var(--text-muted)] hover:bg-white/[0.03] transition-colors"
-                                };
-                                rsx! {
-                                    button {
-                                        key: "{label}",
-                                        class: "{cls}",
-                                        onclick: move |_| tab.set(t),
-                                        if selected {
-                                            span {
-                                                class: "absolute",
-                                                style: "left:-8px; top:50%; transform:translateY(-50%); width:3px; height:18px; border-radius:0 3px 3px 0; background: var(--accent);",
-                                            }
-                                        }
-                                        span { class: "block w-4 h-4 shrink-0", dangerous_inner_html: icon }
-                                        span { class: "flex-1 truncate", {crate::i18n::label(label)} }
-                                        if unsaved {
-                                            span {
-                                                class: "w-1.5 h-1.5 rounded-full shrink-0 bg-[var(--warn)]",
-                                                title: crate::i18n::text("Unsaved changes here", &[]),
+                div { class: "dxf-gs-body",
+                    nav { class: "dxf-gs-nav", aria_label: crate::i18n::text("Guild settings", &[]),
+                        for (group, tabs) in menu.iter().cloned() {
+                            div { key: "{group}", class: "dxf-gs-group",
+                                div { class: "dxf-kit-overline dxf-gs-group-title", {crate::i18n::label(group)} }
+                                for t in tabs.iter().copied() {
+                                    {
+                                        let label = crate::i18n::label(t.label()).to_string();
+                                        let count = meter(t).map(|(n, max)| if n >= max {
+                                            crate::i18n::text("FULL", &[])
+                                        } else {
+                                            format!("{n}/{max}")
+                                        });
+                                        let full = meter(t).is_some_and(|(n, max)| n >= max);
+                                        let unsaved = changes.unsaved(t);
+                                        rsx! {
+                                            button {
+                                                key: "{label}",
+                                                r#type: "button",
+                                                class: "dxf-gs-nav-item",
+                                                aria_current: if current == t { "page" } else { "false" },
+                                                aria_label: if unsaved { crate::i18n::text("{0}, unsaved changes", std::slice::from_ref(&label)) } else { label.clone() },
+                                                title: "{label}",
+                                                onclick: move |_| tab.set(t),
+                                                {super::form_kit::icon(tab_icon(t))}
+                                                span { class: "dxf-gs-nav-label", "{label}" }
+                                                if let Some(count) = count {
+                                                    span { class: if full { "dxf-gs-nav-count dxf-gs-full" } else { "dxf-gs-nav-count" }, "{count}" }
+                                                }
+                                                if unsaved {
+                                                    span {
+                                                        class: "dxf-gs-dot",
+                                                        title: crate::i18n::text("Unsaved changes here", &[]),
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -246,9 +332,22 @@ pub fn GuildSettingsDialog(
                             }
                         }
                     }
-                    div { class: "flex-1 min-w-0 overflow-y-auto p-4",
-                        h3 { class: "dxf-display text-[17px] font-bold tracking-tight text-[var(--text)]", "{tab_title}" }
-                        p { class: "mt-0.5 mb-4 text-[12.5px] text-[var(--text-dim)]", "{tab_blurb}" }
+                    div { class: "dxf-gs-main",
+                        div { class: "dxf-gs-tab-head",
+                            div { class: "dxf-gs-tab-text",
+                                div { class: "dxf-gs-tab-title-row",
+                                    h3 { class: "dxf-kit-display dxf-gs-tab-title", "{tab_title}" }
+                                    if current.applies_at_once() {
+                                        AtOnceChip {}
+                                    }
+                                }
+                                p { class: "dxf-kit-help", "{tab_blurb}" }
+                            }
+                            if let Some((n, max)) = meter(current) {
+                                Meter { n, max }
+                            }
+                        }
+                        div { class: "dxf-gs-scroll",
                         div { class: "space-y-4 [&>*:first-child]:border-t-0 [&>*:first-child]:pt-0",
                             if current == GuildTab::Overview {
                                 div {
@@ -569,10 +668,8 @@ pub fn GuildSettingsDialog(
                                                     "rank" => MemberSort::Rank,
                                                     _ => MemberSort::Name,
                                                 };
-                                                // The draft follows, or Save would send the old order back.
-                                                leveling.write().member_sort = next;
                                                 if let Some(g) = guild() {
-                                                    gw_sort.send(form::member_sort(&g, next));
+                                                    gw_sort.send(form::sort_members(&g, &mut leveling.write(), next));
                                                 }
                                             },
                                             option { value: "name", {crate::i18n::text("By name", &[])} }
@@ -598,28 +695,117 @@ pub fn GuildSettingsDialog(
                                 crate::features::soundboard::SoundSettings { guild_id }
                             }
                         }
-                    }
-                }
-                div { class: "px-3 py-2.5 border-t border-[var(--border)] flex items-center gap-2 shrink-0",
-                    span { class: "text-[10px] text-[var(--text-dim)] flex-1",
-                        if dirty {
-                            {crate::i18n::text("Unsaved changes.", &[])}
-                        } else if saved() {
-                            {crate::i18n::text("Saved.", &[])}
+                        }
+                        if let Some(bar) = bar {
+                            div { class: "dxf-gs-float", role: "status",
+                                match bar {
+                                    BarState::Unsaved => rsx! {
+                                        span { class: "dxf-gs-dot" }
+                                        span { class: "dxf-gs-float-text",
+                                            if name_empty {
+                                                span { class: "dxf-kit-error", {crate::i18n::text("A guild needs a name.", &[])} }
+                                            } else {
+                                                {crate::i18n::text("Unsaved changes in {0}", &[unsaved_in.join(", ")])}
+                                            }
+                                        }
+                                        button {
+                                            r#type: "button",
+                                            class: "dxf-btn-quiet",
+                                            onclick: move |_| reset.call(()),
+                                            {crate::i18n::text("Discard", &[])}
+                                        }
+                                        button {
+                                            r#type: "button",
+                                            class: "dxf-cta",
+                                            disabled: name_empty,
+                                            onclick: move |_| save_all(()),
+                                            {super::form_kit::icon(super::icons::CHECK)}
+                                            {crate::i18n::text("Save changes", &[])}
+                                        }
+                                    },
+                                    BarState::Saving => rsx! {
+                                        span { class: "dxf-gs-float-text", {crate::i18n::text("Saving…", &[])} }
+                                    },
+                                    BarState::Saved => rsx! {
+                                        span { class: "dxf-gs-saved", {super::form_kit::icon(super::icons::CHECK)} }
+                                        span { class: "dxf-gs-float-text", {crate::i18n::text("Saved.", &[])} }
+                                    },
+                                }
+                            }
                         }
                     }
-                    button {
-                        class: "dxf-btn-quiet",
-                        onclick: move |_| on_close.call(()),
-                        if dirty { {crate::i18n::text("Discard", &[])} } else { {crate::i18n::text("Close", &[])} }
-                    }
-                    button {
-                        class: "dxf-cta",
-                        disabled: !dirty || name_empty,
-                        onclick: save_all,
-                        {crate::i18n::text("Save changes", &[])}
+                }
+                if asking_discard() {
+                    super::form_kit::DiscardPrompt {
+                        on_keep: move |_| {
+                            asking_discard.set(false);
+                            super::focus::focus_first(DIALOG);
+                        },
+                        on_discard: move |_| {
+                            asking_discard.set(false);
+                            on_close.call(());
+                        },
                     }
                 }
+            }
+        }
+    }
+}
+
+const DIALOG: &str = "dxf-gs-dialog";
+/// How long "Saving…" waits for the echo before the bar goes back to unsaved.
+const SAVE_PATIENCE: std::time::Duration = std::time::Duration::from_secs(8);
+
+#[derive(Clone, Copy, PartialEq)]
+enum SavePhase {
+    Idle,
+    Saving,
+    Saved,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum BarState {
+    Unsaved,
+    Saving,
+    Saved,
+}
+
+fn tab_icon(t: GuildTab) -> &'static str {
+    use super::icons;
+    match t {
+        GuildTab::Overview => icons::GEAR,
+        GuildTab::Access => icons::SHIELD,
+        GuildTab::Moderation => icons::USER_X,
+        GuildTab::Leveling => icons::AWARD,
+        GuildTab::Roles => icons::USERS,
+        GuildTab::Emoji => icons::SMILE,
+        GuildTab::Soundboard => icons::SOUNDBOARD,
+    }
+}
+
+/// Marks a tab or card whose changes are sent when made, not with Save.
+#[component]
+pub(crate) fn AtOnceChip() -> Element {
+    rsx! {
+        span { class: "dxf-gs-chip", {super::form_kit::icon(super::icons::CLOCK)} {crate::i18n::text("Applies at once", &[])} }
+    }
+}
+
+#[component]
+pub(crate) fn Meter(n: usize, max: usize) -> Element {
+    let full = n >= max;
+    let pct = (n * 100).checked_div(max).map_or(100, |p| p.min(100));
+    rsx! {
+        div { class: if full { "dxf-gs-meter dxf-gs-full" } else { "dxf-gs-meter" },
+            span { class: "dxf-gs-meter-text", "{n}/{max}" }
+            span {
+                class: "dxf-gs-meter-track",
+                role: "meter",
+                aria_valuemin: "0",
+                aria_valuemax: "{max}",
+                aria_valuenow: "{n}",
+                aria_label: crate::i18n::text("{0} of {1} used", &[n.to_string(), max.to_string()]),
+                span { class: "dxf-gs-meter-fill", style: "width: {pct}%;" }
             }
         }
     }
