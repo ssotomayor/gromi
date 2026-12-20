@@ -173,7 +173,9 @@ pub fn GuildSettingsDialog(
         }
     };
     let reset = use_callback(move |()| {
-        let Some(g) = guild.peek().clone() else { return };
+        let Some(g) = guild.peek().clone() else {
+            return;
+        };
         drafts.set(Draft::of(&g, &state.peek().server_info.limits));
         upload_note.set(None);
         editing_rules.set(false);
@@ -466,7 +468,8 @@ fn OverviewTab(
     let members = state.read().members_of(guild_id).len();
     let name_count = name().chars().count();
     let description_count = description().chars().count();
-    let mut pick_note = move |(url, note): (Option<String>, Option<String>), target: Signal<Option<String>>| {
+    let mut pick_note = move |(url, note): (Option<String>, Option<String>),
+                              target: Signal<Option<String>>| {
         upload_note.set(note);
         if url.is_some() {
             let mut target = target;
@@ -635,17 +638,26 @@ fn AccessTab(guild_id: Id, drafts: Drafts, editing_rules: Signal<bool>) -> Eleme
             JoinGate::Rules => ChoiceOption {
                 icon: super::icons::CHECK_CIRCLE,
                 title: crate::i18n::text("Accept rules", &[]),
-                help: crate::i18n::text("Members see the rules and must accept before joining.", &[]),
+                help: crate::i18n::text(
+                    "Members see the rules and must accept before joining.",
+                    &[],
+                ),
             },
             JoinGate::Pow => ChoiceOption {
                 icon: super::icons::CPU,
                 title: crate::i18n::text("Solve a challenge", &[]),
-                help: crate::i18n::text("Members' devices solve a proof-of-work — slows automated raids.", &[]),
+                help: crate::i18n::text(
+                    "Members' devices solve a proof-of-work — slows automated raids.",
+                    &[],
+                ),
             },
             JoinGate::RulesAndPow => ChoiceOption {
                 icon: super::icons::SHIELD,
                 title: crate::i18n::text("Rules and challenge", &[]),
-                help: crate::i18n::text("Members accept the rules, then their devices solve a proof-of-work.", &[]),
+                help: crate::i18n::text(
+                    "Members accept the rules, then their devices solve a proof-of-work.",
+                    &[],
+                ),
             },
         })
         .collect();

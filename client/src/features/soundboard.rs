@@ -642,7 +642,8 @@ fn SoundTile(guild_id: Id, sound: GuildSound, menu: Signal<Option<Id>>) -> Eleme
     let id = sound.id;
     let ready = crate::voice_controls::blob_of(&state.read(), &sound).is_some();
     let adder = state.read().display_name(&sound.added_by);
-    let line = crate::features::guild_settings::provenance(&sound.added_by, &adder, sound.created_ms);
+    let line =
+        crate::features::guild_settings::provenance(&sound.added_by, &adder, sound.created_ms);
     let menu_open = menu() == Some(id);
     let menu_id = format!("dxf-gs-sound-menu-{id}");
     let to_preview = sound.clone();

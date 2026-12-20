@@ -183,7 +183,11 @@ fn EarnedIn(guild_id: Id, draft: Signal<Leveling>) -> Element {
 fn TierEditor(draft: Signal<Leveling>, guild_id: Id) -> Element {
     let tiers = draft.read().tiers.clone();
     let full = tiers.len() >= crate::protocol::MAX_TIERS;
-    let mut ladder: Vec<_> = tiers.iter().filter(|t| !t.name.trim().is_empty()).cloned().collect();
+    let mut ladder: Vec<_> = tiers
+        .iter()
+        .filter(|t| !t.name.trim().is_empty())
+        .cloned()
+        .collect();
     ladder.sort_by_key(|t| t.xp);
 
     rsx! {
@@ -311,7 +315,10 @@ fn LevelUpEditor(guild_id: Id, draft: Signal<Leveling>) -> Element {
     let template = draft.read().level_up_message.clone();
     let me = {
         let s = state.read();
-        s.identity.as_ref().map(|i| s.display_name(&i.pubkey)).unwrap_or_default()
+        s.identity
+            .as_ref()
+            .map(|i| s.display_name(&i.pubkey))
+            .unwrap_or_default()
     };
     let preview = crate::guild_settings_form::level_up_preview(&draft.read(), &me);
 

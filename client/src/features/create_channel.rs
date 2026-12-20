@@ -58,7 +58,10 @@ pub fn CreateChannelDialog(guild_id: Id, on_close: EventHandler<()>) -> Element 
                 .filter(|c| c.guild_id == guild_id && c.kind == w.kind && !w.before.contains(&c.id))
                 .max_by_key(|c| c.position)
                 .map(|c| c.id);
-            let refused = s.error_toast.clone().filter(|t| Some(t) != w.toast.as_ref());
+            let refused = s
+                .error_toast
+                .clone()
+                .filter(|t| Some(t) != w.toast.as_ref());
             drop(s);
             if let Some(id) = made {
                 waiting.set(None);
@@ -92,18 +95,29 @@ pub fn CreateChannelDialog(guild_id: Id, on_close: EventHandler<()>) -> Element 
             let (before, toast) = {
                 let s = state.peek();
                 (
-                    s.channels.iter().filter(|c| c.guild_id == guild_id).map(|c| c.id).collect(),
+                    s.channels
+                        .iter()
+                        .filter(|c| c.guild_id == guild_id)
+                        .map(|c| c.id)
+                        .collect(),
                     s.error_toast.clone(),
                 )
             };
             error.set(None);
-            waiting.set(Some(Waiting { kind: k, before, toast }));
+            waiting.set(Some(Waiting {
+                kind: k,
+                before,
+                toast,
+            }));
             gateway.send(message);
             spawn(async move {
                 tokio::time::sleep(PATIENCE).await;
                 if waiting.peek().is_some() {
                     waiting.set(None);
-                    error.set(Some(crate::i18n::text("No answer from the server. Try again.", &[])));
+                    error.set(Some(crate::i18n::text(
+                        "No answer from the server. Try again.",
+                        &[],
+                    )));
                 }
             });
         })
@@ -373,7 +387,11 @@ fn DividerSample(style: DividerStyle, text: String) -> Element {
 
 #[component]
 fn PreviewRow(kind: ChannelKind, name: String, style: DividerStyle, fresh: bool) -> Element {
-    let class = if fresh { "dxf-cc-row dxf-cc-fresh" } else { "dxf-cc-row" };
+    let class = if fresh {
+        "dxf-cc-row dxf-cc-fresh"
+    } else {
+        "dxf-cc-row"
+    };
     rsx! {
         div { class: "{class}",
             match kind {

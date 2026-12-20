@@ -13,7 +13,12 @@ use crate::state::{use_app_state, use_gateway};
 const FIRST_DAYS: u64 = 7;
 
 #[component]
-pub fn ModerationTab(guild_id: Id, retention: Signal<String>, can_kick: bool, can_ban: bool) -> Element {
+pub fn ModerationTab(
+    guild_id: Id,
+    retention: Signal<String>,
+    can_kick: bool,
+    can_ban: bool,
+) -> Element {
     let state = use_app_state();
     let cap = state.read().server_info.limits.max_message_retention_days;
     // With a cap, "blank" is stored as the cap (`Draft::of`), so both read as the switch on.
@@ -96,6 +101,7 @@ fn ByKeyModeration(guild_id: Id, can_kick: bool, can_ban: bool) -> Element {
             icon_svg: super::icons::KEY,
             title: crate::i18n::text("Kick or ban by key", &[]),
             sub: crate::i18n::text("For people who aren't in the member list. Both ask to confirm.", &[]),
+            at_once: true,
             match confirm() {
                 None => rsx! {
                     div { class: "dxf-gs-row",
@@ -186,7 +192,7 @@ fn Bans(guild_id: Id) -> Element {
     });
 
     rsx! {
-        Card { icon_svg: super::icons::USER_X, title: crate::i18n::text("Bans", &[]),
+        Card { icon_svg: super::icons::USER_X, title: crate::i18n::text("Bans", &[]), at_once: true,
             if bans().is_empty() {
                 p { class: "dxf-kit-help", {crate::i18n::text("Nobody is banned.", &[])} }
             }

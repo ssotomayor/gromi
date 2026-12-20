@@ -435,11 +435,7 @@ pub(crate) fn next_tier(tiers: &[crate::protocol::LevelTier]) -> crate::protocol
 #[cfg(any(feature = "ui", test))]
 pub(crate) fn level_up_preview(draft: &Leveling, who: &str) -> String {
     let l = crate::protocol::sanitize_leveling(draft.clone());
-    let xp = l
-        .tiers
-        .first()
-        .map(|t| t.xp)
-        .unwrap_or(LEVEL_TWO_XP);
+    let xp = l.tiers.first().map(|t| t.xp).unwrap_or(LEVEL_TWO_XP);
     l.level_up_text(who, xp)
 }
 
@@ -489,7 +485,10 @@ pub(crate) fn audit_label(action: &str, detail: &str) -> Option<&'static str> {
 pub(crate) fn audit_row(s: &AppState, guild: Id, e: &crate::protocol::AuditEntry) -> AuditRow {
     let channel = |id: &str| -> Option<String> {
         let id: Id = id.trim().parse().ok()?;
-        let c = s.channels.iter().find(|c| c.id == id && c.guild_id == guild)?;
+        let c = s
+            .channels
+            .iter()
+            .find(|c| c.id == id && c.guild_id == guild)?;
         Some(channel_name(c))
     };
     let person = |key: &str| -> String {
@@ -636,7 +635,9 @@ pub(crate) fn emoji_name_from_file(file_name: &str) -> String {
         }
     }
     let out = out.trim_end_matches('_');
-    out.chars().take(crate::protocol::MAX_SHORTCODE_LEN).collect()
+    out.chars()
+        .take(crate::protocol::MAX_SHORTCODE_LEN)
+        .collect()
 }
 
 /// Search in Emoji and Soundboard: by name, ignoring case and colons.
@@ -830,7 +831,10 @@ mod tests {
     fn a_file_name_becomes_an_emoji_name_and_search_ignores_case() {
         assert_eq!(emoji_name_from_file("Party Parrot.gif"), "party_parrot");
         assert_eq!(emoji_name_from_file("--x--.png"), "x");
-        assert_eq!(emoji_name_from_file(&format!("{}.png", "a".repeat(40))).len(), crate::protocol::MAX_SHORTCODE_LEN);
+        assert_eq!(
+            emoji_name_from_file(&format!("{}.png", "a".repeat(40))).len(),
+            crate::protocol::MAX_SHORTCODE_LEN
+        );
         assert!(name_matches("party_parrot", ":Parrot"));
         assert!(name_matches("airhorn", " "));
         assert!(!name_matches("airhorn", "laugh"));
@@ -861,7 +865,11 @@ mod tests {
         let moved = audit_row(
             &s,
             gid,
-            &entry("move_voice", &"b".repeat(64), &format!("{} -> {gone}", voice.id)),
+            &entry(
+                "move_voice",
+                &"b".repeat(64),
+                &format!("{} -> {gone}", voice.id),
+            ),
         );
         assert_eq!(moved.label, "Moved between voice channels");
         assert!(moved.detail.starts_with("🔊 Chill → "), "{}", moved.detail);

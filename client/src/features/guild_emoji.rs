@@ -39,7 +39,10 @@ pub fn EmojiSettings(guild_id: Id) -> Element {
 
     let mut take = move |file_name: String, bytes: &[u8], mime: Option<String>| {
         if pending.peek().len() >= room {
-            error.set(Some(crate::i18n::text("This guild has reached the emoji limit. Remove one to add another.", &[])));
+            error.set(Some(crate::i18n::text(
+                "This guild has reached the emoji limit. Remove one to add another.",
+                &[],
+            )));
             return;
         }
         match form::emoji_image(bytes, mime) {

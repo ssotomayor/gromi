@@ -59,10 +59,11 @@ pub(crate) fn grant_groups(is_owner: bool) -> Vec<(&'static str, Vec<Grant>)> {
         | Permission::ManageEvents => "Guild",
         _ => "Channels and messages",
     };
-    let mut groups: Vec<(&'static str, Vec<Grant>)> = ["Channels and messages", "Members", "Voice", "Guild"]
-        .into_iter()
-        .map(|g| (g, Vec::new()))
-        .collect();
+    let mut groups: Vec<(&'static str, Vec<Grant>)> =
+        ["Channels and messages", "Members", "Voice", "Guild"]
+            .into_iter()
+            .map(|g| (g, Vec::new()))
+            .collect();
     for grant in grants(is_owner) {
         let name = group_of(grant.permission);
         if let Some((_, v)) = groups.iter_mut().find(|(g, _)| *g == name) {

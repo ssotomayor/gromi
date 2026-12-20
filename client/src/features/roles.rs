@@ -93,7 +93,12 @@ fn RolesEditor(guild_id: Id, order: Element) -> Element {
         let members = s.members_of(guild_id);
         s.roles_of(guild_id)
             .iter()
-            .map(|r| (r.id, members.iter().filter(|m| m.roles.contains(&r.id)).count()))
+            .map(|r| {
+                (
+                    r.id,
+                    members.iter().filter(|m| m.roles.contains(&r.id)).count(),
+                )
+            })
             .collect::<std::collections::HashMap<Id, usize>>()
     });
     let is_owner = state.read().is_owner(guild_id);
@@ -155,7 +160,9 @@ fn RolesEditor(guild_id: Id, order: Element) -> Element {
         Editing::Role(id) => Some(id),
         _ => None,
     };
-    let held_by = editing_id.and_then(|id| holders().get(&id).copied()).unwrap_or(0);
+    let held_by = editing_id
+        .and_then(|id| holders().get(&id).copied())
+        .unwrap_or(0);
 
     rsx! {
         div { class: "dxf-gs-roles",

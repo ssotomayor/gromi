@@ -192,10 +192,22 @@ mod tests {
     #[test]
     fn each_kind_sends_only_its_own_fields() {
         let gid = Id::from_u128(1);
-        let sent = |kind, limit, topic| create(gid, "  lobby ", kind, DividerStyle::Centered, limit, topic);
+        let sent = |kind, limit, topic| {
+            create(gid, "  lobby ", kind, DividerStyle::Centered, limit, topic)
+        };
         match sent(ChannelKind::Text, 9, " rules here ") {
-            Some(ClientMessage::CreateChannel { name, kind, user_limit, topic, guild_id, .. }) => {
-                assert_eq!((name.as_str(), kind, user_limit, topic.as_deref(), guild_id), ("lobby", ChannelKind::Text, 0, Some("rules here"), gid));
+            Some(ClientMessage::CreateChannel {
+                name,
+                kind,
+                user_limit,
+                topic,
+                guild_id,
+                ..
+            }) => {
+                assert_eq!(
+                    (name.as_str(), kind, user_limit, topic.as_deref(), guild_id),
+                    ("lobby", ChannelKind::Text, 0, Some("rules here"), gid)
+                );
             }
             other => panic!("{other:?}"),
         }
@@ -205,7 +217,12 @@ mod tests {
         ));
         assert!(matches!(
             sent(ChannelKind::Voice, 0, "ignored"),
-            Some(ClientMessage::CreateChannel { kind: ChannelKind::Voice, user_limit: 0, topic: None, .. })
+            Some(ClientMessage::CreateChannel {
+                kind: ChannelKind::Voice,
+                user_limit: 0,
+                topic: None,
+                ..
+            })
         ));
         assert!(matches!(
             sent(ChannelKind::Voice, 12, ""),

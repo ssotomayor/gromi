@@ -167,7 +167,9 @@ pub(super) fn ChannelsColumn(
     let fresh = menus.and_then(|m| (m.fresh_channel)());
     use_effect(move || {
         let Some(m) = menus else { return };
-        let Some(id) = (m.fresh_channel)() else { return };
+        let Some(id) = (m.fresh_channel)() else {
+            return;
+        };
         let row = serde_json::to_string(&format!("dxf-ch-{id}")).unwrap_or_default();
         document::eval(&format!(
             "requestAnimationFrame(()=>{{const e=document.getElementById({row});if(e)e.scrollIntoView({{block:'nearest'}});}});"
