@@ -49,6 +49,7 @@ impl Gnome {
         }
     }
 
+    #[cfg(any(feature = "ffi", test))]
     pub fn from_id(id: &str) -> Option<Gnome> {
         Self::ALL.into_iter().find(|g| g.id() == id)
     }

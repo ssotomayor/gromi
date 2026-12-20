@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use dioxus::html::HasFileData;
 use dioxus::prelude::*;
 
-use crate::agent_editor::{Light, LookDraft, describe, light_of, preset_label};
+use crate::agent_editor::{Light, LookDraft, light_of};
 use crate::agents::{AgentEntry, Agents, Gnome, Preset, ServerRef};
 use crate::protocol::{AppManifest, AppsPolicy, ClientMessage, Id, ServerAgentView};
 use crate::state::{ServerSession, SessionMode, use_app_state, use_gateway};
@@ -31,15 +31,6 @@ pub(crate) fn gnome_src(g: Gnome) -> String {
         Gnome::Wine => asset!("/assets/brand/agent-gnomes/agent-gnome-wine.png"),
     };
     asset.to_string()
-}
-
-fn dot(light: Light) -> &'static str {
-    match light {
-        Light::Off => "background-color: var(--text-dim);",
-        Light::Busy => "background-color: var(--warn);",
-        Light::On => "background-color: var(--success);",
-        Light::Failed => "background-color: var(--danger);",
-    }
 }
 
 const DIALOG: &str = "dxf-agents";
@@ -373,31 +364,42 @@ fn AgentsBody() -> Element {
                                 };
                                 rsx! {
                                     for (entry, is_new) in chosen.into_iter() {
-                                        AgentEditor {
-                                            key: "{entry.pubkey}-{is_new}",
-                                            entry,
-                                            is_new,
-                                            on_saved: move |k: String| {
-                                                selected.set(Some(Pick::Device(k)));
-                                                editing.set(false);
-                                            },
-                                            on_cancel: move |_| {
-                                                if is_new { selected.set(None) }
-                                                editing.set(false);
-                                            },
+                                        if is_new || editing() {
+                                            AgentEditor {
+                                                key: "{entry.pubkey}-{is_new}",
+                                                entry,
+                                                is_new,
+                                                on_saved: move |k: String| {
+                                                    selected.set(Some(Pick::Device(k)));
+                                                    editing.set(false);
+                                                },
+                                                on_cancel: move |_| {
+                                                    if is_new { selected.set(None) }
+                                                    editing.set(false);
+                                                },
+                                            }
+                                        } else {
+                                            AgentPage {
+                                                key: "page-{entry.pubkey}",
+                                                face: device_face(&entry, &pictures),
+                                                entry,
+                                                on_edit: move |_| editing.set(true),
+                                                on_deleted: move |_| selected.set(None),
+                                            }
                                         }
                                     }
                                 }
                             }
                             Some(Pick::Server(k)) => {
                                 let view = on_server.iter().find(|v| v.pubkey == k).cloned();
-                                let known = k.is_empty() || view.is_some();
                                 let is_new = k.is_empty();
+                                let known = is_new || view.is_some();
+                                let face = view.as_ref().map(|v| server_face(&state.read(), v));
                                 rsx! {
-                                    for view in known.then_some(view).into_iter() {
+                                    if is_new || (known && editing()) {
                                         ServerAgentEditor {
                                             key: "server-{k}",
-                                            view,
+                                            view: view.clone(),
                                             on_done: move |_| {
                                                 if is_new { selected.set(None) }
                                                 editing.set(false);
@@ -406,6 +408,14 @@ fn AgentsBody() -> Element {
                                                 if is_new { selected.set(None) }
                                                 editing.set(false);
                                             },
+                                        }
+                                    } else if let (Some(view), Some(face)) = (view, face) {
+                                        ServerAgentPage {
+                                            key: "server-page-{k}",
+                                            view,
+                                            face,
+                                            on_edit: move |_| editing.set(true),
+                                            on_deleted: move |_| selected.set(None),
                                         }
                                     }
                                 }
@@ -1529,6 +1539,378 @@ fn ServerAgentEditor(
                 busy: busy(),
                 on_cancel: move |_| on_cancel.call(()),
                 on_save: save,
+            }
+        }
+    }
+}
+
+/// 38, 12k, 1.5M: a token count at a glance.
+fn compact(n: u64) -> String {
+    let short = |v: f64, unit: &str| {
+        let s = if v < 10.0 { format!("{v:.1}") } else { format!("{v:.0}") };
+        format!("{}{unit}", s.trim_end_matches(".0"))
+    };
+    match n {
+        0..1_000 => n.to_string(),
+        1_000..1_000_000 => short(n as f64 / 1_000.0, "k"),
+        _ => short(n as f64 / 1_000_000.0, "M"),
+    }
+}
+
+fn status_chip(light: Light, enabled: bool) -> Element {
+    let class = match light {
+        _ if !enabled => "dxf-ag-chip dxf-ag-chip-off",
+        Light::On => "dxf-ag-chip dxf-ag-chip-ok",
+        Light::Busy => "dxf-ag-chip dxf-ag-chip-warn",
+        Light::Failed => "dxf-ag-chip dxf-ag-chip-bad",
+        Light::Off => "dxf-ag-chip dxf-ag-chip-off",
+    };
+    rsx! {
+        span { class,
+            span { class: "dxf-ag-dot", style: "position: static; border: 0;", "data-light": light_name(if enabled { light } else { Light::Off }) }
+            {status_label(light, enabled)}
+        }
+    }
+}
+
+/// 1d: one of mine, as it runs.
+#[component]
+fn AgentPage(entry: AgentEntry, face: Face, on_edit: EventHandler<()>, on_deleted: EventHandler<()>) -> Element {
+    let agents = use_context::<Agents>();
+    let nostr = try_use_context::<crate::nostr::service::NostrTx>();
+    let mut state = use_app_state();
+    let mut error = use_signal(|| None::<String>);
+    let mut confirm_delete = use_signal(|| false);
+    let mut tick = use_signal(|| 0u32);
+    use_future(move || async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            *tick.write() += 1;
+        }
+    });
+    let _ = tick();
+    let runs = agents.runs.read().clone();
+    let spent = agents.spent_today(&entry.pubkey);
+    let key = entry.pubkey.clone();
+    let light = light_of(&runs, &key);
+    let mut places: Vec<ServerRef> = Vec::new();
+    if entry.answer_dms {
+        places.push(ServerRef::Dms);
+    }
+    places.extend(entry.servers.iter().cloned());
+    let total: u64 = spent.values().sum();
+    let busiest = spent.values().copied().max().unwrap_or(0);
+    let share = (busiest as f64 / entry.daily_tokens.max(1) as f64 * 100.0).min(100.0);
+
+    let set_enabled = {
+        let (agents, key) = (agents.clone(), key.clone());
+        move |enabled: bool| {
+            if let Err(e) = crate::agent_editor::set_enabled(&agents, &key, enabled) {
+                error.set(Some(e));
+            }
+        }
+    };
+    let stop = {
+        let (agents, key) = (agents.clone(), key.clone());
+        move |place: ServerRef| {
+            let done = if place == ServerRef::Dms {
+                crate::agent_editor::stop_dms(&agents, &key)
+            } else {
+                crate::agent_editor::remove_server(&agents, &key, &place)
+            };
+            if let Err(e) = done {
+                error.set(Some(e));
+            }
+        }
+    };
+    let delete = {
+        let (agents, key) = (agents.clone(), key.clone());
+        move |_| {
+            if let Err(e) = crate::agent_editor::delete(&agents, &key) {
+                error.set(Some(e));
+                return;
+            }
+            on_deleted.call(());
+        }
+    };
+    let dm_line = if entry.dm_allow.is_empty() {
+        crate::i18n::text("Only you", &[])
+    } else {
+        crate::i18n::plural("You, and {0} person you added", "You, and {0} people you added", entry.dm_allow.len())
+    };
+
+    rsx! {
+        div { class: "dxf-ag-page",
+            div { class: "dxf-ag-page-head",
+                Pic { face }
+                div { class: "dxf-ag-page-who",
+                    div { class: "dxf-ag-page-name",
+                        h3 { class: "dxf-ag-display", "{entry.name}" }
+                        {status_chip(light, entry.enabled)}
+                    }
+                    span { class: "dxf-ag-page-line",
+                        {format!("{} · {}", device_line(&entry), crate::i18n::text("runs on this device", &[]))}
+                    }
+                }
+                div { class: "dxf-ag-actions",
+                    if entry.answer_dms {
+                        button {
+                            r#type: "button",
+                            class: "dxf-btn-quiet dxf-btn-lg",
+                            onclick: {
+                                let (nostr, peer) = (nostr.clone(), key.clone());
+                                move |_| {
+                                    if let Some(n) = &nostr {
+                                        n.send(crate::nostr::service::NostrCmd::Open { peer: peer.clone() });
+                                    }
+                                    state.write().agents_open = false;
+                                }
+                            },
+                            {icon(super::icons::CHAT)}
+                            {crate::i18n::text("Message it", &[])}
+                        }
+                    }
+                    if entry.enabled {
+                        button { r#type: "button", class: "dxf-btn-quiet dxf-btn-lg", onclick: { let mut set = set_enabled.clone(); move |_| set(false) },
+                            {icon(super::icons::PAUSE)}
+                            {crate::i18n::text("Pause", &[])}
+                        }
+                    } else {
+                        button { r#type: "button", class: "dxf-btn-quiet dxf-btn-lg", onclick: { let mut set = set_enabled.clone(); move |_| set(true) },
+                            {icon(super::icons::PLAY)}
+                            {crate::i18n::text("Resume", &[])}
+                        }
+                    }
+                    button { r#type: "button", class: "dxf-cta dxf-btn-lg", onclick: move |_| on_edit.call(()),
+                        {icon(super::icons::PENCIL)}
+                        {crate::i18n::text("Edit", &[])}
+                    }
+                }
+            }
+            if let Some(e) = error() {
+                div { class: "dxf-ag-error", role: "alert", "{e}" }
+            }
+            div { class: "dxf-ag-tiles",
+                div { class: "dxf-ag-stat",
+                    span { class: "dxf-ag-display", {compact(total)} }
+                    span { {crate::i18n::text("tokens used today", &[])} }
+                }
+                div { class: "dxf-ag-stat",
+                    span { class: "dxf-ag-display", {compact(entry.daily_tokens)} }
+                    span { {crate::i18n::text("tokens a day for each place", &[])} }
+                }
+                div { class: "dxf-ag-stat",
+                    span { class: "dxf-ag-display", "{places.len()}" }
+                    span { {crate::i18n::text("places it answers", &[])} }
+                }
+            }
+            div { class: "dxf-ag-field",
+                div {
+                    class: "dxf-ag-meter",
+                    role: "meter",
+                    aria_label: crate::i18n::text("The busiest place's share of today's budget", &[]),
+                    aria_valuemin: "0",
+                    aria_valuemax: "{entry.daily_tokens}",
+                    aria_valuenow: "{busiest}",
+                    span { style: "width: {share:.1}%;" }
+                }
+                span { class: "dxf-ag-small",
+                    {crate::i18n::text("Resets at midnight UTC · {0} questions per person per hour", &[entry.per_member_per_hour.to_string()])}
+                }
+            }
+            div { class: "dxf-ag-box",
+                div { class: "dxf-ag-box-head",
+                    h4 { class: "dxf-ag-display", {crate::i18n::text("Where it answers", &[])} }
+                    span { class: "dxf-ag-help", {crate::i18n::text("Add it to another guild from that guild’s Integrations", &[])} }
+                }
+                if places.is_empty() {
+                    div { class: "dxf-ag-box-empty", {crate::i18n::text("Nowhere yet. Open a guild's Integrations to add it there.", &[])} }
+                }
+                for place in places.iter().cloned() {
+                    {
+                        let run = runs.get(&(key.clone(), place.clone()));
+                        let used = spent.get(&place).copied().unwrap_or(0);
+                        let (glyph, title, detail) = if place == ServerRef::Dms {
+                            (super::icons::MAIL, crate::i18n::text("Your direct messages", &[]), dm_line.clone())
+                        } else {
+                            (super::icons::SERVER, place.label(), String::new())
+                        };
+                        let status = crate::agent_editor::describe(run);
+                        let line = [detail, status, crate::i18n::text("{0} of {1} tokens today", &[compact(used), compact(entry.daily_tokens)])]
+                            .into_iter()
+                            .filter(|s| !s.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(" · ");
+                        rsx! {
+                            div { key: "{place.label()}", class: "dxf-ag-place",
+                                span { class: "dxf-ag-place-icon",
+                                    {icon(glyph)}
+                                    span { class: "dxf-ag-dot", "data-light": light_name(crate::agent_editor::run_light(run)) }
+                                }
+                                span { class: "dxf-ag-place-text",
+                                    span { "{title}" }
+                                    span { "{line}" }
+                                }
+                                button {
+                                    r#type: "button",
+                                    class: "dxf-btn-quiet",
+                                    onclick: { let mut stop = stop.clone(); let p = place.clone(); move |_| stop(p.clone()) },
+                                    {crate::i18n::text("Stop here", &[])}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            div { class: "dxf-ag-delete",
+                span { class: "dxf-ag-delete-text",
+                    strong { {crate::i18n::text("Delete {0}", &[entry.name.clone()])} }
+                    span { class: "dxf-ag-help",
+                        {crate::i18n::text("Its keys are erased from this device. Guilds that installed it keep it until an admin uninstalls it.", &[])}
+                    }
+                }
+                if confirm_delete() {
+                    button { r#type: "button", class: "dxf-btn-quiet dxf-btn-lg", onclick: move |_| confirm_delete.set(false),
+                        {crate::i18n::text("Cancel", &[])}
+                    }
+                    button { r#type: "button", class: "dxf-btn-danger dxf-btn-lg", onclick: delete,
+                        {icon(super::icons::TRASH)}
+                        {crate::i18n::text("Delete for good", &[])}
+                    }
+                } else {
+                    button { r#type: "button", class: "dxf-btn-danger dxf-btn-lg", onclick: move |_| confirm_delete.set(true),
+                        {icon(super::icons::TRASH)}
+                        {crate::i18n::text("Delete", &[])}
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 1d for an agent the operator runs in the server.
+#[component]
+fn ServerAgentPage(view: ServerAgentView, face: Face, on_edit: EventHandler<()>, on_deleted: EventHandler<()>) -> Element {
+    let state = use_app_state();
+    let gateway = use_gateway();
+    let mut confirm_delete = use_signal(|| false);
+    let light = if view.online { Light::On } else { Light::Busy };
+    let status = crate::agent_editor::server_status(Some(&view)).unwrap_or_default();
+    let entry = AgentEntry::from_server(&view);
+    let model_line = {
+        let provider = crate::agent_editor::preset_card(entry.preset).0;
+        let model = view.spec.model.trim();
+        let head = if model.is_empty() { provider } else { format!("{provider} · {model}") };
+        format!("{head} · {}", crate::i18n::text("runs inside this server", &[]))
+    };
+    let guilds: Vec<(Id, String)> = {
+        let s = state.read();
+        view.spec
+            .guilds
+            .iter()
+            .map(|id| {
+                let name = s.guilds.iter().find(|g| g.id == *id).map(|g| g.name.clone()).unwrap_or_else(|| id.to_string());
+                (*id, name)
+            })
+            .collect()
+    };
+    let delete = {
+        let (gateway, pubkey) = (gateway.clone(), view.pubkey.clone());
+        move |_| {
+            gateway.send(ClientMessage::DeleteServerAgent { pubkey: pubkey.clone() });
+            on_deleted.call(());
+        }
+    };
+    rsx! {
+        div { class: "dxf-ag-page",
+            div { class: "dxf-ag-page-head",
+                Pic { face }
+                div { class: "dxf-ag-page-who",
+                    div { class: "dxf-ag-page-name",
+                        h3 { class: "dxf-ag-display", "{view.spec.name}" }
+                        span { class: if view.online { "dxf-ag-chip dxf-ag-chip-ok" } else { "dxf-ag-chip dxf-ag-chip-warn" },
+                            span { class: "dxf-ag-dot", style: "position: static; border: 0;", "data-light": light_name(light) }
+                            "{status}"
+                        }
+                    }
+                    span { class: "dxf-ag-page-line", "{model_line}" }
+                }
+                div { class: "dxf-ag-actions",
+                    button { r#type: "button", class: "dxf-cta dxf-btn-lg", onclick: move |_| on_edit.call(()),
+                        {icon(super::icons::PENCIL)}
+                        {crate::i18n::text("Edit", &[])}
+                    }
+                }
+            }
+            p { class: "dxf-ag-help",
+                {crate::i18n::text("Runs inside this server, so it stays online when your app is closed. The server keeps its key and never sends it back.", &[])}
+            }
+            div { class: "dxf-ag-tiles",
+                div { class: "dxf-ag-stat",
+                    span { class: "dxf-ag-display", {compact(view.spec.daily_tokens)} }
+                    span { {crate::i18n::text("tokens a day", &[])} }
+                }
+                div { class: "dxf-ag-stat",
+                    span { class: "dxf-ag-display",
+                        if view.spec.guild_daily_tokens > 0 { {compact(view.spec.guild_daily_tokens)} } else { "—" }
+                    }
+                    span { {crate::i18n::text("tokens per guild per day", &[])} }
+                }
+                div { class: "dxf-ag-stat",
+                    span { class: "dxf-ag-display", "{guilds.len()}" }
+                    span { {crate::i18n::text("guilds it answers in", &[])} }
+                }
+            }
+            span { class: "dxf-ag-small",
+                {crate::i18n::text("Resets at midnight UTC · {0} questions per person per hour", &[view.spec.per_member_per_hour.to_string()])}
+            }
+            div { class: "dxf-ag-box",
+                div { class: "dxf-ag-box-head",
+                    h4 { class: "dxf-ag-display", {crate::i18n::text("Where it's available", &[])} }
+                    if view.spec.offered {
+                        span { class: "dxf-ag-chip dxf-ag-chip-warn", {crate::i18n::text("Offered to other guilds' admins", &[])} }
+                    }
+                }
+                if guilds.is_empty() {
+                    div { class: "dxf-ag-box-empty", {crate::i18n::text("In no guild yet. Edit it to pick guilds, or offer it to other guilds' admins.", &[])} }
+                }
+                for (id, name) in guilds {
+                    div { key: "{id}", class: "dxf-ag-place",
+                        span { class: "dxf-ag-place-icon", {icon(super::icons::USERS)} }
+                        span { class: "dxf-ag-place-text", span { "{name}" } }
+                        button {
+                            r#type: "button",
+                            class: "dxf-btn-quiet",
+                            onclick: {
+                                let (gateway, view) = (gateway.clone(), view.clone());
+                                move |_| gateway.send(crate::agent_editor::server_without_guild(&view, id))
+                            },
+                            {crate::i18n::text("Stop here", &[])}
+                        }
+                    }
+                }
+            }
+            div { class: "dxf-ag-delete",
+                span { class: "dxf-ag-delete-text",
+                    strong { {crate::i18n::text("Delete {0}", &[view.spec.name.clone()])} }
+                    span { class: "dxf-ag-help",
+                        {crate::i18n::text("The server stops it, uninstalls it from every guild and erases its key.", &[])}
+                    }
+                }
+                if confirm_delete() {
+                    button { r#type: "button", class: "dxf-btn-quiet dxf-btn-lg", onclick: move |_| confirm_delete.set(false),
+                        {crate::i18n::text("Cancel", &[])}
+                    }
+                    button { r#type: "button", class: "dxf-btn-danger dxf-btn-lg", onclick: delete,
+                        {icon(super::icons::TRASH)}
+                        {crate::i18n::text("Delete for good", &[])}
+                    }
+                } else {
+                    button { r#type: "button", class: "dxf-btn-danger dxf-btn-lg", onclick: move |_| confirm_delete.set(true),
+                        {icon(super::icons::TRASH)}
+                        {crate::i18n::text("Delete", &[])}
+                    }
+                }
             }
         }
     }

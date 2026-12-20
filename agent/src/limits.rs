@@ -129,6 +129,12 @@ impl Ledger {
         }
     }
 
+    /// Tokens charged on `today` (UTC); a day not yet reached counts none.
+    pub fn spent(&self, today: NaiveDate) -> u64 {
+        let book = lock(&self.0);
+        if book.day == Some(today) { book.spent } else { 0 }
+    }
+
     #[cfg(test)]
     fn in_flight(&self) -> usize {
         lock(&self.0).in_flight
@@ -169,6 +175,17 @@ mod tests {
             in_flight: 2,
             ..Limits::default()
         }
+    }
+
+    #[test]
+    fn what_was_spent_today_is_readable_and_starts_over_tomorrow() {
+        let l = Ledger::new(Limits::default());
+        let t = Instant::now();
+        assert_eq!(l.spent(day(1)), 0);
+        l.admit("a", None, t, day(1)).unwrap().finish(40, None, day(1));
+        l.admit("b", None, t, day(1)).unwrap().finish(2, None, day(1));
+        assert_eq!(l.spent(day(1)), 42);
+        assert_eq!(l.spent(day(2)), 0, "tomorrow has spent nothing yet");
     }
 
     #[test]

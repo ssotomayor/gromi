@@ -37,10 +37,10 @@ Work top to bottom. Paths are from `client/src/` unless they say otherwise. Comm
 - [x] **A pinned bottom bar:** a hint on what's missing, Cancel, and Create (Save when editing). *(The hint is `problem()`, or the error after a failed save; for a new server agent, the line about the key.)*
 
 ## 4. An agent's page (1d)
-- [ ] Header with picture, name, status chip, provider · model · where it runs, and Message it, Pause / Resume and Edit.
-- [ ] Usage tiles and a budget bar (README open question 3), with a reset note.
-- [ ] **Where it answers:** each guild or DM with its access summary and **Stop here**.
-- [ ] A Delete area at the bottom, with today's explanation text, and **Delete for good** after a confirm.
+- [x] Header with picture, name, status chip, provider · model · where it runs, and Message it, Pause / Resume and Edit. *(Message it shows only while the agent answers DMs, and opens a DM with its key. A server agent has Edit only: Pause was never a server-agent action.)*
+- [x] Usage tiles and a budget bar (README open question 3), with a reset note. *(Default applied: the runner counts tokens, not answers, so no answers tile. Its ledger already counted them; `Ledger::spent` now reads it and the service keeps each run's ledger, so a restarted run starts from zero. The bar is the busiest place against its daily budget, because the budget is per place. A server agent's runner is on the server and nothing carries its count, so its page shows its budgets, not usage.)*
+- [x] **Where it answers:** each guild or DM with its access summary and **Stop here**. *(DMs: "Only you" or "You, and N people you added"; Stop here turns DMs off. A server agent lists its guilds, and Stop here saves it without that guild.)*
+- [x] A Delete area at the bottom, with today's explanation text, and **Delete for good** after a confirm. *(Server agents had no explanation text; they say what the server does on delete.)*
 
 ## 5. Android
 - [ ] `ui/agents/AgentsSheet.kt` and `AgentFields.kt`: the same sections in the same order, provider cards in a 2-column grid, default gnomes from the same PNGs (in `res/drawable-nodpi`), and the same default-colour logic (share it if the logic is shared). No Coding agent and no Forja 50 on Android.

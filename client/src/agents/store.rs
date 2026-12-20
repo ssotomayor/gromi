@@ -60,6 +60,7 @@ impl Preset {
         }
     }
 
+    #[cfg(test)]
     pub fn from_id(id: &str) -> Option<Preset> {
         Self::ALL.into_iter().find(|p| p.id() == id)
     }
