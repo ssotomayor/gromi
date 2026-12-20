@@ -162,10 +162,24 @@ pub(super) fn ChannelsColumn(
     let mut dm_confirming = use_signal::<Option<Id>>(|| None);
     let mut dm_menu = use_signal::<Option<super::dm_menu::DmMenu>>(|| None);
     let mut show_requests = use_signal(|| false);
-    // The guild menu opens this form; outside a workspace there is no menu, so it stays shut.
-    let fallback_create = use_signal(|| None::<Id>);
     let menus = try_consume_context::<super::workspace_menus::WorkspaceMenus>();
-    let mut create_for = menus.map(|m| m.create_channel).unwrap_or(fallback_create);
+    // Create channel marks a new voice channel or divider; the mark fades on its own.
+    let fresh = menus.and_then(|m| (m.fresh_channel)());
+    use_effect(move || {
+        let Some(m) = menus else { return };
+        let Some(id) = (m.fresh_channel)() else { return };
+        let row = serde_json::to_string(&format!("dxf-ch-{id}")).unwrap_or_default();
+        document::eval(&format!(
+            "requestAnimationFrame(()=>{{const e=document.getElementById({row});if(e)e.scrollIntoView({{block:'nearest'}});}});"
+        ));
+        spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(2400)).await;
+            let mut f = m.fresh_channel;
+            if *f.peek() == Some(id) {
+                f.set(None);
+            }
+        });
+    });
     let guild_anchor = super::shell::use_anchor();
     let guild_menu_open = menus.is_some_and(|m| m.guild.read().is_some());
     let mut dragging = use_signal::<Option<Id>>(|| None);
@@ -221,13 +235,6 @@ pub(super) fn ChannelsColumn(
                     if !dm_mode && let Some(guild_id) = selected_guild {
                         super::events::LiveEventBadge { key: "{guild_id}", guild_id }
                     }
-                }
-            }
-
-            if let Some(gid) = selected_guild.filter(|g| !dm_mode && create_for() == Some(*g) && can_manage_channels) {
-                CreateChannelForm {
-                    guild_id: gid,
-                    on_done: move |_| create_for.set(None),
                 }
             }
 
@@ -368,7 +375,8 @@ pub(super) fn ChannelsColumn(
                                 rsx! {
                                     div {
                                         key: "{cid}",
-                                        class: "relative mt-2.5 mb-0.5 px-2 flex items-center gap-2 select-none {dim}",
+                                        id: "dxf-ch-{cid}",
+                                        class: if fresh == Some(cid) { "dxf-fresh relative mt-2.5 mb-0.5 px-2 flex items-center gap-2 select-none {dim}" } else { "relative mt-2.5 mb-0.5 px-2 flex items-center gap-2 select-none {dim}" },
                                         onpointerdown: move |e: PointerEvent| {
                                             if can_manage_channels
                                                 && e.held_buttons().contains(
@@ -424,7 +432,8 @@ pub(super) fn ChannelsColumn(
                                 rsx! {
                                     div {
                                         key: "{cid}",
-                                        class: "relative {dim}",
+                                        id: "dxf-ch-{cid}",
+                                        class: if fresh == Some(cid) { "dxf-fresh relative {dim}" } else { "relative {dim}" },
                                         onpointerdown: move |e: PointerEvent| {
                                             if can_manage_channels
                                                 && e.held_buttons().contains(
@@ -601,60 +610,6 @@ fn VoiceLimitInput(mut limit: Signal<u16>) -> Element {
                         limit.set(value);
                     }
                 },
-            }
-        }
-    }
-}
-
-#[component]
-fn CreateChannelForm(guild_id: Id, on_done: EventHandler<()>) -> Element {
-    let gateway = use_gateway();
-    let mut name = use_signal(String::new);
-    let mut kind = use_signal(|| ChannelKind::Text);
-    let style = use_signal(DividerStyle::default);
-    let limit = use_signal(|| 0u16);
-
-    let mut submit = move || {
-        if let Some(create) =
-            crate::channel_admin::create(guild_id, &name(), kind(), style(), limit())
-        {
-            gateway.send(create);
-        }
-        name.set(String::new());
-        on_done.call(());
-    };
-    let dividing = kind() == ChannelKind::Divider;
-
-    rsx! {
-        form {
-            class: "px-2 py-2 border-b border-[var(--border)] flex flex-col gap-1.5",
-            onsubmit: move |_| submit(),
-            input {
-                class: "w-full bg-transparent border border-[var(--border)] focus:border-[var(--accent)] rounded px-2 py-1 text-xs text-[var(--text)] outline-none transition-colors",
-                placeholder: if dividing { crate::i18n::text("Divider text or emoji…", &[]) } else { crate::i18n::text("Channel name…", &[]) },
-                value: "{name}",
-                autofocus: true,
-                maxlength: 64,
-                oninput: move |e| name.set(e.value()),
-            }
-            div { class: "flex gap-1",
-                for (k, label) in [
-                    (ChannelKind::Text, "# Text"),
-                    (ChannelKind::Voice, "♪ Voice"),
-                    (ChannelKind::Divider, "— Divider"),
-                ] {
-                    ToggleChip { on: kind() == k, onclick: move |_| kind.set(k), {crate::i18n::label(label)} }
-                }
-                button {
-                    r#type: "submit",
-                    class: "dxf-cta dxf-btn-sm",
-                    {crate::i18n::text("Add", &[])}
-                }
-            }
-            if kind() == ChannelKind::Voice {
-                VoiceLimitInput { limit }
-            } else if dividing {
-                DividerStylePicker { style }
             }
         }
     }

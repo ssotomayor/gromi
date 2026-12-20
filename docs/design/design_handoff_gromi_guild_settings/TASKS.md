@@ -50,9 +50,12 @@ Work top to bottom. Paths are from `client/src/`. Commit after each task.
 
   - *Note:* the tile plays but cannot stop: a preview goes to the native output fire-and-forget, with no handle. No length is shown: `GuildSound` carries none, and decoding every sound to measure it would cost more than the line is worth.
 ## 3. Create channel
-- [ ] Build the Create channel dialog (README frame 8 and rule 10), opened from the guild menu.
-- [ ] Remove the inline `CreateChannelForm` and its `create_for` state from the channel list. Keep the strings that are still used.
-- [ ] Test: each kind sends the right `CreateChannel` fields (No limit = 0, topic only for text).
+- [x] Build the Create channel dialog (README frame 8 and rule 10), opened from the guild menu.
+  - *Note:* it is mounted by `MenuHost` at the workspace root (trap 22). It waits for the answer: the new channel closes it (a text channel is opened, a voice channel or divider is lit in the list for 2.4 s), and a refusal, which arrives as the error toast, is taken into the dialog instead. Nothing back in 10 s says so.
+  - *Note:* the voice limit is now "No limit / Up to" with a stepper from 1 to 99; the old field took any number up to 65535. A limit above 99 can still be set from the channel's menu.
+  - *Note:* a text channel's topic now goes in `CreateChannel` (`channel_admin::create` takes it; Android passes none, as before).
+- [x] Remove the inline `CreateChannelForm` and its `create_for` state from the channel list. Keep the strings that are still used.
+- [x] Test: each kind sends the right `CreateChannel` fields (No limit = 0, topic only for text). `channel_admin::each_kind_sends_only_its_own_fields`.
 
 ## 4. Finish
 - [ ] Go through the Section 0 list: every item is reachable and works, and every "at once" item is marked as such in the UI.

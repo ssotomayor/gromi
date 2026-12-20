@@ -418,6 +418,10 @@ option:disabled { color: var(--text-dim); }
 }
 :is(.dxf-btn-quiet, .dxf-btn-danger):disabled { opacity: 0.5; }
 .dxf-wordmark { color: var(--text); }
+/* A channel Create channel just made: lit, then fading back. */
+.dxf-fresh { border-radius: 8px; animation: dxf-fresh 2.4s var(--ease) both; }
+@keyframes dxf-fresh { from { background-color: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); } to { background-color: transparent; box-shadow: none; } }
+@media (prefers-reduced-motion: reduce) { .dxf-fresh { animation: none; background-color: var(--accent-soft); } }
 
 .dxf-fold > summary { list-style: none; }
 .dxf-fold > summary::-webkit-details-marker { display: none; }
