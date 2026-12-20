@@ -64,6 +64,25 @@ pub(crate) fn saved_fields(
     })
 }
 
+/// Whether Save would change anything: the draft against what the editor opened on,
+/// compared the way `save` writes them, so trailing spaces alone are no change.
+#[cfg(any(feature = "ui", test))]
+pub(crate) fn has_changes(saved: &Draft, draft: &Draft, renames: bool) -> bool {
+    let name = |d: &Draft| crate::protocol::canonical_username(&d.name);
+    let fields = |d: &Draft| {
+        (
+            d.avatar.clone(),
+            d.banner.clone(),
+            trimmed(&d.bio, 280),
+            d.status.clone(),
+            trimmed(&d.custom_status, 80),
+            d.show_crown,
+            d.show_operator,
+        )
+    };
+    (renames && name(saved) != name(draft)) || fields(saved) != fields(draft)
+}
+
 /// Where the toggles show: the crown to a guild owner, the operator mark to the operator.
 pub(crate) fn visibility(s: &AppState) -> (bool, bool) {
     let me = s.self_user.as_ref().map(|u| u.pubkey.as_str());
@@ -203,5 +222,43 @@ mod tests {
         assert_eq!(trimmed("  x  ", 280).as_deref(), Some("x"));
         assert_eq!(trimmed("   ", 280), None);
         assert_eq!(trimmed(&"a".repeat(100), 80).unwrap().len(), 80);
+    }
+
+    #[test]
+    fn only_a_change_that_save_would_write_counts_as_unsaved() {
+        let saved = Draft {
+            name: "Teh SoTo".into(),
+            bio: "hi".into(),
+            ..Default::default()
+        };
+        assert!(!has_changes(&saved, &saved.clone(), true));
+        let same = |edit: fn(&mut Draft)| {
+            let mut d = saved.clone();
+            edit(&mut d);
+            !has_changes(&saved, &d, true)
+        };
+        assert!(same(|d| d.bio = "  hi \n".into()));
+        assert!(same(|d| d.custom_status = "   ".into()));
+        assert!(same(|d| d.name = " Teh SoTo ".into()));
+        assert!(!same(|d| d.bio = "hello".into()));
+        assert!(!same(|d| d.status = "dnd".into()));
+        assert!(!same(|d| d.custom_status = "raid at 10".into()));
+        assert!(!same(|d| d.avatar = Some("data:image/png;base64,AA".into())));
+        assert!(!same(|d| d.banner = Some("data:image/png;base64,AA".into())));
+        assert!(!same(|d| d.show_crown = false));
+        assert!(!same(|d| d.show_operator = false));
+        assert!(!same(|d| d.name = "Someone else".into()));
+        let mut renamed = saved.clone();
+        renamed.name = "Someone else".into();
+        assert!(
+            !has_changes(&saved, &renamed, false),
+            "a name nobody can edit here is not a change"
+        );
+        let mut back = renamed.clone();
+        back.name = saved.name.clone();
+        assert!(
+            !has_changes(&saved, &back, true),
+            "undoing an edit leaves nothing to save"
+        );
     }
 }

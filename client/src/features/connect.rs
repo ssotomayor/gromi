@@ -41,6 +41,23 @@ pub(crate) fn ConnectionErrorPanel(message: String) -> Element {
 /// where DMs live, and in the profile editor beside the emoji it serves.
 #[component]
 pub(crate) fn BlobServerField() -> Element {
+    let settings = use_context::<Signal<crate::settings::ClientSettings>>();
+    let summary = match &settings.read().emoji_blob_server {
+        Some(url) => format!("Emoji in DMs — {}", blob_host(url)),
+        None => "Emoji in DMs — off".to_string(),
+    };
+    rsx! {
+        details { class: "text-[10px] text-[var(--text-dim)]",
+            summary { class: "cursor-pointer hover:text-[var(--text-muted)] transition-colors", "{summary}" }
+            BlobServerControls { kit: false }
+        }
+    }
+}
+
+/// The emoji server's explanation, choice, removal and Add; `kit` draws them for a
+/// `form_kit` dialog, else small for the account card.
+#[component]
+pub(crate) fn BlobServerControls(kit: bool) -> Element {
     let mut settings = use_context::<Signal<crate::settings::ClientSettings>>();
     let mut adding = use_signal(|| false);
     let mut draft = use_signal(String::new);
@@ -66,89 +83,105 @@ pub(crate) fn BlobServerField() -> Element {
         adding.set(false);
         note.set(None);
     };
-    let summary = match &current {
-        Some(url) => format!("Emoji in DMs — {}", blob_host(url)),
-        None => "Emoji in DMs — off".to_string(),
+    let (explain, select, button, input, cta, row) = if kit {
+        (
+            "dxf-kit-help",
+            "dxf-input dxf-kit-mono",
+            "dxf-btn-quiet",
+            "dxf-input dxf-kit-mono",
+            "dxf-cta",
+            "flex items-center gap-2 mt-2",
+        )
+    } else {
+        (
+            "mt-1 text-[var(--text-muted)]",
+            "w-full rounded border border-[var(--border)] bg-[var(--panel2)] text-[var(--text)] pl-2 py-1 font-mono text-[11px] focus:outline-none focus:border-[var(--accent)]",
+            "dxf-btn-quiet dxf-btn-sm",
+            "flex-1 min-w-0 bg-transparent border border-[var(--border)] rounded px-2 py-1 text-[11px] text-[var(--text)] font-mono focus:outline-none focus:border-[var(--accent)]",
+            "dxf-cta dxf-btn-sm",
+            "flex items-center gap-1 mt-1.5",
+        )
     };
     rsx! {
-        details { class: "text-[10px] text-[var(--text-dim)]",
-            summary { class: "cursor-pointer hover:text-[var(--text-muted)] transition-colors", "{summary}" }
-            div { class: "mt-1 text-[var(--text-muted)]",
-                {crate::i18n::text("Your saved emoji's pictures upload here so a DM can link them. Off: only small pictures fit inside the message; large ones go as text.", &[])}
-            }
-            div { class: "flex items-center gap-1 mt-1.5",
-                div { class: "flex-1 min-w-0",
-                    select {
-                        class: "w-full rounded border border-[var(--border)] bg-[var(--panel2)] text-[var(--text)] pl-2 py-1 font-mono text-[11px] focus:outline-none focus:border-[var(--accent)]",
-                        onchange: move |e| {
-                            let value = e.value();
-                            let mut next = settings.read().clone();
-                            crate::account_card::select_emoji_server(&mut next, (value != BLOB_OFF).then_some(value));
-                            store(next);
-                            note.set(None);
-                        },
-                        for url in choices {
-                            option {
-                                key: "{url}",
-                                value: "{url}",
-                                selected: current.as_deref() == Some(url.as_str()),
-                                "{blob_host(&url)}"
-                            }
-                        }
+        div { class: explain,
+            {crate::i18n::text("Your saved emoji's pictures upload here so a DM can link them. Off: only small pictures fit inside the message; large ones go as text.", &[])}
+        }
+        div { class: row,
+            div { class: "flex-1 min-w-0",
+                select {
+                    class: select,
+                    aria_label: crate::i18n::text("Saved emoji in DMs", &[]),
+                    onchange: move |e| {
+                        let value = e.value();
+                        let mut next = settings.read().clone();
+                        crate::account_card::select_emoji_server(&mut next, (value != BLOB_OFF).then_some(value));
+                        store(next);
+                        note.set(None);
+                    },
+                    for url in choices {
                         option {
-                            value: BLOB_OFF,
-                            selected: current.is_none(),
-                            {crate::i18n::text("Off — inside the message", &[])}
+                            key: "{url}",
+                            value: "{url}",
+                            selected: current.as_deref() == Some(url.as_str()),
+                            "{blob_host(&url)}"
                         }
+                    }
+                    option {
+                        value: BLOB_OFF,
+                        selected: current.is_none(),
+                        {crate::i18n::text("Off — inside the message", &[])}
                     }
                 }
-                if let Some(url) = removable {
-                    button {
-                        r#type: "button",
-                        class: "dxf-btn-quiet dxf-btn-sm",
-                        title: crate::i18n::text("Remove this server from the list", &[]),
-                        onclick: move |_| {
-                            let mut next = settings.read().clone();
-                            next.remove_blob_server(&url);
-                            store(next);
-                        },
-                        {crate::i18n::text("Remove", &[])}
-                    }
+            }
+            if let Some(url) = removable {
+                button {
+                    r#type: "button",
+                    class: button,
+                    title: crate::i18n::text("Remove this server from the list", &[]),
+                    onclick: move |_| {
+                        let mut next = settings.read().clone();
+                        next.remove_blob_server(&url);
+                        store(next);
+                    },
+                    {crate::i18n::text("Remove", &[])}
+                }
+            }
+            button {
+                r#type: "button",
+                class: button,
+                aria_expanded: "{adding()}",
+                onclick: move |_| { adding.toggle(); note.set(None); },
+                if adding() { {crate::i18n::text("Cancel", &[])} } else { {crate::i18n::text("+ Add", &[])} }
+            }
+        }
+        if adding() {
+            div { class: row,
+                input {
+                    class: input,
+                    aria_label: crate::i18n::text("File server address", &[]),
+                    placeholder: crate::i18n::text("https://blossom.example", &[]),
+                    value: "{draft}",
+                    autofocus: true,
+                    oninput: move |e| draft.set(e.value()),
+                    onkeydown: move |e| {
+                        if e.key() == Key::Enter {
+                            add();
+                        } else if e.key() == Key::Escape {
+                            e.stop_propagation();
+                            adding.set(false);
+                        }
+                    },
                 }
                 button {
                     r#type: "button",
-                    class: "dxf-btn-quiet dxf-btn-sm",
-                    onclick: move |_| { adding.toggle(); note.set(None); },
-                    if adding() { {crate::i18n::text("Cancel", &[])} } else { {crate::i18n::text("+ Add", &[])} }
+                    class: cta,
+                    onclick: move |_| add(),
+                    {crate::i18n::text("Save", &[])}
                 }
             }
-            if adding() {
-                div { class: "flex gap-1 mt-1",
-                    input {
-                        class: "flex-1 min-w-0 bg-transparent border border-[var(--border)] rounded px-2 py-1 text-[11px] text-[var(--text)] font-mono focus:outline-none focus:border-[var(--accent)]",
-                        placeholder: crate::i18n::text("https://blossom.example", &[]),
-                        value: "{draft}",
-                        autofocus: true,
-                        oninput: move |e| draft.set(e.value()),
-                        onkeydown: move |e| {
-                            if e.key() == Key::Enter {
-                                add();
-                            } else if e.key() == Key::Escape {
-                                adding.set(false);
-                            }
-                        },
-                    }
-                    button {
-                        r#type: "button",
-                        class: "dxf-cta dxf-btn-sm",
-                        onclick: move |_| add(),
-                        {crate::i18n::text("Save", &[])}
-                    }
-                }
-            }
-            if let Some(n) = note() {
-                div { class: "mt-1 text-[var(--text-muted)]", "{n}" }
-            }
+        }
+        if let Some(n) = note() {
+            div { class: if kit { "dxf-kit-error" } else { "mt-1 text-[var(--text-muted)]" }, "{n}" }
         }
     }
 }
@@ -253,7 +286,7 @@ pub(crate) fn ReservedNames(
 
 const BLOB_OFF: &str = "off";
 
-fn blob_host(url: &str) -> &str {
+pub(crate) fn blob_host(url: &str) -> &str {
     url.strip_prefix("https://").unwrap_or(url)
 }
 

@@ -3,6 +3,8 @@ use dioxus::prelude::*;
 use crate::identity::discriminator;
 use crate::state::{use_app_state, use_gateway};
 
+use super::form_kit::{DialogHead, ProfilePreview, SaveBar, Section, Switch, icon};
+
 #[component]
 fn ActivityCard(activity: crate::protocol::Activity) -> Element {
     rsx! {
@@ -533,6 +535,34 @@ pub fn ProfileCard(
     }
 }
 
+const DIALOG: &str = "dxf-profile-editor";
+const NAME_INPUT: &str = "dxf-pe-name-input";
+const CUSTOM_INPUT: &str = "dxf-pe-custom";
+
+/// A picture as the editor draws it: the draft's, or the gnome everyone gets by default.
+#[component]
+fn Face(pubkey: String, src: Option<String>) -> Element {
+    rsx! {
+        span { class: "dxf-pe-face",
+            if let Some(src) = src {
+                img { src: "{src}", alt: "", draggable: false }
+            } else {
+                span { class: "dxf-gnome", dangerous_inner_html: crate::gnome_avatar::svg(&pubkey) }
+            }
+        }
+    }
+}
+
+/// `background-image` alone, never the shorthand: the value changes while open (trap 31).
+fn banner_style(src: Option<&str>, accent: &str) -> String {
+    match src {
+        Some(src) => format!("background-image: url(\"{src}\");"),
+        None => format!(
+            "background-image: linear-gradient(150deg, {accent}, transparent 80%); background-color: var(--bg2);"
+        ),
+    }
+}
+
 #[component]
 /// The trigger is whatever the caller puts inside: the account row is the one
 /// place your own name, face and key are already on screen, so it opens itself
@@ -545,6 +575,7 @@ pub fn ProfileEditor(
     let identity = use_context::<crate::identity::Identity>();
     let identity_name = identity.display_name.clone();
     let rename = try_use_context::<super::account::RenameAccount>();
+    let renames = rename.is_some();
     let profile_owner = use_signal(|| identity.pubkey);
     let state = use_app_state();
     let gateway = use_gateway();
@@ -560,18 +591,39 @@ pub fn ProfileEditor(
     let mut custom_status = use_signal(String::new);
     let mut show_crown = use_signal(|| true);
     let mut show_operator = use_signal(|| true);
+    let mut saved = use_signal(crate::profile_editor::Draft::default);
     let mut err = use_signal::<Option<String>>(|| None);
     let mut editing_avatar = use_signal(|| None::<String>);
     let mut editing_banner = use_signal(|| None::<String>);
     let mut image_generation = use_signal(|| 0_u64);
+    let mut asking_discard = use_signal(|| false);
     let mut reset_images = move || {
         image_generation.with_mut(|n| *n = n.wrapping_add(1));
         editing_avatar.set(None);
         editing_banner.set(None);
     };
+    let draft = move || crate::profile_editor::Draft {
+        name: display_name(),
+        avatar: avatar(),
+        banner: banner(),
+        bio: bio(),
+        status: status(),
+        custom_status: custom_status(),
+        show_crown: show_crown(),
+        show_operator: show_operator(),
+    };
+    let dirty = use_memo(move || crate::profile_editor::has_changes(&saved(), &draft(), renames));
     let close = use_callback(move |()| {
         reset_images();
+        asking_discard.set(false);
         open.set(false);
+    });
+    let try_close = use_callback(move |()| {
+        if *dirty.peek() {
+            asking_discard.set(true);
+        } else {
+            close.call(());
+        }
     });
 
     let load_current = use_callback(move |()| {
@@ -580,45 +632,40 @@ pub fn ProfileEditor(
         let s = state.read();
         let name = s.display_name_or(&owner, &identity_name);
         display_name.set(name.clone());
-        original_name.set(name);
-        if let Some(saved) =
-            crate::profile_editor::saved_fields(&s, || crate::profile::load(&owner))
-        {
-            avatar.set(saved.avatar);
-            banner.set(saved.banner);
-            bio.set(saved.bio);
-            status.set(saved.status);
-            custom_status.set(saved.custom_status);
-            show_crown.set(saved.show_crown);
-            show_operator.set(saved.show_operator);
-        }
+        original_name.set(name.clone());
+        let fields = crate::profile_editor::saved_fields(&s, || crate::profile::load(&owner))
+            .unwrap_or_default();
+        avatar.set(fields.avatar.clone());
+        banner.set(fields.banner.clone());
+        bio.set(fields.bio.clone());
+        status.set(fields.status.clone());
+        custom_status.set(fields.custom_status.clone());
+        show_crown.set(fields.show_crown);
+        show_operator.set(fields.show_operator);
+        saved.set(crate::profile_editor::Draft { name, ..fields });
     });
+    let mut show = move || {
+        load_current(());
+        err.set(None);
+        asking_discard.set(false);
+        open.set(true);
+    };
 
     let mut save = move || {
-        let draft = crate::profile_editor::Draft {
-            name: display_name(),
-            avatar: avatar(),
-            banner: banner(),
-            bio: bio(),
-            status: status(),
-            custom_status: custom_status(),
-            show_crown: show_crown(),
-            show_operator: show_operator(),
-        };
         let mut original = original_name.peek().clone();
-        let saved = crate::profile_editor::save(
+        let result = crate::profile_editor::save(
             state,
             &nostr,
             &gateway,
             &profile_owner.peek(),
-            &draft,
+            &draft(),
             &mut original,
             rename.map(|rename| move |name| rename.0.call(name)),
         );
         if *original_name.peek() != original {
             original_name.set(original);
         }
-        match saved {
+        match result {
             Ok(true) => close.call(()),
             Ok(false) => {}
             Err(message) => err.set(Some(message)),
@@ -633,22 +680,50 @@ pub fn ProfileEditor(
         if asked > *seen.peek() {
             seen.set(asked);
             // Opened from a task so the effect tracks only the request, not what loading reads.
-            spawn(async move {
-                load_current(());
-                err.set(None);
-                open.set(true);
-            });
+            spawn(async move { show() });
+        }
+    });
+    let mut was_open = use_signal(|| false);
+    use_effect(move || {
+        let now = open();
+        if now == *was_open.peek() {
+            return;
+        }
+        was_open.set(now);
+        if now {
+            super::focus::remember_opener();
+            let first = serde_json::to_string(NAME_INPUT).unwrap_or_default();
+            let dialog = serde_json::to_string(DIALOG).unwrap_or_default();
+            document::eval(&format!(
+                "requestAnimationFrame(()=>{{const e=document.getElementById({first})||document.querySelector('#'+{dialog}+' button');if(e)e.focus();}});"
+            ));
+        } else {
+            super::focus::restore_opener();
         }
     });
 
+    let pubkey = profile_owner.read().clone();
     let (owns_a_guild, is_operator) = crate::profile_editor::visibility(&state.read());
+    let resolve = |address: Option<String>| {
+        address.and_then(|a| state.read().media_src(&a).map(str::to_string))
+    };
+    let face = resolve(avatar());
+    let banner_src = resolve(banner());
+    let accent = crate::identity::signature_accent(&pubkey);
+    let shown_name = if renames {
+        display_name()
+    } else {
+        state
+            .read()
+            .display_name_or(&pubkey, &identity.display_name)
+    };
 
     rsx! {
         button {
             class: "{class}",
             title: crate::i18n::text("Edit your profile", &[]),
             aria_label: crate::i18n::text("Edit your profile", &[]),
-            onclick: move |_| { load_current(()); err.set(None); open.set(true); },
+            onclick: move |_| show(),
             {children}
         }
 
@@ -681,172 +756,396 @@ pub fn ProfileEditor(
         if open() {
             div {
                 class: "dxf-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/50",
-                onclick: move |_| close.call(()),
+                onclick: move |_| try_close.call(()),
+                super::form_kit::KitStyle {}
+                style { {include_str!("../../assets/profile_editor.css")} }
                 div {
-                    class: "dxf-modal-in w-80 max-h-[90vh] flex flex-col bg-[var(--panel-solid)] border border-[var(--border)] rounded-lg shadow-xl",
+                    id: DIALOG,
+                    class: "dxf-sheet dxf-modal-in dxf-kit-dialog dxf-pe-dialog",
+                    role: "dialog",
+                    aria_modal: "true",
+                    aria_labelledby: "dxf-pe-title",
                     "data-dxf-steady": "true",
                     onclick: move |e| e.stop_propagation(),
-                    div { class: "flex-1 min-h-0 overflow-y-auto p-4",
-                        h3 { class: "text-sm font-medium text-[var(--accent-strong)] mb-3", {crate::i18n::text("Edit profile", &[])} }
-
-                        if rename.is_some() {
-                            label { class: "block mb-3 text-xs text-[var(--text-muted)]",
-                                {crate::i18n::text("Display name", &[])}
-                                input {
-                                    class: "w-full mt-1 bg-transparent border border-[var(--border)] focus:border-[var(--accent)] rounded px-2 py-1.5 text-sm text-[var(--text)] outline-none transition-colors",
-                                    r#type: "text",
-                                    aria_label: crate::i18n::text("Display name", &[]),
-                                    maxlength: crate::protocol::MAX_USERNAME_LEN as i64,
-                                    value: "{display_name}",
-                                    oninput: move |e| display_name.set(crate::protocol::truncate_username(&e.value())),
-                                }
-                                span { class: "block mt-1 text-[10px] text-[var(--text-dim)]", {crate::i18n::text("This changes your account name across Gromi.", &[])} }
-                            }
+                    onkeydown: move |e| {
+                        if super::focus::trap(&e, DIALOG) {
+                            try_close.call(());
                         }
-
-                        div { class: "flex items-center gap-3 mb-3",
-                            div { class: "w-16 h-16 rounded-md border border-[var(--border)] overflow-hidden flex items-center justify-center text-[var(--text-dim)] text-xs shrink-0",
-                                if let Some(url) = avatar().and_then(|a| state.read().media_src(&a).map(str::to_string)) {
-                                    img { class: "w-full h-full object-cover", src: "{url}", alt: crate::i18n::text("avatar preview", &[]) }
-                                } else {
-                                    {crate::i18n::text("none", &[])}
-                                }
-                            }
-                            div { class: "flex flex-col gap-1",
-                                button {
-                                    r#type: "button",
-                                    class: "dxf-btn-quiet dxf-btn-sm",
-                                    onclick: move |_| pick_profile_image(crate::image_edit::MAX_AVATAR_INPUT_BYTES, editing_avatar, err, image_generation),
-                                    {crate::i18n::text("Choose image", &[])}
-                                }
-                                if avatar().is_some() {
-                                    button {
-                                        r#type: "button",
-                                        class: "px-3 py-1 text-[10px] uppercase tracking-wider text-[var(--text-dim)] hover:text-[var(--danger)] transition-colors",
-                                        onclick: move |_| { reset_images(); avatar.set(None); },
-                                        {crate::i18n::text("Remove", &[])}
-                                    }
-                                }
-                            }
-                        }
-
-                        div { class: "mb-3",
-                            div { class: "text-[10px] uppercase tracking-wider text-[var(--text-muted)] mb-1", {crate::i18n::text("Banner", &[])} }
-                            div { class: "h-16 rounded-md border border-[var(--border)] overflow-hidden bg-[var(--accent-soft)] flex items-center justify-center text-[var(--text-dim)] text-xs",
-                                if let Some(url) = banner().and_then(|b| state.read().media_src(&b).map(str::to_string)) {
-                                    img { class: "w-full h-full object-cover", src: "{url}", alt: crate::i18n::text("banner preview", &[]) }
-                                } else {
-                                    {crate::i18n::text("no banner", &[])}
-                                }
-                            }
-                            div { class: "flex gap-2 mt-1",
-                                button {
-                                    r#type: "button",
-                                    class: "dxf-btn-quiet dxf-btn-sm",
-                                    onclick: move |_| pick_profile_image(crate::image_edit::MAX_BANNER_INPUT_BYTES, editing_banner, err, image_generation),
-                                    {crate::i18n::text("Choose banner", &[])}
-                                }
-                                if banner().is_some() {
-                                    button {
-                                        r#type: "button",
-                                        class: "px-3 py-1 text-[10px] uppercase tracking-wider text-[var(--text-dim)] hover:text-[var(--danger)] transition-colors",
-                                        onclick: move |_| { reset_images(); banner.set(None); },
-                                        {crate::i18n::text("Remove", &[])}
-                                    }
-                                }
-                            }
-                        }
-
-                        div { class: "text-[10px] uppercase tracking-wider text-[var(--text-muted)] mb-1", {crate::i18n::text("Status", &[])} }
-                        div { class: "flex gap-1 mb-3",
-                            for ((id, label), color) in crate::profile_editor::STATUSES.into_iter().zip([
-                                "var(--success)",
-                                "var(--warn)",
-                                "var(--danger)",
-                            ]) {
-                                {
-                                    let selected = status() == id;
-                                    let ring = if selected { "border-[var(--accent)] text-[var(--text)]" } else { "border-[var(--border)] text-[var(--text-muted)]" };
-                                    rsx! {
+                    },
+                    DialogHead {
+                        title_id: "dxf-pe-title",
+                        title: crate::i18n::text("Edit profile", &[]),
+                        sub: crate::i18n::text("How you look on every server and in DMs", &[]),
+                        picture: rsx! { Avatar { pubkey: pubkey.clone(), name: shown_name.clone(), size: "w-10 h-10 rounded-xl", account: true } },
+                        on_close: move |_| try_close.call(()),
+                    }
+                    div { class: "dxf-kit-editor",
+                        div { class: "dxf-kit-cols",
+                            div { class: "dxf-kit-form",
+                                div { class: "dxf-pe-identity",
+                                    div { class: "dxf-pe-banner", style: banner_style(banner_src.as_deref(), &accent),
                                         button {
-                                            key: "{id}",
                                             r#type: "button",
-                                            class: "flex items-center gap-1.5 px-2 py-1 rounded border text-[11px] transition-colors {ring}",
-                                            onclick: move |_| status.set(id.to_string()),
-                                            span { class: "w-2 h-2 rounded-full", style: "background-color:{color};" }
-                                            {crate::i18n::label(label)}
+                                            class: "dxf-pe-on-banner",
+                                            onclick: move |_| pick_profile_image(crate::image_edit::MAX_BANNER_INPUT_BYTES, editing_banner, err, image_generation),
+                                            {icon(super::icons::IMAGE)}
+                                            {crate::i18n::text("Change banner", &[])}
+                                        }
+                                        if banner().is_some() {
+                                            button {
+                                                r#type: "button",
+                                                class: "dxf-pe-on-banner dxf-pe-round",
+                                                aria_label: crate::i18n::text("Remove banner", &[]),
+                                                title: crate::i18n::text("Remove banner", &[]),
+                                                onclick: move |_| { reset_images(); banner.set(None); },
+                                                {icon(super::icons::TRASH)}
+                                            }
+                                        }
+                                    }
+                                    div { class: "dxf-pe-who",
+                                        div { class: "dxf-pe-portrait",
+                                            Face { pubkey: pubkey.clone(), src: face.clone() }
+                                            button {
+                                                r#type: "button",
+                                                class: "dxf-pe-camera",
+                                                aria_label: crate::i18n::text("Change picture", &[]),
+                                                title: crate::i18n::text("Change picture", &[]),
+                                                onclick: move |_| pick_profile_image(crate::image_edit::MAX_AVATAR_INPUT_BYTES, editing_avatar, err, image_generation),
+                                                {icon(super::icons::CAMERA)}
+                                            }
+                                        }
+                                        div { class: "dxf-pe-fields",
+                                            if renames {
+                                                label { class: "dxf-kit-label", r#for: NAME_INPUT, {crate::i18n::text("Display name", &[])} }
+                                                input {
+                                                    id: NAME_INPUT,
+                                                    class: "dxf-input",
+                                                    r#type: "text",
+                                                    aria_label: crate::i18n::text("Display name", &[]),
+                                                    maxlength: crate::protocol::MAX_USERNAME_LEN as i64,
+                                                    value: "{display_name}",
+                                                    oninput: move |e| display_name.set(crate::protocol::truncate_username(&e.value())),
+                                                }
+                                                p { class: "dxf-kit-help", {crate::i18n::text("This changes your account name across Gromi.", &[])} }
+                                            } else {
+                                                span { class: "dxf-kit-display dxf-pe-name", "{shown_name}" }
+                                            }
+                                            if avatar().is_some() {
+                                                button {
+                                                    r#type: "button",
+                                                    class: "dxf-kit-link",
+                                                    onclick: move |_| { reset_images(); avatar.set(None); },
+                                                    {crate::i18n::text("Remove picture", &[])}
+                                                }
+                                            }
+                                        }
+                                    }
+                                    p { class: "dxf-kit-help dxf-pe-limits", {crate::i18n::label(IMAGE_HELP)} }
+                                }
+
+                                Section {
+                                    icon_svg: super::icons::CHECK_CIRCLE,
+                                    title: crate::i18n::text("Status", &[]),
+                                    sub: crate::i18n::text("Shown next to your name", &[]),
+                                    fieldset { class: "dxf-pe-statuses",
+                                        legend { class: "dxf-kit-sr", {crate::i18n::text("Status", &[])} }
+                                        for (id, label) in crate::profile_editor::STATUSES {
+                                            label { key: "{id}", class: "dxf-pe-status",
+                                                input {
+                                                    r#type: "radio",
+                                                    name: "dxf-pe-status",
+                                                    value: id,
+                                                    checked: status() == id,
+                                                    onchange: move |_| status.set(id.to_string()),
+                                                }
+                                                span { class: "dxf-pe-dot", style: "background-color: {status_color(id)};" }
+                                                {crate::i18n::label(label)}
+                                            }
+                                        }
+                                    }
+                                    CustomStatusField { value: custom_status }
+                                }
+
+                                Section {
+                                    icon_svg: super::icons::TYPE,
+                                    title: crate::i18n::text("About you", &[]),
+                                    sub: crate::i18n::text("Your bio, on your profile card", &[]),
+                                    div { class: "dxf-kit-field",
+                                        label { class: "dxf-kit-label", r#for: "dxf-pe-bio",
+                                            {crate::i18n::text("Bio", &[])}
+                                            small { {crate::i18n::text("optional", &[])} }
+                                        }
+                                        textarea {
+                                            id: "dxf-pe-bio",
+                                            class: "dxf-input",
+                                            rows: 4,
+                                            maxlength: 280,
+                                            value: "{bio}",
+                                            oninput: move |e| bio.set(e.value()),
+                                        }
+                                        span { class: "dxf-pe-count", "{bio.read().chars().count()}/280" }
+                                    }
+                                }
+
+                                if owns_a_guild || is_operator {
+                                    Section {
+                                        icon_svg: super::icons::AWARD,
+                                        title: crate::i18n::text("Badges", &[]),
+                                        sub: match (owns_a_guild, is_operator) {
+                                            (true, true) => crate::i18n::text("Only shown because you own a guild and run this server", &[]),
+                                            (true, false) => crate::i18n::text("Only shown because you own a guild", &[]),
+                                            _ => crate::i18n::text("Only shown because you run this server", &[]),
+                                        },
+                                        if owns_a_guild {
+                                            Switch {
+                                                icon_svg: Some(super::icons::CROWN),
+                                                label: crate::i18n::text("Crown on guilds I own", &[]),
+                                                help: crate::i18n::text("Next to your name in guilds you created", &[]),
+                                                on: show_crown(),
+                                                onchange: move |on: bool| show_crown.set(on),
+                                            }
+                                        }
+                                        if is_operator {
+                                            Switch {
+                                                icon_svg: Some(super::icons::SCREEN),
+                                                label: crate::i18n::text("I run this server", &[]),
+                                                help: crate::i18n::text("A small server icon next to your name here", &[]),
+                                                on: show_operator(),
+                                                onchange: move |on: bool| show_operator.set(on),
+                                            }
+                                        }
+                                    }
+                                }
+
+                                SavedEmojiSection {}
+                                DmFilesSection {}
+                            }
+                            ProfileEditorPreview {
+                                pubkey: pubkey.clone(),
+                                name: shown_name.clone(),
+                                face: face.clone(),
+                                banner: banner_style(banner_src.as_deref(), &accent),
+                                accent: accent.clone(),
+                                status: status(),
+                                custom_status: custom_status(),
+                                bio: bio(),
+                                show_crown: show_crown(),
+                                show_operator: show_operator(),
+                            }
+                        }
+                        SaveBar {
+                            hint: Some(if dirty() {
+                                crate::i18n::text("Unsaved changes", &[])
+                            } else {
+                                crate::i18n::text("Published to Nostr when you save, so it follows you everywhere", &[])
+                            }),
+                            error: err().map(|e| crate::i18n::message(&e)),
+                            save_label: crate::i18n::text("Save", &[]),
+                            save_disabled: !dirty() || (renames && display_name.read().trim().is_empty()),
+                            on_cancel: move |_| try_close.call(()),
+                            on_save: move |_| save(),
+                        }
+                    }
+                    if asking_discard() {
+                        super::form_kit::DiscardPrompt {
+                            on_keep: move |_| asking_discard.set(false),
+                            on_discard: move |_| close.call(()),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The custom status, with a button that puts an emoji where the cursor was.
+#[component]
+fn CustomStatusField(value: Signal<String>) -> Element {
+    let mut value = value;
+    let mut picking = use_signal(|| false);
+    let insert = move |glyph: String| {
+        picking.set(false);
+        let id = serde_json::to_string(CUSTOM_INPUT).unwrap_or_default();
+        let glyph = serde_json::to_string(&glyph).unwrap_or_default();
+        spawn(async move {
+            let mut asked = document::eval(&format!(
+                "const e=document.getElementById({id});if(!e)return null;const v=e.value,s=e.selectionStart??v.length,t=e.selectionEnd??s,g={glyph};requestAnimationFrame(()=>{{e.focus();e.setSelectionRange(s+g.length,s+g.length);}});return v.slice(0,s)+g+v.slice(t);"
+            ));
+            if let Ok(Some(next)) = asked.recv::<Option<String>>().await {
+                value.set(next.chars().take(80).collect());
+            }
+        });
+    };
+    rsx! {
+        div { class: "dxf-kit-field",
+            label { class: "dxf-kit-label", r#for: CUSTOM_INPUT,
+                {crate::i18n::text("Custom status", &[])}
+                small { {crate::i18n::text("optional", &[])} }
+            }
+            div { class: "dxf-pe-with-button",
+                input {
+                    id: CUSTOM_INPUT,
+                    class: "dxf-input",
+                    r#type: "text",
+                    maxlength: 80,
+                    value: "{value}",
+                    oninput: move |e| value.set(e.value()),
+                }
+                button {
+                    r#type: "button",
+                    class: "dxf-pe-emoji-btn",
+                    aria_label: crate::i18n::text("Add an emoji", &[]),
+                    aria_expanded: "{picking()}",
+                    onclick: move |_| picking.toggle(),
+                    {icon(super::icons::SMILE)}
+                }
+                if picking() {
+                    div {
+                        class: "dxf-pe-emoji-pop",
+                        onkeydown: move |e| {
+                            if e.key() == Key::Escape {
+                                e.stop_propagation();
+                                picking.set(false);
+                            }
+                        },
+                        super::chat::GlyphPicker {
+                            on_pick: insert,
+                            on_escape: move |_| picking.set(false),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// "How others see you": the card fed by the draft, in the open guild or in DMs.
+#[component]
+fn ProfileEditorPreview(
+    pubkey: String,
+    name: String,
+    face: Option<String>,
+    banner: String,
+    accent: String,
+    status: String,
+    custom_status: String,
+    bio: String,
+    show_crown: bool,
+    show_operator: bool,
+) -> Element {
+    let state = use_app_state();
+    let guild = {
+        let s = state.read();
+        s.selected_guild
+            .and_then(|id| s.guilds.iter().find(|g| g.id == id))
+            .map(|g| (g.id, g.name.clone(), g.owner_pubkey == pubkey))
+    };
+    let mut in_guild = use_signal(|| true);
+    let guild_view = guild.is_some() && in_guild();
+    let facts =
+        guild_view.then(|| crate::member_list::card_facts(&state.read(), pubkey.clone(), false));
+    let is_operator = state.read().is_operator;
+    let crown = guild_view && show_crown && guild.as_ref().is_some_and(|g| g.2);
+    let operator = guild_view && show_operator && is_operator;
+    let status_label = crate::profile_editor::STATUSES
+        .iter()
+        .find(|(id, _)| *id == status)
+        .map(|(_, label)| crate::i18n::label(label))
+        .unwrap_or_default();
+    let presence = match custom_status.trim() {
+        "" => status_label.to_string(),
+        custom => format!("{status_label} · {custom}"),
+    };
+    let npub = crate::identity::npub_of(&pubkey);
+    let short_npub = match (
+        npub.get(..12),
+        npub.len().checked_sub(4).and_then(|i| npub.get(i..)),
+    ) {
+        (Some(head), Some(tail)) if npub.len() > 20 => format!("{head}…{tail}"),
+        _ => npub.clone(),
+    };
+    rsx! {
+        aside { class: "dxf-kit-aside", aria_label: crate::i18n::text("Preview", &[]),
+            span { class: "dxf-kit-overline", {crate::i18n::text("How others see you", &[])} }
+            if let Some((_, guild_name, _)) = guild.clone() {
+                div { class: "dxf-pe-context", role: "group", aria_label: crate::i18n::text("Where the card is seen", &[]),
+                    button {
+                        r#type: "button",
+                        aria_pressed: "{in_guild()}",
+                        title: "{guild_name}",
+                        onclick: move |_| in_guild.set(true),
+                        {crate::i18n::text("In {0}", std::slice::from_ref(&guild_name))}
+                    }
+                    button {
+                        r#type: "button",
+                        aria_pressed: "{!in_guild()}",
+                        onclick: move |_| in_guild.set(false),
+                        {crate::i18n::text("In DMs", &[])}
+                    }
+                }
+            }
+            div { class: "dxf-pe-preview",
+                ProfilePreview {
+                    banner_style: banner,
+                    picture: rsx! { Face { pubkey: pubkey.clone(), src: face } },
+                    name: if name.trim().is_empty() { crate::i18n::text("Your name", &[]) } else { name.trim().to_string() },
+                    name_style: Some(format!("color: {accent};")),
+                    badges: rsx! {
+                        span { class: "dxf-pe-disc", "#{discriminator(&pubkey)}" }
+                        if crown {
+                            span { class: "dxf-pe-badge", title: crate::i18n::text("Guild owner", &[]), {icon(super::icons::CROWN)} }
+                        }
+                        if operator {
+                            span { class: "dxf-pe-badge", title: crate::i18n::text("Runs this server", &[]), {icon(super::icons::SCREEN)} }
+                        }
+                    },
+                    div { class: "dxf-pe-presence",
+                        span { class: "dxf-pe-dot", style: "background-color: {status_color(&status)};" }
+                        "{presence}"
+                    }
+                    if !bio.trim().is_empty() {
+                        p { class: "dxf-kit-bio", "{bio.trim()}" }
+                    }
+                    if let Some(facts) = facts {
+                        if !facts.roles.is_empty() {
+                            div { class: "dxf-pe-roles",
+                                span { class: "dxf-kit-overline", {crate::i18n::text("Roles", &[])} }
+                                div { class: "dxf-pe-role-list",
+                                    for role in facts.roles.iter() {
+                                        {
+                                            let color = role.color.clone()
+                                                .filter(|c| !c.trim().is_empty())
+                                                .unwrap_or_else(|| "var(--text-muted)".into());
+                                            rsx! {
+                                                span { key: "{role.id}", class: "dxf-pe-role", style: "border-color: {color};",
+                                                    span { class: "dxf-pe-dot", style: "background-color: {color};" }
+                                                    "{role.name}"
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                        input {
-                            class: "w-full mb-3 bg-transparent border border-[var(--border)] focus:border-[var(--accent)] rounded px-2 py-1.5 text-sm text-[var(--text)] outline-none transition-colors",
-                            r#type: "text",
-                            placeholder: crate::i18n::text("Custom status (optional)", &[]),
-                            maxlength: 80,
-                            value: "{custom_status}",
-                            oninput: move |e| custom_status.set(e.value()),
-                        }
-
-                        textarea {
-                            class: "w-full h-20 bg-transparent border border-[var(--border)] focus:border-[var(--accent)] rounded px-2 py-1.5 text-sm text-[var(--text)] outline-none resize-none transition-colors",
-                            placeholder: crate::i18n::text("Bio (optional)", &[]),
-                            maxlength: 280,
-                            value: "{bio}",
-                            oninput: move |e| bio.set(e.value()),
-                        }
-
-                        if owns_a_guild || is_operator {
-                            div { class: "mt-2 flex flex-col gap-1.5 text-[11px] text-[var(--text)]",
-                                if owns_a_guild {
-                                    label { class: "dxf-only flex items-center gap-2 pr-5 cursor-pointer",
-                                        input {
-                                            r#type: "checkbox",
-                                            checked: show_crown(),
-                                            oninput: move |e| show_crown.set(e.value() == "true"),
-                                        }
-                                        {crate::i18n::text("Show a crown on guilds I own", &[])}
-                                        super::owner_badge::OnlyBadge { only: super::owner_badge::Only::GuildOwner }
-                                    }
-                                }
-                                if is_operator {
-                                    label { class: "dxf-only flex items-center gap-2 pr-5 cursor-pointer",
-                                        input {
-                                            r#type: "checkbox",
-                                            checked: show_operator(),
-                                            oninput: move |e| show_operator.set(e.value() == "true"),
-                                        }
-                                        {crate::i18n::text("Show that I run this server", &[])}
-                                        super::owner_badge::OnlyBadge { only: super::owner_badge::Only::ServerOwner }
-                                    }
-                                }
+                        div { class: "dxf-pe-rank",
+                            strong { "{facts.progress.label}" }
+                            span { class: "dxf-pe-meter", span { style: "width: {facts.progress.pct}%;" } }
+                            span {
+                                {match facts.progress.target {
+                                    Some(target) => crate::i18n::text("{0}/{1} XP", &[facts.progress.xp.to_string(), target.to_string()]),
+                                    None => crate::i18n::text("{0} XP", &[facts.progress.xp.to_string()]),
+                                }}
                             }
                         }
-
-                        SavedEmojiSection {}
-
-                        div { class: "mt-2 text-[10px] text-[var(--text-dim)]", {crate::i18n::label(IMAGE_HELP)} }
                     }
-
-                    if let Some(e) = err() {
-                        div { class: "px-4 pt-2 text-[10px] text-[var(--danger)]", {crate::i18n::message(&(e).to_string())} }
-                    }
-                    div { class: "shrink-0 px-4 py-3 border-t border-[var(--border)] flex gap-2 justify-end",
-                        button {
-                            class: "dxf-btn-quiet",
-                            aria_label: crate::i18n::text("Cancel", &[]),
-                            onclick: move |_| close.call(()),
-                            {crate::i18n::text("Cancel", &[])}
-                        }
-                        button {
-                            class: "dxf-cta",
-                            aria_label: crate::i18n::text("Save", &[]),
-                            disabled: rename.is_some() && display_name.read().trim().is_empty(),
-                            onclick: move |_| save(),
-                            {crate::i18n::text("Save", &[])}
-                        }
-                    }
+                    span { class: "dxf-pe-npub", "{short_npub}" }
+                }
+            }
+            p { class: "dxf-kit-help",
+                if guild_view {
+                    {crate::i18n::text("Roles, rank and the crown only show inside a guild.", &[])}
+                } else {
+                    {crate::i18n::text("In DMs people see your name, picture, status and bio. No roles or badges.", &[])}
                 }
             }
         }
@@ -869,21 +1168,21 @@ fn SavedEmojiSection() -> Element {
             })
             .collect()
     };
+    let tip = crate::i18n::text(
+        "Right-click a guild's emoji in a picker to keep it here. Saved emoji work in DMs.",
+        &[],
+    );
+    let title = if saved_emoji.is_empty() {
+        crate::i18n::text("Saved emoji", &[])
+    } else {
+        crate::i18n::text("Saved emoji · {0}", &[saved_emoji.len().to_string()])
+    };
     rsx! {
-        div { class: "mt-3 pt-3 border-t border-[var(--border)]",
-            div { class: "flex items-baseline gap-1.5 mb-1",
-                span { class: "text-[10px] uppercase tracking-wider text-[var(--text-muted)]", {crate::i18n::text("Saved emoji", &[])} }
-                if !saved_emoji.is_empty() {
-                    span { class: "text-[10px] text-[var(--text-dim)]", "{saved_emoji.len()}" }
-                }
-            }
-            if saved_emoji.is_empty() {
-                div { class: "text-xs text-[var(--text-dim)]",
-                    {crate::i18n::text("Right-click a guild's emoji in a picker to keep it here. Saved emoji work in DMs.", &[])}
-                }
-            }
-            div { class: "flex flex-wrap gap-1 overflow-y-auto",
-                style: "max-height: 4.75rem;",
+        Section {
+            icon_svg: super::icons::SMILE,
+            title,
+            sub: crate::i18n::text("Yours to use anywhere", &[]),
+            div { class: "dxf-pe-tiles",
                 for (e, url) in saved_emoji.iter().cloned() {
                     {
                         let image = e.image.clone();
@@ -891,29 +1190,105 @@ fn SavedEmojiSection() -> Element {
                         rsx! {
                             div {
                                 key: "{e.image}",
-                                class: "group relative w-9 h-9 shrink-0 rounded border border-[var(--border)] flex items-center justify-center",
+                                class: "dxf-pe-tile",
                                 title: "{name} — {e.guild_name}",
                                 if url.is_empty() {
-                                    span { class: "text-[8px] text-[var(--text-dim)]", "…" }
+                                    span { class: "dxf-pe-count", "…" }
                                 } else {
-                                    img { src: "{url}", alt: "{name}", style: "max-width:1.5rem;max-height:1.5rem;" }
+                                    img { src: "{url}", alt: "{name}" }
                                 }
                                 button {
                                     r#type: "button",
-                                    class: "absolute top-0 right-0 w-3.5 h-3.5 rounded-full flex items-center justify-center text-[8px] leading-none bg-[var(--panel-solid)] text-[var(--text-dim)] hover:text-[var(--danger)] opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity",
+                                    class: "dxf-pe-tile-x",
                                     title: crate::i18n::text("Remove from my emoji", &[]),
                                     aria_label: crate::i18n::text("Remove {0} from my emoji", std::slice::from_ref(&name)),
                                     onclick: move |_| state.write().remove_saved_emoji(&image),
-                                    "✕"
+                                    {icon(super::icons::CLOSE)}
                                 }
                             }
                         }
                     }
                 }
+                div { class: "dxf-pe-tile dxf-pe-tile-add", role: "img", aria_label: "{tip}", title: "{tip}",
+                    {icon(super::icons::PLUS)}
+                }
             }
-            div { class: "mt-2",
-                crate::features::connect::BlobServerField {}
-                super::dm_images::FileServerField {}
+            p { class: "dxf-kit-help", "{tip}" }
+        }
+    }
+}
+
+/// Both DM file servers: two rows with today's choice while folded, both pickers open.
+#[component]
+fn DmFilesSection() -> Element {
+    let settings = use_context::<Signal<crate::settings::ClientSettings>>();
+    let mut unfolded = use_signal(|| false);
+    let host = |url: &Option<String>| match url {
+        Some(url) => crate::features::connect::blob_host(url).to_string(),
+        None => crate::i18n::text("Off", &[]),
+    };
+    let emoji = host(&settings.read().emoji_blob_server);
+    let images = host(&settings.read().dm_blob_server);
+    let rows = [
+        (
+            super::icons::SMILE,
+            crate::i18n::text("Saved emoji in DMs", &[]),
+            emoji,
+        ),
+        (
+            super::icons::IMAGE,
+            crate::i18n::text("Encrypted images in DMs", &[]),
+            images,
+        ),
+    ];
+    rsx! {
+        Section {
+            icon_svg: super::icons::PAPERCLIP,
+            title: crate::i18n::text("Files in direct messages", &[]),
+            sub: crate::i18n::text("Where pictures you send in DMs are stored", &[]),
+            div { class: "dxf-pe-files",
+                if unfolded() {
+                    div { class: "dxf-pe-file",
+                        div { class: "dxf-pe-file-head",
+                            span { class: "dxf-pe-fold-icon", {icon(rows[0].0)} }
+                            strong { class: "dxf-kit-label", "{rows[0].1}" }
+                        }
+                        crate::features::connect::BlobServerControls { kit: true }
+                    }
+                    div { class: "dxf-pe-file",
+                        div { class: "dxf-pe-file-head",
+                            span { class: "dxf-pe-fold-icon", {icon(rows[1].0)} }
+                            strong { class: "dxf-kit-label", "{rows[1].1}" }
+                        }
+                        super::dm_images::FileServerControls { kit: true }
+                    }
+                } else {
+                    for (svg, label, value) in rows {
+                        button {
+                            key: "{label}",
+                            r#type: "button",
+                            class: "dxf-pe-fold",
+                            aria_expanded: "false",
+                            onclick: move |_| unfolded.set(true),
+                            span { class: "dxf-pe-fold-icon", {icon(svg)} }
+                            span { class: "dxf-pe-fold-text",
+                                span { "{label}" }
+                                span { class: "dxf-kit-mono", "{value}" }
+                            }
+                            {icon(super::icons::CHEVRON_RIGHT)}
+                        }
+                    }
+                }
+            }
+            if unfolded() {
+                button {
+                    r#type: "button",
+                    class: "dxf-kit-disclose",
+                    aria_expanded: "true",
+                    onclick: move |_| unfolded.set(false),
+                    {icon(super::icons::CHEVRON_RIGHT)}
+                    {crate::i18n::text("Hide these settings", &[])}
+                }
             }
         }
     }
@@ -1011,11 +1386,27 @@ mod profile_name_tests {
         let field = labeled(&opened.edits, "Display name");
         let save = labeled(&opened.edits, "Save");
         let cancel = labeled(&opened.edits, "Cancel");
+        let save_disabled = |edits: &[Mutation]| {
+            edits.iter().find_map(|edit| match edit {
+                Mutation::SetAttribute {
+                    name: "disabled",
+                    value,
+                    id,
+                    ..
+                } if *id == save => Some(matches!(value, AttributeValue::Bool(true))),
+                _ => None,
+            })
+        };
+        assert_eq!(
+            save_disabled(&opened.edits),
+            Some(true),
+            "nothing changed yet"
+        );
         assert!(opened.edits.iter().any(|edit| matches!(edit,
             Mutation::SetAttribute { name: "value", value: AttributeValue::Text(value), id, .. } if *id == field && *value == "Current name"
         )));
         input(&dom, field, " \u{202e}New name\u{2029} ");
-        dom.render_checked();
+        assert_eq!(save_disabled(&dom.render_checked().edits), Some(false));
         click(&dom, save);
         assert_eq!(*requests.borrow(), vec!["New name"]);
         assert!(dom.render_checked().edits.iter().any(|edit| matches!(edit,
@@ -1026,6 +1417,11 @@ mod profile_name_tests {
         click(&dom, save);
         assert_eq!(requests.borrow().len(), 1);
         click(&dom, cancel);
+        let asked = dom.render_checked();
+        assert!(asked.edits.iter().any(|edit| matches!(edit,
+            Mutation::CreateTextNode { value, .. } if *value == crate::i18n::text("Discard changes?", &[])
+        )), "closing over an edit asks first");
+        click(&dom, labeled(&asked.edits, "Discard"));
         dom.render_checked();
         click(&dom, trigger);
         let reopened = dom.render_checked();

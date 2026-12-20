@@ -55,6 +55,8 @@ mod events;
 #[cfg(feature = "ui")]
 pub(crate) mod focus;
 #[cfg(feature = "ui")]
+pub(crate) mod form_kit;
+#[cfg(feature = "ui")]
 mod gif_picker;
 #[cfg(feature = "ui")]
 pub mod globe;

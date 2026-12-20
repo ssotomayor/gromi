@@ -1970,6 +1970,26 @@ fn ReactionPicker(
     }
 }
 
+/// Unicode emoji only, for text that can't hold a guild's picture (a custom status).
+#[component]
+pub(crate) fn GlyphPicker(on_pick: EventHandler<String>, on_escape: EventHandler<()>) -> Element {
+    rsx! {
+        div { class: "dxf-emoji-popover",
+            EmojiPicker {
+                guild_emojis: Vec::new(),
+                emoji_urls: std::collections::HashMap::new(),
+                is_dm: false,
+                on_pick: move |pick: ComposerPick| {
+                    if let ComposerPick::Unicode(glyph) = pick {
+                        on_pick.call(glyph.to_string());
+                    }
+                },
+                on_escape: move |_| on_escape.call(()),
+            }
+        }
+    }
+}
+
 /// A soundboard sound's emoji: a glyph or the guild's own, never a saved one
 /// from elsewhere — its members could not fetch the picture.
 #[component]

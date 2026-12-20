@@ -292,16 +292,44 @@ fn EncryptedImageDetails(name: Option<String>) -> Element {
 
 #[component]
 pub(crate) fn FileServerField() -> Element {
+    rsx! {
+        details { class: "text-[10px] text-[var(--text-dim)] mt-2",
+            summary { class: "cursor-pointer", {crate::i18n::text("Encrypted DM images — file server", &[])} }
+            FileServerControls { kit: false }
+        }
+    }
+}
+
+/// The DM image server's explanation, choice and Add; `kit` draws them for a
+/// `form_kit` dialog, else small for the account card.
+#[component]
+pub(crate) fn FileServerControls(kit: bool) -> Element {
     let mut settings = use_context::<Signal<crate::settings::ClientSettings>>();
     let mut custom = use_signal(String::new);
     let mut error = use_signal(|| None::<String>);
     let current = settings.read().dm_blob_server.clone();
     let choices = settings.read().blob_server_choices();
+    let (explain, select, input, add, row) = if kit {
+        (
+            "dxf-kit-help",
+            "dxf-input dxf-kit-mono",
+            "dxf-input dxf-kit-mono",
+            "dxf-btn-quiet",
+            "flex items-center gap-2 mt-2",
+        )
+    } else {
+        (
+            "my-1",
+            "rounded border border-[var(--border)] bg-[var(--panel)] text-[var(--text)] p-1 w-full",
+            "min-w-0 flex-1 rounded border border-[var(--border)] bg-transparent p-1",
+            "text-[var(--accent-strong)]",
+            "flex gap-1 mt-1",
+        )
+    };
     rsx! {
-        details { class: "text-[10px] text-[var(--text-dim)] mt-2",
-            summary { class: "cursor-pointer", {crate::i18n::text("Encrypted DM images — file server", &[])} }
-            p { class: "my-1", {crate::i18n::text("Images are encrypted before uploading. Maximum 10 MiB per image. The server must accept encrypted binary files.", &[])} }
-            select { class: "rounded border border-[var(--border)] bg-[var(--panel)] text-[var(--text)] p-1 w-full", aria_label: crate::i18n::text("File server", &[]),
+        p { class: explain, {crate::i18n::text("Images are encrypted before uploading. Maximum 10 MiB per image. The server must accept encrypted binary files.", &[])} }
+        div { class: if kit { row } else { "" },
+            select { class: select, aria_label: crate::i18n::text("File server", &[]),
                 onchange: move |event| {
                     let mut next = settings.peek().clone();
                     crate::account_card::select_dm_file_server(&mut next, Some(event.value()));
@@ -310,19 +338,19 @@ pub(crate) fn FileServerField() -> Element {
                 option { value: "", selected: current.is_none(), {crate::i18n::text("Off", &[])} }
                 for url in choices { option { key: "{url}", value: "{url}", selected: current.as_deref() == Some(url.as_str()), "{url}" } }
             }
-            div { class: "flex gap-1 mt-1",
-                input { class: "min-w-0 flex-1 rounded border border-[var(--border)] bg-transparent p-1", placeholder: "https://blossom.example", value: "{custom}", oninput: move |event| custom.set(event.value()) }
-                button { r#type: "button", class: "text-[var(--accent-strong)]", onclick: move |_| {
-                    let mut next = settings.peek().clone();
-                    match crate::account_card::add_dm_file_server(&mut next, &custom()) {
-                        Ok(()) => {
-                            crate::settings::save(&next); settings.set(next); custom.set(String::new()); error.set(None);
-                        }
-                        Err(why) => error.set(Some(why)),
-                    }
-                }, {crate::i18n::text("Add", &[])} }
-            }
-            if let Some(why) = error() { p { class: "text-[var(--danger)]", "{why}" } }
         }
+        div { class: row,
+            input { class: input, aria_label: crate::i18n::text("File server address", &[]), placeholder: "https://blossom.example", value: "{custom}", oninput: move |event| custom.set(event.value()) }
+            button { r#type: "button", class: add, onclick: move |_| {
+                let mut next = settings.peek().clone();
+                match crate::account_card::add_dm_file_server(&mut next, &custom()) {
+                    Ok(()) => {
+                        crate::settings::save(&next); settings.set(next); custom.set(String::new()); error.set(None);
+                    }
+                    Err(why) => error.set(Some(why)),
+                }
+            }, {crate::i18n::text("Add", &[])} }
+        }
+        if let Some(why) = error() { p { class: if kit { "dxf-kit-error" } else { "text-[var(--danger)]" }, "{why}" } }
     }
 }
