@@ -275,7 +275,7 @@ internal class FakeGuildAdmin(
             join()
             finish(HubFinish.Joined)
         } else {
-            askRules(RulesPrompt(entry.name, rules), join)
+            askRules(RulesPrompt(entry.name, rules, fakeMarkdown(rules)), join)
             finish(HubFinish.Rules)
         }
     }
@@ -673,6 +673,7 @@ internal class FakeGuildAdmin(
             GateChoice(JoinGate.Open, "join freely", "Anyone can join instantly."),
             GateChoice(JoinGate.Rules, "accept rules", "Members see the rules and must accept before joining."),
             GateChoice(JoinGate.Pow, "solve a challenge", "Members' devices solve a proof-of-work — slows automated raids."),
+            GateChoice(JoinGate.RulesAndPow, "accept rules and solve a challenge", "Members accept the rules, then their devices solve a proof-of-work."),
         )
 
         /** `Permission::on_roles`: everyone already sends, reads history and reacts. */

@@ -1,5 +1,6 @@
 package com.gromi.app.core
 
+import com.gromi.app.model.Node
 import com.gromi.app.i18n.Language
 import com.gromi.app.model.AttachmentDraft
 import com.gromi.app.model.BackupSummary
@@ -270,6 +271,9 @@ interface Core : SettingsCore, AppsCore {
 
     val rulesPrompt: StateFlow<RulesPrompt?>
     fun acceptRules()
+
+    /** `rules_preview`: the rules editor's Preview, parsed as the join prompt draws them. */
+    fun rulesPreview(rules: String): List<Node>
 
     /** Sends nothing: the server re-challenges on a refusal, so answering would loop. */
     fun declineRules()

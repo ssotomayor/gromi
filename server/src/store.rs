@@ -2098,6 +2098,7 @@ fn gate_str(g: crate::protocol::JoinGate) -> &'static str {
         Open => "open",
         Rules => "rules",
         Pow => "pow",
+        RulesAndPow => "rules_and_pow",
     }
 }
 
@@ -2106,6 +2107,7 @@ fn parse_gate(s: &str) -> crate::protocol::JoinGate {
     match s {
         "rules" => Rules,
         "pow" => Pow,
+        "rules_and_pow" => RulesAndPow,
         _ => Open,
     }
 }

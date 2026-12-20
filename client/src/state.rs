@@ -224,6 +224,9 @@ pub struct RulesPrompt {
     pub guild_name: Option<String>,
     pub rules: String,
     pub invite_code: Option<String>,
+    /// A guild that also asks for proof of work: the challenge and its bits,
+    /// solved once the rules are accepted.
+    pub pow: Option<(String, u32)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -238,17 +241,17 @@ impl RulesPrompt {
     /// A challenge raised by an invite has to be answered through the invite:
     /// the code is what the server matched, and a private guild refuses the
     /// plain join.
-    pub fn accept(&self) -> ClientMessage {
+    pub fn accept(&self, pow_nonce: Option<String>) -> ClientMessage {
         match &self.invite_code {
             Some(code) => ClientMessage::JoinByInvite {
                 code: code.clone(),
                 accept: true,
-                pow_nonce: None,
+                pow_nonce,
             },
             None => ClientMessage::JoinGuild {
                 guild_id: self.guild_id,
                 accept: true,
-                pow_nonce: None,
+                pow_nonce,
             },
         }
     }
@@ -3437,6 +3440,7 @@ mod tests {
             guild_name: None,
             rules: "be nice".into(),
             invite_code: invite_code.map(str::to_string),
+            pow: None,
         }
     }
 
@@ -3445,7 +3449,7 @@ mod tests {
     /// would bounce the person straight back out.
     #[test]
     fn an_invite_challenge_is_accepted_through_the_invite() {
-        match prompt(Some("purple-fox-42")).accept() {
+        match prompt(Some("purple-fox-42")).accept(None) {
             ClientMessage::JoinByInvite {
                 code,
                 accept,
@@ -3462,7 +3466,7 @@ mod tests {
     #[test]
     fn a_catalog_challenge_is_accepted_by_guild_id() {
         let p = prompt(None);
-        match p.accept() {
+        match p.accept(None) {
             ClientMessage::JoinGuild {
                 guild_id, accept, ..
             } => {

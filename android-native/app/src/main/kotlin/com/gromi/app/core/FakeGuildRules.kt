@@ -1,5 +1,6 @@
 package com.gromi.app.core
 
+import com.gromi.app.model.Node
 import com.gromi.app.model.DEFAULT_LEVEL_UP_MESSAGE
 import com.gromi.app.model.DEFAULT_TIER_EMOJI
 import com.gromi.app.model.GuildSettingsDraft
@@ -119,3 +120,7 @@ private fun sanitizeLine(raw: String, maxChars: Int): String {
     val end = if (trimmed.codePointCount(0, trimmed.length) > maxChars) trimmed.offsetByCodePoints(0, maxChars) else trimmed.length
     return trimmed.substring(0, end).trim()
 }
+
+/** The fake has no markdown parser: a paragraph per blank-line-separated block, as plain text. */
+internal fun fakeMarkdown(text: String): List<Node> =
+    text.split(Regex("""\n\s*\n""")).filter { it.isNotBlank() }.map { Node.Paragraph(listOf(Node.Text(it.trim()))) }

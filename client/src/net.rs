@@ -35,6 +35,14 @@ fn gateway_diagnostic(detail: std::fmt::Arguments<'_>) {
     }
 }
 
+/// About a second of hashing: off the thread that draws the UI.
+pub(crate) async fn solve_pow_off_thread(
+    challenge: String,
+    bits: u32,
+) -> Result<String, tokio::task::JoinError> {
+    tokio::task::spawn_blocking(move || solve_pow(&challenge, bits)).await
+}
+
 fn solve_pow(challenge: &str, bits: u32) -> String {
     use sha2::{Digest, Sha256};
     let mut n: u64 = 0;
@@ -2341,9 +2349,10 @@ pub(crate) fn apply(
                 };
                 let _ = tx.send(msg);
             };
+            let pow = pow_challenge.zip(pow_difficulty);
             match gate {
                 JoinGate::Open => resend(false, None),
-                JoinGate::Rules => {
+                JoinGate::Rules | JoinGate::RulesAndPow => {
                     s.rules_prompt = Some(crate::state::RulesPrompt {
                         guild_id,
                         guild_name: guild_name.or_else(|| {
@@ -2354,13 +2363,15 @@ pub(crate) fn apply(
                         }),
                         rules: rules.unwrap_or_default(),
                         invite_code: pending_code,
+                        pow: pow.filter(|_| gate.asks_pow()),
                     });
                 }
                 JoinGate::Pow => {
-                    if let (Some(challenge), Some(bits)) = (pow_challenge, pow_difficulty) {
+                    if let Some((challenge, bits)) = pow {
                         crate::service_task::spawn(async move {
-                            let nonce = solve_pow(&challenge, bits);
-                            resend(false, Some(nonce));
+                            if let Ok(nonce) = solve_pow_off_thread(challenge, bits).await {
+                                resend(false, Some(nonce));
+                            }
                         });
                     }
                 }
@@ -2908,6 +2919,47 @@ mod tests {
         ));
         assert!(!should_play_peer_join(None, Some(channel), true, dialled));
         assert!(!should_play_peer_join(Some(channel), None, false, dialled));
+    }
+
+    #[test]
+    fn a_gate_asking_both_holds_the_work_for_after_the_rules() {
+        fn harness() -> Element {
+            let mut state = use_signal(AppState::empty);
+            use_hook(move || {
+                let (tx, mut sent) = unbounded_channel();
+                let (voice_tx, _native) = unbounded_channel();
+                let challenge = |gate| ServerMessage::JoinChallenge {
+                    guild_id: Id::new_v4(),
+                    guild_name: None,
+                    gate,
+                    rules: Some("Be nice.".into()),
+                    invite_code: None,
+                    pow_challenge: Some("work".into()),
+                    pow_difficulty: Some(4),
+                };
+                apply(
+                    &mut state,
+                    challenge(crate::protocol::JoinGate::RulesAndPow),
+                    &tx,
+                    &voice_tx,
+                );
+                let prompt = state.read().rules_prompt.clone().unwrap();
+                assert_eq!(prompt.pow, Some(("work".into(), 4)));
+                assert!(
+                    sent.try_recv().is_err(),
+                    "nothing goes before the person accepts"
+                );
+                apply(
+                    &mut state,
+                    challenge(crate::protocol::JoinGate::Rules),
+                    &tx,
+                    &voice_tx,
+                );
+                assert_eq!(state.read().rules_prompt.as_ref().unwrap().pow, None);
+            });
+            rsx! {}
+        }
+        VirtualDom::new(harness).rebuild_checked();
     }
 
     #[test]

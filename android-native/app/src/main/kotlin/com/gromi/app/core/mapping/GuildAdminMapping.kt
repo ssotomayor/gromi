@@ -94,12 +94,14 @@ fun joinGate(g: FfiJoinGate) = when (g) {
     FfiJoinGate.OPEN -> JoinGate.Open
     FfiJoinGate.RULES -> JoinGate.Rules
     FfiJoinGate.POW -> JoinGate.Pow
+    FfiJoinGate.RULES_AND_POW -> JoinGate.RulesAndPow
 }
 
 fun ffiJoinGate(g: JoinGate) = when (g) {
     JoinGate.Open -> FfiJoinGate.OPEN
     JoinGate.Rules -> FfiJoinGate.RULES
     JoinGate.Pow -> FfiJoinGate.POW
+    JoinGate.RulesAndPow -> FfiJoinGate.RULES_AND_POW
 }
 
 fun memberSort(s: FfiMemberSort) = when (s) {

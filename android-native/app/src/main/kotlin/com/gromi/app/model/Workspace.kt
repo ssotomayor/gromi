@@ -25,9 +25,9 @@ data class SwitchPrompt(
     val hostingOthers: Int?,
 )
 
-/** `state::RulesPrompt`: [guildName] null means the server's own rules. */
+/** `state::RulesPrompt`: [guildName] null means the server's own rules; [body] is [rules] parsed as markdown. */
 @Immutable
-data class RulesPrompt(val guildName: String?, val rules: String)
+data class RulesPrompt(val guildName: String?, val rules: String, val body: List<Node> = emptyList())
 
 /** A DM in the list (`dms_by_recency(Inbox)`); [name] resolved at read (trap 8). */
 @Immutable
