@@ -1,0 +1,109 @@
+/* Dialogs built from features/form_kit.rs (Agents, Edit profile). Theme variables only. */
+/* The shell makes `--bg` transparent under a pattern or picture; on the root it is still the theme's. */
+.dxf-ui { --kit-ground: var(--bg); }
+.dxf-kit-dialog {
+  position: relative;
+  max-width: 92vw; max-height: 92vh;
+  display: flex; flex-direction: column; overflow: hidden;
+  background-color: var(--kit-ground); color: var(--text);
+  border: 1px solid var(--edge-strong); border-radius: 22px;
+  box-shadow: 0 40px 100px rgb(0 0 0 / 0.45);
+  font-size: calc(14px * var(--ui-scale, 1));
+}
+.dxf-kit-dialog button { font: inherit; }
+.dxf-kit-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.dxf-kit-display { font-family: 'Fredoka', sans-serif; font-weight: 600; color: var(--text); margin: 0; }
+.dxf-kit-mono { font-family: 'JetBrains Mono', monospace; }
+
+.dxf-kit-head {
+  flex: none; height: 60px; display: flex; align-items: center; gap: 12px;
+  padding: 0 12px 0 20px; border-bottom: 1px solid var(--border); background-color: var(--panel);
+}
+.dxf-kit-head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dxf-kit-title { font-size: calc(19px * var(--ui-scale, 1)); }
+.dxf-kit-sub { font-size: calc(12.5px * var(--ui-scale, 1)); color: var(--text-muted); }
+.dxf-kit-icon-btn {
+  width: 40px; height: 40px; flex: none; border-radius: 11px; border: 0; background: none;
+  display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted); cursor: pointer;
+}
+.dxf-kit-icon-btn:hover { background-color: var(--edge); color: var(--text); }
+.dxf-kit-icon-btn:focus-visible,
+.dxf-kit-switch-row:focus-visible,
+.dxf-kit-disclose:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The form scrolls; the preview and the bar stay put. */
+.dxf-kit-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.dxf-kit-cols { flex: 1; min-height: 0; display: flex; gap: 18px; }
+.dxf-kit-form { flex: 1; min-width: 0; overflow-y: auto; padding: 20px 24px 8px; }
+.dxf-kit-aside { width: 300px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 18px 18px 18px 0; overflow-y: auto; }
+.dxf-kit-link { border: 0; background: none; padding: 0; color: var(--text-muted); font-size: calc(12px * var(--ui-scale, 1)); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.dxf-kit-link:hover { color: var(--danger); }
+
+.dxf-kit-section { display: flex; flex-direction: column; gap: 12px; padding: 18px 0; border-top: 1px solid var(--border); }
+.dxf-kit-section-head { display: flex; align-items: center; gap: 10px; }
+.dxf-kit-section-icon { width: 28px; height: 28px; flex: none; border-radius: 8px; background-color: var(--accent-soft); color: var(--accent-strong); display: flex; align-items: center; justify-content: center; }
+.dxf-kit-section-text { display: flex; flex-direction: column; gap: 1px; }
+.dxf-kit-section-title { font-size: calc(16px * var(--ui-scale, 1)); }
+.dxf-kit-section-sub, .dxf-kit-help { font-size: calc(12.5px * var(--ui-scale, 1)); color: var(--text-muted); line-height: 1.45; margin: 0; }
+.dxf-kit-label { font-size: calc(13px * var(--ui-scale, 1)); font-weight: 600; color: var(--text); }
+.dxf-kit-label small { font-weight: 400; color: var(--text-muted); margin-left: 6px; }
+.dxf-kit-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.dxf-kit-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.dxf-kit-dialog textarea.dxf-input { resize: vertical; line-height: 1.5; }
+.dxf-kit-dialog .dxf-input.dxf-kit-mono { font-size: calc(13px * var(--ui-scale, 1)); }
+.dxf-kit-note { display: flex; align-items: center; gap: 5px; font-size: calc(11.5px * var(--ui-scale, 1)); color: var(--text-muted); }
+.dxf-kit-note .dxf-ico svg { width: 13px; height: 13px; }
+
+.dxf-kit-switch-row {
+  width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px;
+  border: 1px solid var(--edge-strong); background: none; color: inherit; text-align: left; cursor: pointer;
+}
+.dxf-kit-switch-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dxf-kit-switch-text strong { font-size: calc(14px * var(--ui-scale, 1)); font-weight: 600; color: var(--text); }
+.dxf-kit-switch { position: relative; flex: none; width: 38px; height: 22px; border-radius: 11px; background-color: var(--border-strong); transition: background-color .15s; }
+.dxf-kit-switch::after {
+  content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%;
+  background-color: var(--text-muted); transition: transform .15s, background-color .15s;
+}
+[aria-checked='true'] > .dxf-kit-switch { background-color: var(--accent); }
+[aria-checked='true'] > .dxf-kit-switch::after { transform: translateX(16px); background-color: var(--on-accent); }
+@media (prefers-reduced-motion: reduce) { .dxf-kit-switch, .dxf-kit-switch::after, .dxf-kit-disclose .dxf-ico { transition: none; } }
+.dxf-kit-disclose { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0; border: 0; background: none; color: var(--text-muted); font-size: calc(13px * var(--ui-scale, 1)); cursor: pointer; }
+.dxf-kit-disclose .dxf-ico { transition: transform .15s; }
+.dxf-kit-disclose[aria-expanded='true'] .dxf-ico { transform: rotate(90deg); }
+
+/* The preview column. */
+.dxf-kit-overline { font-family: 'JetBrains Mono', monospace; font-size: calc(10.5px * var(--ui-scale, 1)); letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); }
+.dxf-kit-profile { border-radius: 16px; overflow: hidden; border: 1px solid var(--edge-strong); background-color: var(--panel); flex: none; }
+.dxf-kit-profile-banner { height: 56px; background-color: var(--panel2); background-size: cover; background-position: center; }
+.dxf-kit-profile-body { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 8px; }
+.dxf-kit-profile-avatar { margin-top: -26px; width: max-content; border: 4px solid var(--panel); border-radius: 18px; }
+.dxf-kit-profile-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dxf-kit-profile-name .dxf-kit-display { font-size: calc(17px * var(--ui-scale, 1)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dxf-kit-bio { margin: 0; font-size: calc(12.5px * var(--ui-scale, 1)); color: var(--text); line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.dxf-kit-bar { flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 18px 12px 24px; border-top: 1px solid var(--border); background-color: var(--panel); flex-wrap: wrap; }
+.dxf-kit-bar-hint { flex: 1; min-width: 160px; font-size: calc(12.5px * var(--ui-scale, 1)); color: var(--text-muted); }
+.dxf-kit-error { color: var(--danger); overflow-wrap: anywhere; }
+
+/* Below about 1000px the preview moves under the form. */
+@media (max-width: 1000px) {
+  .dxf-kit-cols { flex-direction: column; gap: 0; overflow-y: auto; }
+  .dxf-kit-form { flex: none; overflow: visible; }
+  .dxf-kit-aside { width: auto; padding: 0 24px 18px; overflow: visible; }
+}
+
+.dxf-kit-switch-icon { width: 32px; height: 32px; flex: none; border-radius: 9px; background-color: var(--panel2); color: var(--accent-strong); display: flex; align-items: center; justify-content: center; }
+
+/* Asked before closing over unsaved changes; inside the dialog, above everything in it. */
+.dxf-kit-discard-backdrop {
+  position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center;
+  background-color: color-mix(in srgb, var(--kit-ground) 60%, transparent);
+}
+.dxf-kit-discard {
+  width: 360px; max-width: calc(100% - 32px); display: flex; flex-direction: column; gap: 10px; padding: 20px;
+  border-radius: 16px; border: 1px solid var(--edge-strong); background-color: var(--panel-solid);
+  box-shadow: 0 20px 60px rgb(0 0 0 / 0.4);
+}
+.dxf-kit-discard-title { font-size: calc(18px * var(--ui-scale, 1)); }
+.dxf-kit-discard-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; flex-wrap: wrap; }

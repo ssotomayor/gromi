@@ -11,6 +11,8 @@ use crate::agents::{AgentEntry, Agents, Gnome, Preset, ServerRef};
 use crate::protocol::{AppManifest, AppsPolicy, ClientMessage, Id, ServerAgentView};
 use crate::state::{ServerSession, SessionMode, use_app_state, use_gateway};
 
+use super::form_kit::{DialogHead, ProfilePreview, SaveBar, Section, Switch, icon};
+
 const INPUT: &str = "w-full bg-transparent border border-[var(--border)] focus:border-[var(--accent)] rounded px-2 py-1 text-xs text-[var(--text)] outline-none transition-colors";
 const LABEL: &str =
     "text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1";
@@ -100,10 +102,6 @@ fn Pic(face: Face, #[props(default)] light: Option<Light>) -> Element {
         },
         None => pic,
     }
-}
-
-fn icon(svg: &'static str) -> Element {
-    rsx! { span { class: "dxf-ico", aria_hidden: "true", dangerous_inner_html: svg } }
 }
 
 /// A device agent's line under its name: provider, then model.
@@ -241,9 +239,10 @@ fn AgentsBody() -> Element {
             class: "dxf-sheet-backdrop dxf-backdrop-in fixed inset-0 z-[60] flex items-center justify-center bg-black/50",
             onclick: close,
             style { {include_str!("../../assets/agents.css")} }
+            super::form_kit::KitStyle {}
             div {
                 id: DIALOG,
-                class: "dxf-sheet dxf-modal-in dxf-ag-dialog",
+                class: "dxf-sheet dxf-modal-in dxf-kit-dialog dxf-ag-dialog",
                 role: "dialog",
                 aria_modal: "true",
                 aria_labelledby: "dxf-agents-title",
@@ -253,18 +252,12 @@ fn AgentsBody() -> Element {
                         state.write().agents_open = false;
                     }
                 },
-                div { class: "dxf-sheet-heading dxf-ag-head",
-                    span { class: "dxf-ag-pic", img { src: gnome_src(Gnome::Bluebell), alt: "" } }
-                    div { class: "dxf-ag-head-text",
-                        h2 { id: "dxf-agents-title", class: "dxf-ag-display dxf-ag-title", {crate::i18n::text("Agents", &[])} }
-                        span { class: "dxf-ag-sub", {crate::i18n::text("AI members that answer when they're mentioned", &[])} }
-                    }
-                    button {
-                        class: "dxf-ag-icon-btn",
-                        aria_label: crate::i18n::text("Close", &[]),
-                        onclick: close,
-                        {icon(super::icons::CLOSE)}
-                    }
+                DialogHead {
+                    title_id: "dxf-agents-title",
+                    title: crate::i18n::text("Agents", &[]),
+                    sub: crate::i18n::text("AI members that answer when they're mentioned", &[]),
+                    picture: rsx! { span { class: "dxf-ag-pic", img { src: gnome_src(Gnome::Bluebell), alt: "" } } },
+                    on_close: move |_| state.write().agents_open = false,
                 }
                 div { class: "dxf-sheet-body dxf-ag-body",
                     nav { class: "dxf-sheet-list dxf-ag-list", aria_label: crate::i18n::text("Your agents", &[]),
@@ -293,7 +286,7 @@ fn AgentsBody() -> Element {
                                         span { class: "dxf-ag-row-text",
                                             span { class: "dxf-ag-row-name", "{e.name}" }
                                             span { class: "dxf-ag-row-line", {device_line(e)} }
-                                            span { class: "dxf-ag-sr", {status_label(light_of(&runs, &e.pubkey), e.enabled)} }
+                                            span { class: "dxf-kit-sr", {status_label(light_of(&runs, &e.pubkey), e.enabled)} }
                                         }
                                     }
                                 }
@@ -324,7 +317,7 @@ fn AgentsBody() -> Element {
                                             span { class: "dxf-ag-row-text",
                                                 span { class: "dxf-ag-row-name", "{v.spec.name}" }
                                                 span { class: "dxf-ag-row-line", {server_line(v)} }
-                                                span { class: "dxf-ag-sr", {status_label(if v.online { Light::On } else { Light::Busy }, true)} }
+                                                span { class: "dxf-kit-sr", {status_label(if v.online { Light::On } else { Light::Busy }, true)} }
                                             }
                                         }
                                     }
@@ -475,7 +468,7 @@ fn EmptyState(operator: bool, on_device: EventHandler<()>, on_server: EventHandl
                     }
                 }
                 div { class: "dxf-ag-hero-text",
-                    h3 { class: "dxf-ag-display dxf-ag-hero-title", {crate::i18n::text("Give your guild a gnome that thinks", &[])} }
+                    h3 { class: "dxf-kit-display dxf-ag-hero-title", {crate::i18n::text("Give your guild a gnome that thinks", &[])} }
                     p { class: "dxf-ag-hero-line",
                         {crate::i18n::text("An agent answers when someone @mentions it, replies to it, or uses /ask. You choose the AI model it uses and how much it may spend.", &[])}
                     }
@@ -485,7 +478,7 @@ fn EmptyState(operator: bool, on_device: EventHandler<()>, on_server: EventHandl
                 div { class: "dxf-ag-card",
                     div { class: "dxf-ag-card-head",
                         span { class: "dxf-ag-tile dxf-ag-tile-lg", {icon(super::icons::COMPUTER)} }
-                        h4 { class: "dxf-ag-display dxf-ag-card-title", {crate::i18n::text("On this device", &[])} }
+                        h4 { class: "dxf-kit-display dxf-ag-card-title", {crate::i18n::text("On this device", &[])} }
                     }
                     ul {
                         li { {crate::i18n::text("Uses your own API key, which never leaves this device.", &[])} }
@@ -504,7 +497,7 @@ fn EmptyState(operator: bool, on_device: EventHandler<()>, on_server: EventHandl
                     div { class: "dxf-ag-card",
                         div { class: "dxf-ag-card-head",
                             span { class: "dxf-ag-tile dxf-ag-tile-lg", {icon(super::icons::SERVER)} }
-                            h4 { class: "dxf-ag-display dxf-ag-card-title", {crate::i18n::text("On this server", &[])} }
+                            h4 { class: "dxf-kit-display dxf-ag-card-title", {crate::i18n::text("On this server", &[])} }
                             span { class: "dxf-ag-chip dxf-ag-chip-warn", style: "margin-left: auto;",
                                 {icon(super::icons::SHIELD)}
                                 {crate::i18n::text("You run this server", &[])}
@@ -653,27 +646,6 @@ fn PickImage(
 }
 
 #[component]
-fn Section(
-    icon_svg: &'static str,
-    #[props(into)] title: String,
-    #[props(into)] sub: String,
-    children: Element,
-) -> Element {
-    rsx! {
-        section { class: "dxf-ag-section", aria_label: "{title}",
-            div { class: "dxf-ag-section-head",
-                span { class: "dxf-ag-section-icon", {icon(icon_svg)} }
-                div { class: "dxf-ag-section-text",
-                    h4 { class: "dxf-ag-display dxf-ag-section-title", "{title}" }
-                    p { class: "dxf-ag-section-sub", "{sub}" }
-                }
-            }
-            {children}
-        }
-    }
-}
-
-#[component]
 fn Stepper(
     #[props(into)] id: String,
     #[props(into)] label: String,
@@ -684,8 +656,8 @@ fn Stepper(
     onchange: EventHandler<u64>,
 ) -> Element {
     rsx! {
-        div { class: "dxf-ag-field",
-            label { class: "dxf-ag-label", r#for: "{id}",
+        div { class: "dxf-kit-field",
+            label { class: "dxf-kit-label", r#for: "{id}",
                 "{label}"
                 if let Some(hint) = hint { small { "{hint}" } }
             }
@@ -721,29 +693,6 @@ fn Stepper(
                     {icon(super::icons::PLUS)}
                 }
             }
-        }
-    }
-}
-
-#[component]
-fn Switch(
-    #[props(into)] label: String,
-    #[props(into)] help: String,
-    on: bool,
-    onchange: EventHandler<bool>,
-) -> Element {
-    rsx! {
-        button {
-            r#type: "button",
-            class: "dxf-ag-switch-row",
-            role: "switch",
-            aria_checked: "{on}",
-            onclick: move |_| onchange.call(!on),
-            span { class: "dxf-ag-switch-text",
-                strong { "{label}" }
-                span { class: "dxf-ag-help", "{help}" }
-            }
-            span { class: "dxf-ag-switch", aria_hidden: "true" }
         }
     }
 }
@@ -799,15 +748,15 @@ fn AgentForm(
     };
     let key_field = |optional: bool| {
         rsx! {
-            div { class: "dxf-ag-field",
-                label { class: "dxf-ag-label", r#for: "dxf-ag-key",
+            div { class: "dxf-kit-field",
+                label { class: "dxf-kit-label", r#for: "dxf-ag-key",
                     {crate::i18n::text("API key", &[])}
                     if optional { small { {crate::i18n::text("optional", &[])} } }
                 }
                 div { class: "dxf-ag-key",
                     input {
                         id: "dxf-ag-key",
-                        class: "dxf-input dxf-ag-mono",
+                        class: "dxf-input dxf-kit-mono",
                         r#type: if key_shown() { "text" } else { "password" },
                         autocomplete: "off",
                         spellcheck: "false",
@@ -817,14 +766,14 @@ fn AgentForm(
                     }
                     button {
                         r#type: "button",
-                        class: "dxf-ag-icon-btn",
+                        class: "dxf-kit-icon-btn",
                         aria_label: crate::i18n::text("Show the key", &[]),
                         aria_pressed: "{key_shown()}",
                         onclick: move |_| { let shown = key_shown(); key_shown.set(!shown) },
                         {icon(if key_shown() { super::icons::EYE_OFF } else { super::icons::EYE })}
                     }
                 }
-                span { class: "dxf-ag-note",
+                span { class: "dxf-kit-note",
                     {icon(super::icons::LOCK)}
                     if on_device {
                         {crate::i18n::text("Stays on this device. Never sent to a Gromi server.", &[])}
@@ -836,11 +785,11 @@ fn AgentForm(
         }
     };
     let address_field = rsx! {
-        div { class: "dxf-ag-field",
-            label { class: "dxf-ag-label", r#for: "dxf-ag-address", {crate::i18n::text("Address", &[])} }
+        div { class: "dxf-kit-field",
+            label { class: "dxf-kit-label", r#for: "dxf-ag-address", {crate::i18n::text("Address", &[])} }
             input {
                 id: "dxf-ag-address",
-                class: "dxf-input dxf-ag-mono",
+                class: "dxf-input dxf-kit-mono",
                 placeholder: "http://127.0.0.1:11434/v1",
                 value: "{f.base_url}",
                 oninput: move |e| form.write().base_url = e.value(),
@@ -850,8 +799,8 @@ fn AgentForm(
     let answers = crate::agent_editor::answers_a_day(f.daily_tokens).to_string();
 
     rsx! {
-        div { class: "dxf-ag-cols",
-            div { class: "dxf-ag-form",
+        div { class: "dxf-kit-cols",
+            div { class: "dxf-kit-form",
                 div { class: "dxf-ag-identity",
                     div { class: "dxf-ag-portrait",
                         Pic { face: face.clone() }
@@ -869,8 +818,8 @@ fn AgentForm(
                         }
                     }
                     div { class: "dxf-ag-id-fields",
-                        div { class: "dxf-ag-field",
-                            label { class: "dxf-ag-label", r#for: "dxf-ag-name", {crate::i18n::text("Name", &[])} }
+                        div { class: "dxf-kit-field",
+                            label { class: "dxf-kit-label", r#for: "dxf-ag-name", {crate::i18n::text("Name", &[])} }
                             input {
                                 id: "dxf-ag-name",
                                 class: "dxf-input",
@@ -882,7 +831,7 @@ fn AgentForm(
                             }
                         }
                         div { class: "dxf-ag-looks",
-                            span { class: "dxf-ag-help", {crate::i18n::text("Default look", &[])} }
+                            span { class: "dxf-kit-help", {crate::i18n::text("Default look", &[])} }
                             div { class: "dxf-ag-swatches", role: "group", aria_label: crate::i18n::text("Default gnome", &[]),
                                 for g in Gnome::ALL {
                                     button {
@@ -903,14 +852,14 @@ fn AgentForm(
                             if draft.avatar.is_some() {
                                 button {
                                     r#type: "button",
-                                    class: "dxf-ag-link",
+                                    class: "dxf-kit-link",
                                     onclick: move |_| look.write().avatar = None,
                                     {crate::i18n::text("Clear picture", &[])}
                                 }
                             }
                         }
                         if let Some(n) = picture_note() {
-                            div { class: "dxf-ag-note", style: "color: var(--warn);", "{n}" }
+                            div { class: "dxf-kit-note", style: "color: var(--warn);", "{n}" }
                         }
                     }
                     div { class: "dxf-ag-id-chip",
@@ -931,7 +880,7 @@ fn AgentForm(
                     icon_svg: super::icons::SPARKLES,
                     title: crate::i18n::text("Personality", &[]),
                     sub: crate::i18n::text("Who it is and how it should answer", &[]),
-                    label { class: "dxf-ag-sr", r#for: "dxf-ag-prompt", {crate::i18n::text("Instructions", &[])} }
+                    label { class: "dxf-kit-sr", r#for: "dxf-ag-prompt", {crate::i18n::text("Instructions", &[])} }
                     textarea {
                         id: "dxf-ag-prompt",
                         class: "dxf-input",
@@ -963,7 +912,7 @@ fn AgentForm(
                     title: crate::i18n::text("Model", &[]),
                     sub: crate::i18n::text("Where its answers come from", &[]),
                     fieldset { class: "dxf-ag-providers",
-                        legend { class: "dxf-ag-sr", {crate::i18n::text("Provider", &[])} }
+                        legend { class: "dxf-kit-sr", {crate::i18n::text("Provider", &[])} }
                         div { class: "dxf-ag-provider-grid",
                             for p in Preset::offered(on_device) {
                                 label { key: "{p.id()}", class: "dxf-ag-provider",
@@ -993,11 +942,11 @@ fn AgentForm(
                         }
                     }
                     if f.preset == Preset::Acp {
-                        div { class: "dxf-ag-field",
-                            label { class: "dxf-ag-label", r#for: "dxf-ag-command", {crate::i18n::text("Command", &[])} }
+                        div { class: "dxf-kit-field",
+                            label { class: "dxf-kit-label", r#for: "dxf-ag-command", {crate::i18n::text("Command", &[])} }
                             input {
                                 id: "dxf-ag-command",
-                                class: "dxf-input dxf-ag-mono",
+                                class: "dxf-input dxf-kit-mono",
                                 placeholder: "/usr/local/bin/claude-code-acp",
                                 value: "{f.acp_command}",
                                 oninput: move |e| form.write().acp_command = e.value(),
@@ -1008,15 +957,15 @@ fn AgentForm(
                             p { {crate::i18n::text("Only you can trigger it: everyone else is ignored, in guilds and in direct messages. Use the program's full path; apps opened from the dock don't see your shell's PATH.", &[])} }
                         }
                     } else if f.preset == Preset::Forja {
-                        p { class: "dxf-ag-help", {crate::agents::provider::instructions()} }
+                        p { class: "dxf-kit-help", {crate::agents::provider::instructions()} }
                     } else {
-                        div { class: "dxf-ag-pair",
-                            div { class: "dxf-ag-field",
-                                label { class: "dxf-ag-label", r#for: "dxf-ag-model", {crate::i18n::text("Model", &[])} }
+                        div { class: "dxf-kit-pair",
+                            div { class: "dxf-kit-field",
+                                label { class: "dxf-kit-label", r#for: "dxf-ag-model", {crate::i18n::text("Model", &[])} }
                                 div { class: "dxf-ag-inline",
                                     input {
                                         id: "dxf-ag-model",
-                                        class: "dxf-input dxf-ag-mono",
+                                        class: "dxf-input dxf-kit-mono",
                                         list: "dxf-agent-models",
                                         value: "{f.model}",
                                         oninput: move |e| form.write().model = e.value(),
@@ -1045,7 +994,7 @@ fn AgentForm(
                             }
                         }
                         if f.preset.editable_address() {
-                            div { class: "dxf-ag-pair", {key_field(true)} }
+                            div { class: "dxf-kit-pair", {key_field(true)} }
                         }
                     }
                     div { class: "dxf-ag-notice", role: "note",
@@ -1061,7 +1010,7 @@ fn AgentForm(
                     icon_svg: super::icons::PIGGY_BANK,
                     title: crate::i18n::text("Budget", &[]),
                     sub: crate::i18n::text("So a busy night doesn't run up the bill", &[]),
-                    div { class: "dxf-ag-pair",
+                    div { class: "dxf-kit-pair",
                         Stepper {
                             id: "dxf-ag-rate",
                             label: crate::i18n::text("Questions per person per hour", &[]),
@@ -1090,7 +1039,7 @@ fn AgentForm(
                             }
                         }
                     }
-                    p { class: "dxf-ag-help",
+                    p { class: "dxf-kit-help",
                         {crate::i18n::text("About {0} average answers a day. When it runs out, it says so and waits for tomorrow (UTC).", &[answers])}
                     }
                 }
@@ -1121,18 +1070,18 @@ fn AgentForm(
                     if draft.banner.is_some() {
                         button {
                             r#type: "button",
-                            class: "dxf-ag-link",
+                            class: "dxf-kit-link",
                             style: "align-self: flex-start;",
                             onclick: move |_| look.write().banner = None,
                             {crate::i18n::text("Clear banner", &[])}
                         }
                     }
                     if let Some(n) = banner_note() {
-                        div { class: "dxf-ag-note", style: "color: var(--warn);", "{n}" }
+                        div { class: "dxf-kit-note", style: "color: var(--warn);", "{n}" }
                     }
-                    label { class: "dxf-ag-sr", r#for: "dxf-ag-bio", {crate::i18n::text("Bio", &[])} }
+                    label { class: "dxf-kit-sr", r#for: "dxf-kit-bio", {crate::i18n::text("Bio", &[])} }
                     textarea {
-                        id: "dxf-ag-bio",
+                        id: "dxf-kit-bio",
                         class: "dxf-input",
                         rows: "2",
                         maxlength: crate::protocol::MAX_BIO_CHARS as i64,
@@ -1140,30 +1089,24 @@ fn AgentForm(
                         value: "{draft.bio}",
                         oninput: move |e| look.write().bio = e.value(),
                     }
-                    p { class: "dxf-ag-help",
+                    p { class: "dxf-kit-help",
                         {crate::i18n::text("Guilds show this look unless they give the agent one of their own in Integrations.", &[])}
                     }
                 }
             }
-            aside { class: "dxf-ag-aside", aria_label: crate::i18n::text("Preview", &[]),
-                span { class: "dxf-ag-overline", {crate::i18n::text("Profile card preview", &[])} }
-                div { class: "dxf-ag-profile",
-                    div { class: "dxf-ag-profile-banner", style: banner_style(banner.as_deref()) }
-                    div { class: "dxf-ag-profile-body",
-                        span { class: "dxf-ag-profile-avatar", Pic { face: face.clone() } }
-                        div { class: "dxf-ag-profile-name",
-                            span { class: "dxf-ag-display",
-                                if f.name.trim().is_empty() { {crate::i18n::text("New agent", &[])} } else { "{f.name}" }
-                            }
-                            span { class: "dxf-ag-chip dxf-ag-chip-agent", {crate::i18n::text("Agent", &[])} }
-                        }
-                        if !draft.bio.trim().is_empty() {
-                            p { class: "dxf-ag-bio", "{draft.bio.trim()}" }
-                        }
-                        span { class: "dxf-ag-sends",
-                            {icon(super::icons::EYE)}
-                            {crate::i18n::text("Sends what it reads to {0}", &[disclosed])}
-                        }
+            aside { class: "dxf-kit-aside", aria_label: crate::i18n::text("Preview", &[]),
+                span { class: "dxf-kit-overline", {crate::i18n::text("Profile card preview", &[])} }
+                ProfilePreview {
+                    banner_style: banner_style(banner.as_deref()),
+                    picture: rsx! { Pic { face: face.clone() } },
+                    name: if f.name.trim().is_empty() { crate::i18n::text("New agent", &[]) } else { f.name.clone() },
+                    badges: rsx! { span { class: "dxf-ag-chip dxf-ag-chip-agent", {crate::i18n::text("Agent", &[])} } },
+                    if !draft.bio.trim().is_empty() {
+                        p { class: "dxf-kit-bio", "{draft.bio.trim()}" }
+                    }
+                    span { class: "dxf-ag-sends",
+                        {icon(super::icons::EYE)}
+                        {crate::i18n::text("Sends what it reads to {0}", &[disclosed])}
                     }
                 }
                 TryIt { form, api_key, busy, error, owner, face }
@@ -1213,7 +1156,7 @@ fn TryIt(
     rsx! {
         section { class: "dxf-ag-try", aria_label: crate::i18n::text("Try it", &[]),
             div { class: "dxf-ag-try-head",
-                span { class: "dxf-ag-display", {crate::i18n::text("Try it", &[])} }
+                span { class: "dxf-kit-display", {crate::i18n::text("Try it", &[])} }
                 span { {crate::i18n::text("Only you see this", &[])} }
             }
             div { class: "dxf-ag-try-log", aria_live: "polite",
@@ -1236,7 +1179,7 @@ fn TryIt(
                 }
             }
             div { class: "dxf-ag-inline",
-                label { class: "dxf-ag-sr", r#for: "dxf-ag-try", {crate::i18n::text("Ask something", &[])} }
+                label { class: "dxf-kit-sr", r#for: "dxf-ag-try", {crate::i18n::text("Ask something", &[])} }
                 input {
                     id: "dxf-ag-try",
                     class: "dxf-input",
@@ -1259,35 +1202,6 @@ fn TryIt(
 }
 
 /// The pinned bar: what is missing, Cancel, and Create or Save.
-#[component]
-fn SaveBar(
-    hint: Option<String>,
-    error: Option<String>,
-    is_new: bool,
-    busy: bool,
-    on_cancel: EventHandler<()>,
-    on_save: EventHandler<()>,
-) -> Element {
-    rsx! {
-        div { class: "dxf-ag-bar",
-            span { class: "dxf-ag-bar-hint", role: "status",
-                if let Some(e) = error {
-                    span { class: "dxf-ag-error", "{e}" }
-                } else if let Some(h) = hint {
-                    "{h}"
-                }
-            }
-            button { r#type: "button", class: "dxf-btn-quiet dxf-btn-lg", onclick: move |_| on_cancel.call(()),
-                {crate::i18n::text("Cancel", &[])}
-            }
-            button { r#type: "button", class: "dxf-cta dxf-btn-lg", disabled: busy, onclick: move |_| on_save.call(()),
-                {icon(super::icons::CHECK)}
-                if is_new { {crate::i18n::text("Create agent", &[])} } else { {crate::i18n::text("Save", &[])} }
-            }
-        }
-    }
-}
-
 /// 1b: one of mine, made or edited here.
 #[component]
 fn AgentEditor(
@@ -1371,7 +1285,7 @@ fn AgentEditor(
     let hint = f.problem(!api_key.read().trim().is_empty() || !is_new);
 
     rsx! {
-        div { class: "dxf-ag-editor",
+        div { class: "dxf-kit-editor",
             AgentForm { form, api_key, busy, error, look, key_placeholder, owner: Some(agents.owner.clone()),
                 Section {
                     icon_svg: super::icons::MAIL,
@@ -1386,7 +1300,7 @@ fn AgentEditor(
                     if f.answer_dms {
                         button {
                             r#type: "button",
-                            class: "dxf-ag-disclose",
+                            class: "dxf-kit-disclose",
                             aria_expanded: "{others_open()}",
                             aria_controls: "dxf-ag-allow",
                             onclick: move |_| { let open = others_open(); others_open.set(!open) },
@@ -1394,10 +1308,10 @@ fn AgentEditor(
                             {crate::i18n::text("Also answer these people (one key per line)", &[])}
                         }
                         if others_open() {
-                            label { class: "dxf-ag-sr", r#for: "dxf-ag-allow", {crate::i18n::text("Others it answers, one key per line", &[])} }
+                            label { class: "dxf-kit-sr", r#for: "dxf-ag-allow", {crate::i18n::text("Others it answers, one key per line", &[])} }
                             textarea {
                                 id: "dxf-ag-allow",
-                                class: "dxf-input dxf-ag-mono",
+                                class: "dxf-input dxf-kit-mono",
                                 rows: "3",
                                 placeholder: "npub1…",
                                 value: "{dm_raw}",
@@ -1410,8 +1324,8 @@ fn AgentEditor(
             SaveBar {
                 hint,
                 error: error(),
-                is_new,
-                busy: busy(),
+                save_label: if is_new { crate::i18n::text("Create agent", &[]) } else { crate::i18n::text("Save", &[]) },
+                save_disabled: busy(),
                 on_cancel: move |_| on_cancel.call(()),
                 on_save: save,
             }
@@ -1516,7 +1430,7 @@ fn ServerAgentEditor(
         });
 
     rsx! {
-        div { class: "dxf-ag-editor",
+        div { class: "dxf-kit-editor",
             AgentForm { form, api_key, busy, error, look, key_placeholder, owner: None, guild_tokens: Some(guild_tokens),
                 Section {
                     icon_svg: super::icons::GLOBE,
@@ -1543,7 +1457,7 @@ fn ServerAgentEditor(
                             }
                         }
                     }
-                    p { class: "dxf-ag-help", {crate::i18n::text("Only guilds you manage are listed.", &[])} }
+                    p { class: "dxf-kit-help", {crate::i18n::text("Only guilds you manage are listed.", &[])} }
                     Switch {
                         label: crate::i18n::text("Offer it to other guilds' admins", &[]),
                         help: crate::i18n::text("They see it under “Offered by this server” in Integrations and can add it themselves.", &[]),
@@ -1555,8 +1469,8 @@ fn ServerAgentEditor(
             SaveBar {
                 hint,
                 error: error(),
-                is_new,
-                busy: busy(),
+                save_label: if is_new { crate::i18n::text("Create agent", &[]) } else { crate::i18n::text("Save", &[]) },
+                save_disabled: busy(),
                 on_cancel: move |_| on_cancel.call(()),
                 on_save: save,
             }
@@ -1678,7 +1592,7 @@ fn AgentPage(
                 Pic { face }
                 div { class: "dxf-ag-page-who",
                     div { class: "dxf-ag-page-name",
-                        h3 { class: "dxf-ag-display", "{entry.name}" }
+                        h3 { class: "dxf-kit-display", "{entry.name}" }
                         {status_chip(light, entry.enabled)}
                     }
                     span { class: "dxf-ag-page-line",
@@ -1721,23 +1635,23 @@ fn AgentPage(
                 }
             }
             if let Some(e) = error() {
-                div { class: "dxf-ag-error", role: "alert", "{e}" }
+                div { class: "dxf-kit-error", role: "alert", "{e}" }
             }
             div { class: "dxf-ag-tiles",
                 div { class: "dxf-ag-stat",
-                    span { class: "dxf-ag-display", {compact(total)} }
+                    span { class: "dxf-kit-display", {compact(total)} }
                     span { {crate::i18n::text("tokens used today", &[])} }
                 }
                 div { class: "dxf-ag-stat",
-                    span { class: "dxf-ag-display", {compact(entry.daily_tokens)} }
+                    span { class: "dxf-kit-display", {compact(entry.daily_tokens)} }
                     span { {crate::i18n::text("tokens a day for each place", &[])} }
                 }
                 div { class: "dxf-ag-stat",
-                    span { class: "dxf-ag-display", "{places.len()}" }
+                    span { class: "dxf-kit-display", "{places.len()}" }
                     span { {crate::i18n::text("places it answers", &[])} }
                 }
             }
-            div { class: "dxf-ag-field",
+            div { class: "dxf-kit-field",
                 div {
                     class: "dxf-ag-meter",
                     role: "meter",
@@ -1753,8 +1667,8 @@ fn AgentPage(
             }
             div { class: "dxf-ag-box",
                 div { class: "dxf-ag-box-head",
-                    h4 { class: "dxf-ag-display", {crate::i18n::text("Where it answers", &[])} }
-                    span { class: "dxf-ag-help", {crate::i18n::text("Add it to another guild from that guild’s Integrations", &[])} }
+                    h4 { class: "dxf-kit-display", {crate::i18n::text("Where it answers", &[])} }
+                    span { class: "dxf-kit-help", {crate::i18n::text("Add it to another guild from that guild’s Integrations", &[])} }
                 }
                 if places.is_empty() {
                     div { class: "dxf-ag-box-empty", {crate::i18n::text("Nowhere yet. Open a guild's Integrations to add it there.", &[])} }
@@ -1798,7 +1712,7 @@ fn AgentPage(
             div { class: "dxf-ag-delete",
                 span { class: "dxf-ag-delete-text",
                     strong { {crate::i18n::text("Delete {0}", &[entry.name.clone()])} }
-                    span { class: "dxf-ag-help",
+                    span { class: "dxf-kit-help",
                         {crate::i18n::text("Its keys are erased from this device. Guilds that installed it keep it until an admin uninstalls it.", &[])}
                     }
                 }
@@ -1879,7 +1793,7 @@ fn ServerAgentPage(
                 Pic { face }
                 div { class: "dxf-ag-page-who",
                     div { class: "dxf-ag-page-name",
-                        h3 { class: "dxf-ag-display", "{view.spec.name}" }
+                        h3 { class: "dxf-kit-display", "{view.spec.name}" }
                         span { class: if view.online { "dxf-ag-chip dxf-ag-chip-ok" } else { "dxf-ag-chip dxf-ag-chip-warn" },
                             span { class: "dxf-ag-dot", style: "position: static; border: 0;", "data-light": light_name(light) }
                             "{status}"
@@ -1894,22 +1808,22 @@ fn ServerAgentPage(
                     }
                 }
             }
-            p { class: "dxf-ag-help",
+            p { class: "dxf-kit-help",
                 {crate::i18n::text("Runs inside this server, so it stays online when your app is closed. The server keeps its key and never sends it back.", &[])}
             }
             div { class: "dxf-ag-tiles",
                 div { class: "dxf-ag-stat",
-                    span { class: "dxf-ag-display", {compact(view.spec.daily_tokens)} }
+                    span { class: "dxf-kit-display", {compact(view.spec.daily_tokens)} }
                     span { {crate::i18n::text("tokens a day", &[])} }
                 }
                 div { class: "dxf-ag-stat",
-                    span { class: "dxf-ag-display",
+                    span { class: "dxf-kit-display",
                         if view.spec.guild_daily_tokens > 0 { {compact(view.spec.guild_daily_tokens)} } else { "—" }
                     }
                     span { {crate::i18n::text("tokens per guild per day", &[])} }
                 }
                 div { class: "dxf-ag-stat",
-                    span { class: "dxf-ag-display", "{guilds.len()}" }
+                    span { class: "dxf-kit-display", "{guilds.len()}" }
                     span { {crate::i18n::text("guilds it answers in", &[])} }
                 }
             }
@@ -1918,7 +1832,7 @@ fn ServerAgentPage(
             }
             div { class: "dxf-ag-box",
                 div { class: "dxf-ag-box-head",
-                    h4 { class: "dxf-ag-display", {crate::i18n::text("Where it's available", &[])} }
+                    h4 { class: "dxf-kit-display", {crate::i18n::text("Where it's available", &[])} }
                     if view.spec.offered {
                         span { class: "dxf-ag-chip dxf-ag-chip-warn", {crate::i18n::text("Offered to other guilds' admins", &[])} }
                     }
@@ -1945,7 +1859,7 @@ fn ServerAgentPage(
             div { class: "dxf-ag-delete",
                 span { class: "dxf-ag-delete-text",
                     strong { {crate::i18n::text("Delete {0}", &[view.spec.name.clone()])} }
-                    span { class: "dxf-ag-help",
+                    span { class: "dxf-kit-help",
                         {crate::i18n::text("The server stops it, uninstalls it from every guild and erases its key.", &[])}
                     }
                 }
