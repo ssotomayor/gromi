@@ -313,8 +313,12 @@ fn SoundEmojiButton(
     guild_id: Id,
     emoji: Option<String>,
     on_pick: EventHandler<Option<String>>,
+    /// Lets a menu elsewhere open this picker.
+    #[props(default)]
+    opened: Option<Signal<bool>>,
 ) -> Element {
-    let mut open = use_signal(|| false);
+    let inner = use_signal(|| false);
+    let mut open = opened.unwrap_or(inner);
     let id = use_hook(|| format!("sound-emoji-{}", uuid::Uuid::new_v4()));
     let label = crate::i18n::text("Choose an emoji for this sound", &[]);
     rsx! {
@@ -379,8 +383,8 @@ pub fn SoundSettings(guild_id: Id) -> Element {
     let mut checking = use_signal(|| 0_usize);
     let mut adding = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
-    let mut renaming = use_signal(|| None::<Id>);
-    let mut rename_draft = use_signal(String::new);
+    let mut query = use_signal(String::new);
+    let menu = use_signal(|| None::<Id>);
 
     let count = sounds().len();
     let room = MAX_SOUNDS_PER_GUILD.saturating_sub(count);
@@ -390,6 +394,10 @@ pub fn SoundSettings(guild_id: Id) -> Element {
     let names_ok = pending()
         .iter()
         .all(|p| crate::protocol::sound_name(&p.name).is_ok());
+    let shown: Vec<GuildSound> = sounds()
+        .into_iter()
+        .filter(|s| crate::guild_settings_form::name_matches(&s.name, &query()))
+        .collect();
 
     let submit_all = {
         let gateway = gateway.clone();
@@ -426,106 +434,112 @@ pub fn SoundSettings(guild_id: Id) -> Element {
     };
 
     rsx! {
-        div { class: "border-t border-[var(--border)] pt-3",
-            div { class: "flex items-center gap-2 mb-1.5",
-                div { class: "text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex-1",
-                    {crate::i18n::text("Soundboard", &[])}
-                }
-                div { class: "text-[10px] text-[var(--text-dim)]", "{count}/{MAX_SOUNDS_PER_GUILD}" }
-            }
-            div { class: "text-[10px] text-[var(--text-dim)] mb-2",
-                {crate::i18n::text("Anyone in a voice channel here can play these to everyone in it. MP3, OGG or WAV, up to {0} KB and {1} seconds each. Stored on this server.", &[(max_kb).to_string(), (MAX_SOUND_SECS).to_string()])}
-            }
-
-            if !full {
-                div { class: "flex items-center gap-2 mb-2",
-                    label {
-                        class: "shrink-0 h-8 px-3 rounded border border-dashed border-[var(--border)] flex items-center justify-center cursor-pointer text-[10px] text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--accent-strong)] transition-colors",
-                        title: crate::i18n::text("Choose one or more MP3, OGG or WAV files", &[]),
-                        if checking() > 0 {
-                            {crate::i18n::text("Checking {0}…", &[(checking ()).to_string()])}
-                        } else {
-                            {crate::i18n::text("Choose files", &[])}
-                        }
-                        input {
-                            r#type: "file",
-                            multiple: true,
-                            accept: ".mp3,.ogg,.oga,.opus,.wav,audio/mpeg,audio/ogg,audio/opus,audio/wav",
-                            class: "hidden",
-                            onchange: move |evt: FormEvent| {
-                                let files = evt.files();
-                                spawn(async move {
-                                    let mut skipped: Vec<String> = Vec::new();
-                                    for file in files {
-                                        let file_name = file.name();
-                                        let room_left =
-                                            sound_admin::room_left(&state.peek(), guild_id, pending.peek().len());
-                                        if room_left == 0 {
-                                            skipped.push(format!("{file_name}: no room left"));
-                                            continue;
-                                        }
-                                        let bytes = match file.read_bytes().await {
-                                            Ok(b) => b.to_vec(),
-                                            Err(_) => {
-                                                skipped.push(format!("{file_name}: couldn't read it"));
-                                                continue;
-                                            }
-                                        };
-                                        checking.with_mut(|n| *n += 1);
-                                        let result =
-                                            tokio::task::spawn_blocking(move || checked(bytes)).await;
-                                        checking.with_mut(|n| *n = n.saturating_sub(1));
-                                        match result {
-                                            Ok(Ok((data_url, secs, pcm))) => {
-                                                let key = next_key();
-                                                next_key.set(key + 1);
-                                                pending.write().push(PendingSound {
-                                                    key,
-                                                    name: stem_of(&file_name),
-                                                    emoji: None,
-                                                    data_url,
-                                                    secs,
-                                                    pcm,
-                                                });
-                                            }
-                                            Ok(Err(why)) => skipped.push(format!("{file_name}: {why}")),
-                                            Err(_) => {}
-                                        }
-                                    }
-                                    error.set((!skipped.is_empty())
-                                        .then(|| format!("Skipped {}.", skipped.join("; "))));
-                                });
-                            },
-                        }
-                    }
-                    div { class: "text-[10px] text-[var(--text-dim)] flex-1 min-w-0 truncate",
-                        if queued == 0 {
-                            {crate::i18n::text("Pick several at once; each gets a name and a preview before it is added.", &[])}
-                        } else {
-                            {crate::i18n::text("{0} ready to add", &[(queued).to_string()])}
-                        }
-                    }
-                }
-            } else {
-                div { class: "text-[10px] text-[var(--warn)] mb-2",
+        if full {
+            div { class: "dxf-gs-banner-full", role: "status",
+                {super::form_kit::icon(super::icons::ALERT)}
+                span { class: "dxf-gs-grow",
+                    strong { {crate::i18n::text("The soundboard is full.", &[])} }
+                    " "
                     {crate::i18n::text("This guild has reached the sound limit. Remove one to add another.", &[])}
                 }
             }
+        }
+        div { class: "dxf-gs-sound-head",
+            p { class: "dxf-kit-help dxf-gs-grow",
+                {crate::i18n::text("Anyone in a voice channel here can play these to everyone in it. MP3, OGG or WAV, up to {0} KB and {1} seconds each. Stored on this server.", &[(max_kb).to_string(), (MAX_SOUND_SECS).to_string()])}
+            }
+            if full {
+                button { r#type: "button", class: "dxf-cta", disabled: true,
+                    {super::form_kit::icon(super::icons::PLUS)}
+                    {crate::i18n::text("Add sounds", &[])}
+                }
+            } else {
+                label {
+                    class: "dxf-cta",
+                    title: crate::i18n::text("Choose one or more MP3, OGG or WAV files", &[]),
+                    {super::form_kit::icon(super::icons::PLUS)}
+                    if checking() > 0 {
+                        {crate::i18n::text("Checking {0}…", &[(checking ()).to_string()])}
+                    } else {
+                        {crate::i18n::text("Add sounds", &[])}
+                    }
+                    input {
+                        r#type: "file",
+                        multiple: true,
+                        accept: ".mp3,.ogg,.oga,.opus,.wav,audio/mpeg,audio/ogg,audio/opus,audio/wav",
+                        class: "dxf-kit-file",
+                        aria_label: crate::i18n::text("Choose one or more MP3, OGG or WAV files", &[]),
+                        onchange: move |evt: FormEvent| {
+                            let files = evt.files();
+                            spawn(async move {
+                                let mut skipped: Vec<String> = Vec::new();
+                                for file in files {
+                                    let file_name = file.name();
+                                    let room_left =
+                                        sound_admin::room_left(&state.peek(), guild_id, pending.peek().len());
+                                    if room_left == 0 {
+                                        skipped.push(format!("{file_name}: no room left"));
+                                        continue;
+                                    }
+                                    let bytes = match file.read_bytes().await {
+                                        Ok(b) => b.to_vec(),
+                                        Err(_) => {
+                                            skipped.push(format!("{file_name}: couldn't read it"));
+                                            continue;
+                                        }
+                                    };
+                                    checking.with_mut(|n| *n += 1);
+                                    let result =
+                                        tokio::task::spawn_blocking(move || checked(bytes)).await;
+                                    checking.with_mut(|n| *n = n.saturating_sub(1));
+                                    match result {
+                                        Ok(Ok((data_url, secs, pcm))) => {
+                                            let key = next_key();
+                                            next_key.set(key + 1);
+                                            pending.write().push(PendingSound {
+                                                key,
+                                                name: stem_of(&file_name),
+                                                emoji: None,
+                                                data_url,
+                                                secs,
+                                                pcm,
+                                            });
+                                        }
+                                        Ok(Err(why)) => skipped.push(format!("{file_name}: {why}")),
+                                        Err(_) => {}
+                                    }
+                                }
+                                error.set((!skipped.is_empty())
+                                    .then(|| format!("Skipped {}.", skipped.join("; "))));
+                            });
+                        },
+                    }
+                }
+            }
+        }
+        if queued == 0 && !full {
+            p { class: "dxf-kit-help", {crate::i18n::text("Pick several at once; each gets a name and a preview before it is added.", &[])} }
+        }
 
-            if queued > 0 {
-                div { class: "mb-2 rounded border border-[var(--border)] px-2 py-1",
+        if queued > 0 {
+            super::form_kit::Card {
+                icon_svg: super::icons::SOUNDBOARD,
+                title: crate::i18n::text("{0} ready to add", &[(queued).to_string()]),
+                ul { class: "dxf-gs-list",
                     for p in pending().iter().cloned() {
                         {
                             let key = p.key;
                             let pcm = p.pcm.clone();
                             let name_ok = crate::protocol::sound_name(&p.name).is_ok();
                             rsx! {
-                                div { key: "{key}", class: "flex items-center gap-2 py-1",
+                                li { key: "{key}", class: "dxf-gs-list-row",
                                     button {
-                                        class: "w-6 h-6 shrink-0 flex items-center justify-center rounded text-[var(--accent-strong)] hover:bg-white/[0.06] transition-colors [&>svg]:w-3.5 [&>svg]:h-3.5",
+                                        r#type: "button",
+                                        class: "dxf-gs-play",
                                         title: crate::i18n::text("Preview — only you hear it", &[]),
+                                        aria_label: crate::i18n::text("Preview — only you hear it", &[]),
                                         onclick: move |_| preview(&state.peek(), pcm.clone()),
-                                        dangerous_inner_html: crate::features::icons::PLAY,
+                                        {super::form_kit::icon(super::icons::PLAY)}
                                     }
                                     SoundEmojiButton {
                                         guild_id,
@@ -537,11 +551,9 @@ pub fn SoundSettings(guild_id: Id) -> Element {
                                         },
                                     }
                                     input {
-                                        class: if name_ok {
-                                            "flex-1 min-w-0 bg-transparent border border-[var(--border)] rounded px-2 py-0.5 text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
-                                        } else {
-                                            "flex-1 min-w-0 bg-transparent border border-[var(--danger)] rounded px-2 py-0.5 text-xs text-[var(--text)] focus:outline-none"
-                                        },
+                                        class: "dxf-input dxf-gs-grow",
+                                        aria_label: crate::i18n::text("Sound name", &[]),
+                                        aria_invalid: "{!name_ok}",
                                         placeholder: crate::i18n::text("name", &[]),
                                         maxlength: MAX_SOUND_NAME_LEN as i64,
                                         value: "{p.name}",
@@ -551,124 +563,232 @@ pub fn SoundSettings(guild_id: Id) -> Element {
                                             }
                                         },
                                     }
-                                    span { class: "text-[10px] text-[var(--text-dim)] shrink-0 w-10 text-right", {crate::i18n::text("{0} s", &[format!("{0:.1}" , p . secs)])} }
+                                    span { class: "dxf-gs-dim dxf-kit-mono dxf-gs-nowrap", {crate::i18n::text("{0} s", &[format!("{0:.1}" , p . secs)])} }
                                     button {
-                                        class: "text-[10px] uppercase tracking-wider text-[var(--text-dim)] hover:text-[var(--danger)] transition-colors shrink-0",
+                                        r#type: "button",
+                                        class: "dxf-kit-icon-btn",
                                         title: crate::i18n::text("Don't add this one", &[]),
+                                        aria_label: crate::i18n::text("Don't add this one", &[]),
                                         onclick: move |_| pending.write().retain(|q| q.key != key),
-                                        "✕"
+                                        {super::form_kit::icon(super::icons::CLOSE)}
                                     }
                                 }
                             }
-                        }
-                    }
-                    div { class: "flex items-center gap-2 py-1",
-                        button {
-                            class: "dxf-cta dxf-btn-sm",
-                            disabled: adding() || !names_ok || queued > room,
-                            onclick: submit_all,
-                            if adding() {
-                                {crate::i18n::text("Adding…", &[])}
-                            } else if queued == 1 {
-                                {crate::i18n::text("Add 1 sound", &[])}
-                            } else {
-                                {crate::i18n::plural("Add {0} sound", "Add {0} sounds", queued)}
-                            }
-                        }
-                        button {
-                            class: "text-[10px] uppercase tracking-wider text-[var(--text-dim)] hover:text-[var(--text)] transition-colors disabled:opacity-40",
-                            disabled: adding(),
-                            onclick: move |_| pending.set(Vec::new()),
-                            {crate::i18n::text("Clear", &[])}
                         }
                     }
                 }
-            }
-            if let Some(e) = error() {
-                div { class: "text-[10px] text-[var(--danger)] mb-2", {crate::i18n::message(&(e).to_string())} }
-            }
-
-            if sounds().is_empty() {
-                div { class: "text-xs text-[var(--text-dim)]", {crate::i18n::text("No sounds yet.", &[])} }
-            }
-            for sound in sounds().iter().cloned() {
-                {
-                    let gw_del = gateway.clone();
-                    let gw_ren = gateway.clone();
-                    let gw_emoji = gateway.clone();
-                    let kept_sound = sound.clone();
-                    let emoji_name = sound.name.clone();
-                    let id = sound.id;
-                    let current = sound.name.clone();
-                    let is_renaming = renaming() == Some(id);
-                    let ready = crate::voice_controls::blob_of(&state.read(), &sound).is_some();
-                    let adder = state.read().display_name(&sound.added_by);
-                    let provenance = crate::features::guild_settings::provenance(
-                        &sound.added_by,
-                        &adder,
-                        sound.created_ms,
-                    );
-                    let to_preview = sound.clone();
-                    rsx! {
-                        div { key: "{sound.id}", class: "flex items-center gap-2 py-1",
-                            button {
-                                class: "w-6 h-6 shrink-0 flex items-center justify-center rounded text-[var(--accent-strong)] hover:bg-white/[0.06] transition-colors disabled:opacity-40 [&>svg]:w-3.5 [&>svg]:h-3.5",
-                                title: if ready { crate::i18n::text("Preview — only you hear it", &[]) } else { crate::i18n::text("Loading…", &[]) },
-                                disabled: !ready,
-                                onclick: move |_| preview_sound(state, to_preview.clone()),
-                                dangerous_inner_html: crate::features::icons::PLAY,
-                            }
-                            SoundEmojiButton {
-                                guild_id,
-                                emoji: sound.emoji.clone(),
-                                on_pick: move |emoji: Option<String>| {
-                                    // Shown at once; the server's list replaces it, and a server
-                                    // too old to store an emoji takes it away again.
-                                    sound_admin::set_emoji(state, &gw_emoji, guild_id, id, emoji_name.clone(), emoji);
-                                },
-                            }
-                            if is_renaming {
-                                input {
-                                    class: "flex-1 min-w-0 bg-transparent border border-[var(--border)] rounded px-2 py-0.5 text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]",
-                                    maxlength: MAX_SOUND_NAME_LEN as i64,
-                                    value: "{rename_draft}",
-                                    oninput: move |ev| rename_draft.set(ev.value()),
-                                }
-                                button {
-                                    class: "dxf-cta dxf-btn-sm",
-                                    onclick: move |_| {
-                                        if sound_admin::rename(&gw_ren, &kept_sound, &rename_draft()) {
-                                            renaming.set(None);
-                                        }
-                                    },
-                                    {crate::i18n::text("Save", &[])}
-                                }
-                            } else {
-                                div { class: "flex-1 min-w-0",
-                                    div { class: "text-xs text-[var(--text)] truncate", "{current}" }
-                                    if let Some(line) = provenance {
-                                        div {
-                                            class: "text-[10px] text-[var(--text-dim)] truncate",
-                                            title: "{sound.added_by}",
-                                            "{line}"
-                                        }
-                                    }
-                                }
-                                button {
-                                    class: "text-[10px] uppercase tracking-wider text-[var(--text-dim)] hover:text-[var(--text)] transition-colors",
-                                    onclick: move |_| {
-                                        rename_draft.set(current.clone());
-                                        renaming.set(Some(id));
-                                    },
-                                    {crate::i18n::text("Rename", &[])}
-                                }
-                            }
-                            button {
-                                class: "text-[10px] uppercase tracking-wider text-[var(--text-dim)] hover:text-[var(--danger)] transition-colors",
-                                onclick: move |_| sound_admin::delete(&gw_del, guild_id, id),
-                                {crate::i18n::text("Remove", &[])}
-                            }
+                div { class: "dxf-gs-row",
+                    button {
+                        r#type: "button",
+                        class: "dxf-cta",
+                        disabled: adding() || !names_ok || queued > room,
+                        onclick: submit_all,
+                        if adding() {
+                            {crate::i18n::text("Adding…", &[])}
+                        } else if queued == 1 {
+                            {crate::i18n::text("Add 1 sound", &[])}
+                        } else {
+                            {crate::i18n::plural("Add {0} sound", "Add {0} sounds", queued)}
                         }
+                    }
+                    button {
+                        r#type: "button",
+                        class: "dxf-btn-quiet",
+                        disabled: adding(),
+                        onclick: move |_| pending.set(Vec::new()),
+                        {crate::i18n::text("Clear", &[])}
+                    }
+                }
+            }
+        }
+        if let Some(e) = error() {
+            p { class: "dxf-kit-error", role: "alert", {crate::i18n::message(&(e).to_string())} }
+        }
+
+        if sounds().is_empty() {
+            p { class: "dxf-kit-help dxf-gs-empty", {crate::i18n::text("No sounds yet.", &[])} }
+        } else {
+            div { class: "dxf-gs-search-row",
+                label { class: "dxf-gs-search",
+                    {super::form_kit::icon(super::icons::SEARCH)}
+                    input {
+                        r#type: "search",
+                        class: "dxf-gs-search-input",
+                        aria_label: crate::i18n::text("Find a sound", &[]),
+                        placeholder: crate::i18n::text("Find a sound", &[]),
+                        value: "{query}",
+                        oninput: move |e| query.set(e.value()),
+                    }
+                }
+                span { class: "dxf-kit-help", {crate::i18n::text("Showing {0} of {1}", &[shown.len().to_string(), count.to_string()])} }
+            }
+            ul { class: "dxf-gs-sound-grid",
+                for sound in shown.iter().cloned() {
+                    SoundTile { key: "{sound.id}", guild_id, sound, menu }
+                }
+            }
+        }
+    }
+}
+
+/// One stored sound: play, its emoji, its name, and ⋮ for Rename, Change emoji and Remove.
+#[component]
+fn SoundTile(guild_id: Id, sound: GuildSound, menu: Signal<Option<Id>>) -> Element {
+    let state = use_app_state();
+    let gateway = use_gateway();
+    let mut renaming = use_signal(|| false);
+    let mut rename_draft = use_signal(String::new);
+    let picking_emoji = use_signal(|| false);
+    let id = sound.id;
+    let ready = crate::voice_controls::blob_of(&state.read(), &sound).is_some();
+    let adder = state.read().display_name(&sound.added_by);
+    let line = crate::features::guild_settings::provenance(&sound.added_by, &adder, sound.created_ms);
+    let menu_open = menu() == Some(id);
+    let menu_id = format!("dxf-gs-sound-menu-{id}");
+    let to_preview = sound.clone();
+    let kept = sound.clone();
+    let emoji_name = sound.name.clone();
+    let gw_emoji = gateway.clone();
+    let gw_ren = gateway.clone();
+    let gw_del = gateway.clone();
+    let save_rename = use_callback(move |()| {
+        if sound_admin::rename(&gw_ren, &kept, &rename_draft()) {
+            renaming.set(false);
+        }
+    });
+    let close_menu = move || {
+        let mut menu = menu;
+        menu.set(None);
+    };
+
+    rsx! {
+        li { class: "dxf-gs-sound-tile", "data-open": "{menu_open}",
+            button {
+                r#type: "button",
+                class: "dxf-gs-play",
+                title: if ready { crate::i18n::text("Preview — only you hear it", &[]) } else { crate::i18n::text("Loading…", &[]) },
+                aria_label: crate::i18n::text("Play {0}", std::slice::from_ref(&sound.name)),
+                disabled: !ready,
+                onclick: move |_| preview_sound(state, to_preview.clone()),
+                {super::form_kit::icon(super::icons::PLAY)}
+            }
+            SoundEmojiButton {
+                guild_id,
+                emoji: sound.emoji.clone(),
+                opened: picking_emoji,
+                on_pick: move |emoji: Option<String>| {
+                    // Shown at once; the server's list replaces it, and a server
+                    // too old to store an emoji takes it away again.
+                    sound_admin::set_emoji(state, &gw_emoji, guild_id, id, emoji_name.clone(), emoji);
+                },
+            }
+            if renaming() {
+                input {
+                    class: "dxf-input dxf-gs-grow",
+                    aria_label: crate::i18n::text("New name for {0}", std::slice::from_ref(&sound.name)),
+                    maxlength: MAX_SOUND_NAME_LEN as i64,
+                    value: "{rename_draft}",
+                    autofocus: true,
+                    oninput: move |ev| rename_draft.set(ev.value()),
+                    onkeydown: move |ev: KeyboardEvent| match ev.key() {
+                        Key::Enter => save_rename.call(()),
+                        Key::Escape => {
+                            ev.stop_propagation();
+                            renaming.set(false);
+                        }
+                        _ => {}
+                    },
+                }
+                button {
+                    r#type: "button",
+                    class: "dxf-kit-icon-btn",
+                    aria_label: crate::i18n::text("Save", &[]),
+                    title: crate::i18n::text("Save", &[]),
+                    onclick: move |_| save_rename.call(()),
+                    {super::form_kit::icon(super::icons::CHECK)}
+                }
+            } else {
+                span { class: "dxf-gs-sound-text",
+                    span { class: "dxf-gs-strong dxf-gs-ellipsis", "{sound.name}" }
+                    if let Some(line) = line {
+                        span { class: "dxf-gs-dim dxf-gs-ellipsis", title: "{sound.added_by}", "{line}" }
+                    }
+                }
+                button {
+                    r#type: "button",
+                    class: "dxf-kit-icon-btn",
+                    aria_label: crate::i18n::text("More for {0}", std::slice::from_ref(&sound.name)),
+                    aria_haspopup: "menu",
+                    aria_expanded: "{menu_open}",
+                    aria_controls: "{menu_id}",
+                    onclick: move |_| {
+                        let mut menu = menu;
+                        menu.set(if menu_open { None } else { Some(id) });
+                        if !menu_open {
+                            super::focus::focus_first(&format!("dxf-gs-sound-menu-{id}"));
+                        }
+                    },
+                    {super::form_kit::icon(super::icons::MORE_VERTICAL)}
+                }
+            }
+            if menu_open {
+                div { class: "dxf-gs-menu-scrim", onclick: move |_| close_menu() }
+                div {
+                    id: "{menu_id}",
+                    class: "dxf-gs-menu",
+                    role: "menu",
+                    onkeydown: move |e: KeyboardEvent| match e.key() {
+                        Key::Escape => {
+                            e.stop_propagation();
+                            close_menu();
+                        }
+                        Key::ArrowDown => {
+                            e.prevent_default();
+                            super::focus::cycle_items(&format!("dxf-gs-sound-menu-{id}"), false);
+                        }
+                        Key::ArrowUp => {
+                            e.prevent_default();
+                            super::focus::cycle_items(&format!("dxf-gs-sound-menu-{id}"), true);
+                        }
+                        _ => {}
+                    },
+                    button {
+                        r#type: "button",
+                        class: "dxf-menu-item dxf-gs-menu-item",
+                        role: "menuitem",
+                        onclick: {
+                            let current = sound.name.clone();
+                            move |_| {
+                                close_menu();
+                                rename_draft.set(current.clone());
+                                renaming.set(true);
+                            }
+                        },
+                        {super::form_kit::icon(super::icons::PENCIL)}
+                        {crate::i18n::text("Rename", &[])}
+                    }
+                    button {
+                        r#type: "button",
+                        class: "dxf-menu-item dxf-gs-menu-item",
+                        role: "menuitem",
+                        onclick: move |_| {
+                            close_menu();
+                            let mut p = picking_emoji;
+                            p.set(true);
+                        },
+                        {super::form_kit::icon(super::icons::SMILE)}
+                        {crate::i18n::text("Change emoji", &[])}
+                    }
+                    button {
+                        r#type: "button",
+                        class: "dxf-menu-item dxf-gs-menu-item dxf-gs-menu-danger",
+                        role: "menuitem",
+                        onclick: move |_| {
+                            close_menu();
+                            sound_admin::delete(&gw_del, guild_id, id);
+                        },
+                        {super::form_kit::icon(super::icons::TRASH)}
+                        {crate::i18n::text("Remove", &[])}
                     }
                 }
             }

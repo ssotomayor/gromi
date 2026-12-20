@@ -66,7 +66,9 @@ pub mod google_backup;
 #[cfg(feature = "ui")]
 mod guild_hub;
 #[cfg(feature = "ui")]
+pub mod guild_emoji;
 pub mod guild_leveling;
+pub mod guild_moderation;
 #[cfg(feature = "ui")]
 pub mod guild_settings;
 #[cfg(feature = "ui")]

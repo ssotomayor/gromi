@@ -18,27 +18,37 @@ Work top to bottom. Paths are from `client/src/`. Commit after each task.
   - *Note:* the catalogue translates "guild" as "comunidad / comunidade / 社区 / コミュニティ", so the existing, otherwise unused "Community" entry was retranslated ("Convivencia", "Convivência", "社群互动", "交流") to keep the two menu headings apart.
 
 ## 2. Tabs
-- [ ] **Overview:** the name and description card, the banner with the overlapping icon and its buttons, and the live preview column.
-- [ ] **Access:**
+- [x] **Overview:** the name and description card, the banner with the overlapping icon and its buttons, and the live preview column.
+  - *Note:* the preview is a simplified copy (open question 2): the real channel-list header and guild card read the saved guild, not a draft.
+  - *Note:* the picture inputs are focusable now (visually hidden, inside their label), so keyboard users can reach Change icon / Change banner.
+- [x] **Access:**
   - visibility and join-mode choice cards
   - the large invite code with Copy and New code
   - the "rules needed" warning with Write rules (opens `RulesEditor`)
   - the Lockdown switch row
-- [ ] **Roles:** member order, the draggable role list with counts and selection, the grouped permission switches with Owner only badges, Save, Delete and Create role.
-- [ ] **Moderation:**
+  - *Note:* the join cards keep today's descriptions (README rule 1); the Public/Private help is the mock's, and replaces "Private guilds are hidden from the browse directory…". Lockdown uses the mock's wording.
+- [x] **Roles:** member order, the draggable role list with counts and selection, the grouped permission switches with Owner only badges, Save, Delete and Create role.
+  - *Note:* the first role opens in the editor; with none, a "Pick a role" placeholder. Delete role still asks nothing, as today. The colour is the native picker drawn as a swatch: preset swatches would need hex values in code.
+- [x] **Moderation:**
   - the retention stepper and switch, with the server cap text
   - kick or ban by key
   - bans
   - the audit table (README rule 4): action labels in the catalogue, name resolution, relative time, filter
-- [ ] **Leveling:**
+  - *Note:* with a server cap, `Draft::of` already holds the cap, so "Keep as long as the server allows" sets the cap (blank without one); off starts the stepper at 7.
+  - *Note:* the server sends the newest 100 entries and `FetchAuditLog` has no paging, so Load more shows the next 50 of those.
+  - *Note:* `set_join_gate` and `auto_panic` entries also get labels; an unknown action shows its code.
+- [x] **Leveling:**
   - the master switch
   - Earned by steppers
   - Earned in, with Every channel / Only these and chips
   - Ranks, with the meter, colour bar and compact rows
   - the announcement, with token buttons and live preview
-- [ ] **Emoji:** the meter, the drop zone (several images, each named before Add), search, and the tile grid with hover and focus actions.
-- [ ] **Soundboard:** the meter, the full banner, search, the tile grid with play/stop and ⋮ menu, and today's Add sounds flow reached from "Add sounds".
+  - *Note:* the preview runs the protocol's own `level_up_text` on the sanitised draft, for you reaching the first rank (level 2 without ranks). Token buttons add the token at the end of the message.
+- [x] **Emoji:** the meter, the drop zone (several images, each named before Add), search, and the tile grid with hover and focus actions.
+  - *Note:* rename is the pencil, then Enter or ✓ saves and Esc or ✕ cancels. Remove still asks nothing, as today.
+- [x] **Soundboard:** the meter, the full banner, search, the tile grid with play/stop and ⋮ menu, and today's Add sounds flow reached from "Add sounds".
 
+  - *Note:* the tile plays but cannot stop: a preview goes to the native output fire-and-forget, with no handle. No length is shown: `GuildSound` carries none, and decoding every sound to measure it would cost more than the line is worth.
 ## 3. Create channel
 - [ ] Build the Create channel dialog (README frame 8 and rule 10), opened from the guild menu.
 - [ ] Remove the inline `CreateChannelForm` and its `create_for` state from the channel list. Keep the strings that are still used.
