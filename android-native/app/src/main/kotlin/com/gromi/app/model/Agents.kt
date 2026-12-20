@@ -21,7 +21,14 @@ sealed interface AgentPlace {
 
 /** [status] is "Not running", "Connecting…", "Online", "Retrying in Ns: why", or why it stopped. */
 @Immutable
-data class AgentRun(val place: AgentPlace, val label: String, val light: AgentLight, val status: String)
+data class AgentRun(
+    val place: AgentPlace,
+    val label: String,
+    val light: AgentLight,
+    val status: String,
+    /** Tokens this run spent today (UTC); a restarted run starts again from zero. */
+    val spentToday: Long = 0,
+)
 
 /** [light] is the best of its runs'; [runs] are DMs first when it answers them, then each server. */
 @Immutable
@@ -35,10 +42,21 @@ data class AgentRow(
     val enabled: Boolean,
     val answerDms: Boolean,
     val runs: List<AgentRun>,
+    /** The gnome it wears ([GnomeLook.id]), empty when its picture was uploaded. */
+    val gnome: String = "",
 )
 
 @Immutable
-data class ServerAgentRow(val pubkey: String, val name: String, val model: String, val online: Boolean, val status: String)
+data class ServerAgentRow(
+    val pubkey: String,
+    val name: String,
+    val model: String,
+    val online: Boolean,
+    val status: String,
+    val gnome: String = "",
+    /** How many guilds it is installed in. */
+    val guilds: Int = 0,
+)
 
 /** [defaultModel] and [baseUrl] are what a switch to it puts in the form. */
 @Immutable
@@ -49,6 +67,9 @@ data class PresetChoice(
     val editableAddress: Boolean,
     val defaultModel: String,
     val baseUrl: String,
+    /** The provider card's name and its one line on what it is. */
+    val title: String = label,
+    val blurb: String = "",
 )
 
 /** [server] and [serverPresets] only for the operator of a live server ([operator]). */
@@ -79,6 +100,8 @@ data class AgentForm(
     val avatar: String?,
     val banner: String?,
     val bio: String,
+    /** The gnome ([GnomeLook.id]) worn where [avatar] or [banner] is unset; a new agent's is picked by the core. */
+    val gnome: String = "",
 )
 
 /** [keySet]: a key is sealed on this device; the key itself never leaves the core. */
@@ -96,7 +119,19 @@ data class AgentEditor(
 )
 
 @Immutable
-data class GuildChoice(val guildId: String, val name: String)
+data class GuildChoice(val guildId: String, val name: String, val members: Int = 0)
+
+/** One of the nine default looks; [banner] is a `data:` URL of its gradient. */
+@Immutable
+data class GnomeLook(val id: String, val name: String, val banner: String)
+
+/** A Personality chip and the sentence it adds. */
+@Immutable
+data class InstructionChip(val label: String, val sentence: String)
+
+/** Try it's answer, with what it cost. */
+@Immutable
+data class AgentReply(val text: String, val tokens: Long)
 
 /** [manageable] are the guilds it may be installed in: those I manage. */
 @Immutable

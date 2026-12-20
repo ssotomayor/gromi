@@ -438,20 +438,6 @@ pub async fn models(
 }
 
 /// Try it: asks the model straight from this device, as if `me` mentioned it.
-#[cfg(any(feature = "ffi", test))]
-pub async fn try_reply(
-    owner: Option<String>,
-    me: String,
-    draft: AgentEntry,
-    typed: String,
-    question: String,
-) -> Result<String, String> {
-    try_answer(owner, me, draft, typed, question)
-        .await
-        .map(|r| r.text)
-}
-
-/// Try it with what the answer cost.
 pub async fn try_answer(
     owner: Option<String>,
     me: String,

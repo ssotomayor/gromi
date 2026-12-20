@@ -6,6 +6,7 @@ import com.gromi.app.model.AgentEditor
 import com.gromi.app.model.AgentForm
 import com.gromi.app.model.AgentPlace
 import com.gromi.app.model.AgentPreset
+import com.gromi.app.model.AgentReply
 import com.gromi.app.model.AgentsPanel
 import com.gromi.app.model.AppConsent
 import com.gromi.app.model.AppsPolicy
@@ -14,7 +15,9 @@ import com.gromi.app.model.CommandDialog
 import com.gromi.app.model.CommandInput
 import com.gromi.app.model.CommandNoteRow
 import com.gromi.app.model.CommandPerson
+import com.gromi.app.model.GnomeLook
 import com.gromi.app.model.GuildAgents
+import com.gromi.app.model.InstructionChip
 import com.gromi.app.model.Integrations
 import com.gromi.app.model.Intent
 import com.gromi.app.model.MessageJump
@@ -1220,10 +1223,14 @@ class FakeCore private constructor(
     override suspend fun agentModels(pubkey: String?, form: AgentForm, apiKey: String, server: Boolean): Result<List<String>> =
         agentStore.models(pubkey, form, apiKey, server)
 
-    override suspend fun tryAgent(pubkey: String?, form: AgentForm, apiKey: String, question: String, server: Boolean): Result<String> =
+    override suspend fun tryAgent(pubkey: String?, form: AgentForm, apiKey: String, question: String, server: Boolean): Result<AgentReply> =
         agentStore.tryIt(pubkey, form, apiKey, question, server)
 
     override fun agentDisclosed(preset: AgentPreset, baseUrl: String): String = FakeAgents.disclosed(preset, baseUrl)
+    override fun agentGnomes(): List<GnomeLook> = FakeAgents.GNOMES
+    override fun agentInstructionChips(): List<InstructionChip> = FakeAgents.CHIPS
+    override fun agentAddInstruction(prompt: String, sentence: String): String = FakeAgents.addInstruction(prompt, sentence)
+    override fun agentAnswersADay(dailyTokens: Long): Long = FakeAgents.answersADay(dailyTokens)
     override suspend fun messageAgent(pubkey: String): Result<Unit> = agentStore.message(pubkey)
     override suspend fun serverAgentEditor(pubkey: String?): Result<ServerAgentEditor> = agentStore.serverEditor(pubkey)
 
@@ -1237,6 +1244,7 @@ class FakeCore private constructor(
     ): Result<Unit> = agentStore.saveOnServer(pubkey, form, guilds, offered, guildDailyTokens, apiKey)
 
     override suspend fun deleteServerAgent(pubkey: String): Result<Unit> = agentStore.deleteOnServer(pubkey)
+    override suspend fun stopServerAgentIn(pubkey: String, guildId: String): Result<Unit> = agentStore.stopOnServerIn(pubkey, guildId)
     override fun guildAgents(guildId: String): StateFlow<GuildAgents> = agentStore.guildAgents(guildId)
     override suspend fun agentConsent(guildId: String, pubkey: String): Result<AppConsent> = agentStore.consent(guildId, pubkey)
     override suspend fun installAgent(guildId: String, pubkey: String): Result<Unit> = agentStore.install(guildId, pubkey)

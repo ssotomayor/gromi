@@ -101,7 +101,7 @@ mod tests {
         draft.model = draft.preset.default_model().into();
         draft.base_url.clear();
         for _ in 0..2 {
-            let reply = crate::agent_editor::try_reply(
+            let reply = crate::agent_editor::try_answer(
                 None,
                 "Tester".into(),
                 draft.clone(),
@@ -109,7 +109,8 @@ mod tests {
                 "¡Hola! Respondé con un saludo corto.".into(),
             )
             .await
-            .unwrap();
+            .unwrap()
+            .text;
             assert!(!reply.trim().is_empty());
         }
     }

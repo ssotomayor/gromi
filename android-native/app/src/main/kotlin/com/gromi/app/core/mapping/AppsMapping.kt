@@ -7,6 +7,9 @@ import com.gromi.app.model.AgentForm
 import com.gromi.app.model.AgentLight
 import com.gromi.app.model.AgentPlace
 import com.gromi.app.model.AgentPreset
+import com.gromi.app.model.AgentReply
+import com.gromi.app.model.GnomeLook
+import com.gromi.app.model.InstructionChip
 import com.gromi.app.model.AgentRow
 import com.gromi.app.model.AgentRun
 import com.gromi.app.model.AgentsPanel
@@ -42,6 +45,9 @@ import com.gromi.app.model.ServerSettingsForm
 import com.gromi.app.model.ServerSettingsSnapshot
 import com.gromi.app.ffi.ActivityCapability as FfiActivityCapability
 import com.gromi.app.ffi.AgentEditor as FfiAgentEditor
+import com.gromi.app.ffi.AgentReply as FfiAgentReply
+import com.gromi.app.ffi.GnomeLook as FfiGnomeLook
+import com.gromi.app.ffi.InstructionChip as FfiInstructionChip
 import com.gromi.app.ffi.AgentForm as FfiAgentForm
 import com.gromi.app.ffi.AgentLight as FfiAgentLight
 import com.gromi.app.ffi.AgentPlace as FfiAgentPlace
@@ -187,14 +193,17 @@ fun ffiAgentPlace(p: AgentPlace): FfiAgentPlace = when (p) {
     AgentPlace.Dms -> FfiAgentPlace.Dms
 }
 
-fun agentRun(r: FfiAgentRun) = AgentRun(agentPlace(r.place), r.label, agentLight(r.light), r.status)
+fun agentRun(r: FfiAgentRun) = AgentRun(agentPlace(r.place), r.label, agentLight(r.light), r.status, r.spentToday.toLong())
 
-fun presetChoice(p: FfiPresetChoice) = PresetChoice(agentPreset(p.preset), p.label, p.needsKey, p.editableAddress, p.defaultModel, p.baseUrl)
+fun presetChoice(p: FfiPresetChoice) =
+    PresetChoice(agentPreset(p.preset), p.label, p.needsKey, p.editableAddress, p.defaultModel, p.baseUrl, p.title, p.blurb)
 
 fun agentsPanel(p: FfiAgentsPanel) = AgentsPanel(
-    mine = p.mine.map { AgentRow(it.pubkey, it.name, agentPreset(it.preset), it.model, agentLight(it.light), it.enabled, it.answerDms, it.runs.map(::agentRun)) },
+    mine = p.mine.map {
+        AgentRow(it.pubkey, it.name, agentPreset(it.preset), it.model, agentLight(it.light), it.enabled, it.answerDms, it.runs.map(::agentRun), it.gnome)
+    },
     operator = p.operator,
-    server = p.server.map { ServerAgentRow(it.pubkey, it.name, it.model, it.online, it.status) },
+    server = p.server.map { ServerAgentRow(it.pubkey, it.name, it.model, it.online, it.status, it.gnome, it.guilds.toInt()) },
     presets = p.presets.map(::presetChoice),
     serverPresets = p.serverPresets.map(::presetChoice),
 )
@@ -213,6 +222,7 @@ fun agentForm(f: FfiAgentForm) = AgentForm(
     avatar = f.avatar,
     banner = f.banner,
     bio = f.bio,
+    gnome = f.gnome,
 )
 
 /** A count the form holds below zero goes up as zero: the core raises it to its floor. */
@@ -230,12 +240,19 @@ fun ffiAgentForm(f: AgentForm) = FfiAgentForm(
     avatar = f.avatar,
     banner = f.banner,
     bio = f.bio,
+    gnome = f.gnome,
 )
 
 fun agentEditor(e: FfiAgentEditor) =
     AgentEditor(e.pubkey, agentForm(e.form), e.keySet, e.keyPlaceholder, e.disclosed, e.enabled, e.answersDms, e.runs.map(::agentRun))
 
-fun guildChoice(c: FfiGuildChoice) = GuildChoice(c.guildId, c.name)
+fun guildChoice(c: FfiGuildChoice) = GuildChoice(c.guildId, c.name, c.members.toInt())
+
+fun gnomeLook(g: FfiGnomeLook) = GnomeLook(g.id, g.name, g.banner)
+
+fun instructionChip(c: FfiInstructionChip) = InstructionChip(c.label, c.sentence)
+
+fun agentReply(r: FfiAgentReply) = AgentReply(r.text, r.tokens.toLong())
 
 fun serverAgentEditor(e: FfiServerAgentEditor) = ServerAgentEditor(
     pubkey = e.pubkey,

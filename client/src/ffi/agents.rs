@@ -74,6 +74,8 @@ pub struct AgentRun {
     pub light: AgentLight,
     /// "Not running", "Connecting…", "Online", "Retrying in Ns: why", or why it stopped.
     pub status: String,
+    /// Tokens this run spent today (UTC); a restarted run starts again from zero.
+    pub spent_today: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -166,6 +168,22 @@ pub struct AgentEditor {
 pub struct GuildChoice {
     pub guild_id: String,
     pub name: String,
+    /// Members this client has loaded for it; 0 when it holds none.
+    pub members: u32,
+}
+
+/// A Personality chip: its label, and the sentence it adds to the instructions.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct InstructionChip {
+    pub label: String,
+    pub sentence: String,
+}
+
+/// Try it's answer, with what it cost.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AgentReply {
+    pub text: String,
+    pub tokens: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -209,6 +227,48 @@ pub fn agent_disclosed(preset: AgentPreset, base_url: String) -> String {
     preset_of(preset).disclosed(&base_url)
 }
 
+/// One of the nine default looks.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct GnomeLook {
+    /// `Gnome::id`, which names its picture in `res/drawable-nodpi` (`agent_gnome_<id>`).
+    pub id: String,
+    pub name: String,
+    /// The default banner: a `data:` URL of the hat-to-headset gradient.
+    pub banner: String,
+}
+
+#[uniffi::export]
+pub fn agent_gnomes() -> Vec<GnomeLook> {
+    Gnome::ALL
+        .into_iter()
+        .map(|g| GnomeLook {
+            id: g.id().to_string(),
+            name: g.name().to_string(),
+            banner: g.banner_url(),
+        })
+        .collect()
+}
+
+#[uniffi::export]
+pub fn agent_instruction_chips() -> Vec<InstructionChip> {
+    editor::instruction_chips()
+        .into_iter()
+        .map(|(label, sentence)| InstructionChip { label, sentence })
+        .collect()
+}
+
+/// A chip pressed: the sentence added once, never replacing what was typed.
+#[uniffi::export]
+pub fn agent_add_instruction(prompt: String, sentence: String) -> String {
+    editor::add_instruction(&prompt, &sentence)
+}
+
+/// The N of "About {0} average answers a day".
+#[uniffi::export]
+pub fn agent_answers_a_day(daily_tokens: u64) -> u64 {
+    editor::answers_a_day(daily_tokens)
+}
+
 #[uniffi::export]
 impl Core {
     /// As the dialog opening: an operator's client asks for the server agents.
@@ -228,7 +288,7 @@ impl Core {
             let (state, agents) = (inner.state()?, inner.account()?.agents().clone());
             let list = agents.list.peek().clone();
             let runs = agents.runs.peek().clone();
-            Ok(panel(&state.read(), &list, &runs))
+            Ok(panel(&state.read(), &list, &runs, &|key| agents.spent_today(key)))
         })
         .await
     }
@@ -271,7 +331,7 @@ impl Core {
                 disclosed: entry.preset.disclosed(&entry.base_url),
                 enabled: entry.enabled,
                 answers_dms: entry.answer_dms,
-                runs: agent_runs(&entry, &runs),
+                runs: agent_runs(&entry, &runs, &agents.spent_today(&entry.pubkey)),
             })
         })
         .await
@@ -319,12 +379,38 @@ impl Core {
         .await
     }
 
-    /// Stop here: the place leaves its list; a guild keeps the install.
+    /// Stop here: the place leaves its list; a guild keeps the install. DMs turn off.
     pub async fn stop_agent_on(&self, pubkey: String, place: AgentPlace) -> Answer<()> {
         self.run(move |inner| async move {
             let agents = inner.account()?.agents().clone();
             find(&agents, &pubkey)?;
-            Ok(editor::remove_server(&agents, &pubkey, &place_of(place))?)
+            Ok(match place_of(place) {
+                ServerRef::Dms => editor::stop_dms(&agents, &pubkey)?,
+                server => editor::remove_server(&agents, &pubkey, &server)?,
+            })
+        })
+        .await
+    }
+
+    /// A server agent's Stop here: saved again without that guild.
+    pub async fn stop_server_agent_in(&self, pubkey: String, guild_id: String) -> Answer<()> {
+        let guild = id(&guild_id)?;
+        self.run(move |inner| async move {
+            let s = inner.state()?;
+            let message = {
+                let s = s.peek();
+                if !operator(&s) {
+                    return Err(NOT_OPERATOR.into());
+                }
+                let view = s
+                    .server_agents
+                    .iter()
+                    .find(|v| v.pubkey == pubkey)
+                    .ok_or_else(|| CoreError::from(NO_AGENT))?;
+                editor::server_without_guild(view, guild)
+            };
+            inner.gateway()?.send(message);
+            Ok(())
         })
         .await
     }
@@ -353,12 +439,16 @@ impl Core {
         api_key: String,
         question: String,
         server: bool,
-    ) -> Answer<String> {
+    ) -> Answer<AgentReply> {
         let question = question.trim().to_string();
         self.run(move |inner| async move {
             let me = inner.account()?.identity().display_name.clone();
             let (owner, draft) = draft_for(&inner, pubkey, &form, server)?;
-            Ok(editor::try_reply(owner, me, draft, api_key, question).await?)
+            let reply = editor::try_answer(owner, me, draft, api_key, question).await?;
+            Ok(AgentReply {
+                text: reply.text,
+                tokens: reply.tokens,
+            })
         })
         .await
     }
@@ -647,6 +737,7 @@ pub(crate) fn presets(on_device: bool) -> Vec<PresetChoice> {
 pub(crate) fn agent_runs(
     e: &AgentEntry,
     runs: &std::collections::HashMap<crate::agents::service::RunKey, RunState>,
+    spent: &std::collections::HashMap<ServerRef, u64>,
 ) -> Vec<AgentRun> {
     let dms = e.answer_dms.then_some(ServerRef::Dms);
     dms.iter()
@@ -658,6 +749,7 @@ pub(crate) fn agent_runs(
                 label: place.label(),
                 light: light_record(editor::run_light(run)),
                 status: editor::describe(run),
+                spent_today: spent.get(place).copied().unwrap_or(0),
             }
         })
         .collect()
@@ -667,6 +759,7 @@ pub(crate) fn panel(
     s: &AppState,
     list: &[AgentEntry],
     runs: &std::collections::HashMap<crate::agents::service::RunKey, RunState>,
+    spent: &dyn Fn(&str) -> std::collections::HashMap<ServerRef, u64>,
 ) -> AgentsPanel {
     let operator = operator(s);
     AgentsPanel {
@@ -681,7 +774,7 @@ pub(crate) fn panel(
                 enabled: e.enabled,
                 gnome: worn_gnome(e.look.avatar.as_deref()),
                 answer_dms: e.answer_dms,
-                runs: agent_runs(e, runs),
+                runs: agent_runs(e, runs, &spent(&e.pubkey)),
             })
             .collect(),
         operator,
@@ -783,6 +876,7 @@ pub(crate) fn server_editor(
             .map(|(id, name)| GuildChoice {
                 guild_id: id.to_string(),
                 name,
+                members: s.members.iter().filter(|m| m.guild_id == id).count() as u32,
             })
             .collect(),
     }
@@ -879,7 +973,7 @@ mod tests {
             ("a".into(), ServerRef::Dms),
             RunState::Stopped("no key".into()),
         );
-        let panel = panel(&AppState::empty(), &[e], &runs);
+        let panel = panel(&AppState::empty(), &[e], &runs, &|_| HashMap::new());
         let row = &panel.mine[0];
         assert_eq!(row.model, "claude-test");
         assert_eq!(row.light, AgentLight::On);
