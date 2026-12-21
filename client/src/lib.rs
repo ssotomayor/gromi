@@ -463,15 +463,14 @@ pub fn run() {
     }
 
     {
-        let window = WindowBuilder::new()
+        let window = window_builder()
             .with_title(MAIN_WINDOW_TITLE)
             .with_inner_size(LogicalSize::new(1440.0, 900.0))
             // The binding case is the social drawer open: it floors at 600 and the
             // connect form stops being readable under ~420. Anything narrower and
             // the form starts wrapping its own controls.
             .with_min_inner_size(LogicalSize::new(1024.0, 600.0))
-            .with_always_on_top(false)
-            .with_window_icon(load_window_icon());
+            .with_always_on_top(false);
         #[cfg(target_os = "windows")]
         let window = {
             use crate::platform::tao::platform::windows::WindowBuilderExtWindows;
@@ -515,12 +514,16 @@ fn register_ports() {
 #[cfg(feature = "ui")]
 #[cfg(target_os = "windows")]
 fn init_windows_identity() {
+    // A debug window grouped with the installed shortcut inherits the installed icon.
+    let taskbar_id = if cfg!(debug_assertions) {
+        windows::core::w!("com.gromi.app.Debug")
+    } else {
+        windows::core::w!("com.gromi.app")
+    };
     // SAFETY: Windows receives a static, NUL-terminated UTF-16 application identifier.
-    if let Err(error) = unsafe {
-        windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(windows::core::w!(
-            "com.gromi.app"
-        ))
-    } {
+    if let Err(error) =
+        unsafe { windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(taskbar_id) }
+    {
         tracing::warn!(%error, "could not set Gromi's Windows application identity");
     }
     if let Err(error) = windows_notifications::register_identity() {
@@ -542,17 +545,29 @@ fn apply_menu(cfg: Config) -> Config {
 
 #[cfg(feature = "ui")]
 #[cfg(target_os = "windows")]
+fn windows_icon() -> Option<image::DynamicImage> {
+    image::load_from_memory(include_bytes!("../assets/icon.ico")).ok()
+}
+
+#[cfg(all(feature = "ui", target_os = "windows"))]
 fn load_window_icon() -> Option<Icon> {
-    let png = include_bytes!("../assets/icon-1024.png");
-    let img = image::load_from_memory(png).ok()?.to_rgba8();
+    let img = windows_icon()?.into_rgba8();
     let (w, h) = img.dimensions();
     Icon::from_rgba(img.into_raw(), w, h).ok()
 }
 
 #[cfg(feature = "ui")]
-#[cfg(not(target_os = "windows"))]
-fn load_window_icon() -> Option<crate::platform::tao::window::Icon> {
-    None
+fn window_builder() -> WindowBuilder {
+    let builder = WindowBuilder::new();
+    #[cfg(target_os = "windows")]
+    let builder = {
+        use crate::platform::tao::platform::windows::WindowBuilderExtWindows;
+        let icon = load_window_icon();
+        builder
+            .with_window_icon(icon.clone())
+            .with_taskbar_icon(icon)
+    };
+    builder
 }
 
 #[cfg(feature = "ui")]
