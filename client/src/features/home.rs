@@ -10,7 +10,7 @@ use crate::state::{DmInfo, GatewayTx, SessionMode, SessionParams, use_app_state}
 
 fn use_inline_social(state: Signal<crate::state::AppState>) -> (Signal<bool>, EventHandler<()>) {
     let mut open = use_signal(|| false);
-    crate::state::use_dm_pane(state, move || open());
+    crate::state::use_dm_pane(state, move || *open.read());
     (open, EventHandler::new(move |_| open.toggle()))
 }
 
