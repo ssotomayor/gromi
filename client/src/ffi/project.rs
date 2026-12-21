@@ -421,6 +421,7 @@ pub struct MessageRow {
     pub roots: u32,
     pub markdown: bool,
     pub jumbo: bool,
+    pub dm_emoji: std::collections::HashMap<String, String>,
     pub spaced_mentions: Vec<String>,
     pub mentions_me: bool,
     pub reply_excerpt: String,
@@ -1491,6 +1492,47 @@ pub(crate) struct RowContext<'a> {
     pub bookmarks: Option<&'a crate::bookmarks::State>,
 }
 
+// A shortcode belongs to one message. Editing it can also replace its picture.
+fn dm_emoji_pictures(
+    s: &AppState,
+    m: &crate::protocol::Message,
+) -> std::collections::HashMap<String, String> {
+    let mut pictures = std::collections::HashMap::new();
+    let Some(tags) = s.dm_emoji.get(&m.id) else {
+        return pictures;
+    };
+    if !crate::dm_image_view::allowed(s, m.channel_id) {
+        return pictures;
+    }
+    for (code, url) in tags {
+        if url.starts_with("data:image/") || crate::nostr::dm_image::public_url(url).is_ok() {
+            let hash = blake3::hash(url.as_bytes());
+            pictures
+                .entry(code.clone())
+                .or_insert_with(|| format!("dm-emoji:{}:{}:{hash}", m.channel_id, m.id));
+        }
+    }
+    pictures
+}
+
+pub(super) fn dm_emoji_source(s: &AppState, sentinel: &str) -> Option<String> {
+    let mut fields = sentinel.strip_prefix("dm-emoji:")?.split(':');
+    let channel = fields.next()?.parse().ok()?;
+    let message: Id = fields.next()?.parse().ok()?;
+    let hash = fields.next()?.parse::<blake3::Hash>().ok()?;
+    if fields.next().is_some()
+        || !crate::dm_image_view::allowed(s, channel)
+        || !s.messages.get(&channel)?.iter().any(|m| m.id == message)
+    {
+        return None;
+    }
+    s.dm_emoji
+        .get(&message)?
+        .iter()
+        .find(|(_, url)| blake3::hash(url.as_bytes()) == hash)
+        .map(|(_, url)| url.clone())
+}
+
 pub(crate) fn message_row(
     s: &AppState,
     m: &crate::protocol::Message,
@@ -1545,6 +1587,7 @@ pub(crate) fn message_row(
         roots,
         markdown,
         jumbo: crate::chat_view::jumbo(s, &m.content, m.channel_id, m.id),
+        dm_emoji: dm_emoji_pictures(s, m),
         spaced_mentions: crate::chat_view::spaced_mentions(s, &m.content, m.channel_id),
         mentions_me: crate::chat_view::mentions_me(s, m),
         reply_excerpt: markup_parse::plain(&crate::chat_view::reply_excerpt(
@@ -2666,6 +2709,41 @@ mod tests {
             dms(&s, crate::dm_standing::DmStanding::Inbox, 0)[0].unread,
             0
         );
+    }
+
+    #[test]
+    fn dm_emoji_are_scoped_to_an_accepted_message_and_its_current_picture() {
+        let peer = "ef".repeat(32);
+        let (mut s, channel) = with_dm(&peer);
+        let row = Message {
+            channel_id: channel,
+            ..message(&peer, ":cat:")
+        };
+        let id = row.id;
+        let url = "https://example.com/cat.png";
+        s.dm_emoji.insert(
+            id,
+            vec![
+                ("cat".into(), url.into()),
+                ("bad".into(), "https://127.0.0.1/x".into()),
+            ],
+        );
+        s.messages.insert(channel, vec![row.clone()]);
+        assert!(dm_emoji_pictures(&s, &row).is_empty());
+        s.accept_dm(&peer);
+        let pictures = dm_emoji_pictures(&s, &row);
+        assert_eq!(pictures.len(), 1);
+        assert_eq!(dm_emoji_source(&s, &pictures["cat"]).as_deref(), Some(url));
+        let inline = "data:image/png;base64,AA==";
+        s.dm_emoji.insert(id, vec![("cat".into(), inline.into())]);
+        assert_eq!(dm_emoji_source(&s, &pictures["cat"]), None);
+        let updated = dm_emoji_pictures(&s, &row);
+        assert_eq!(
+            dm_emoji_source(&s, &updated["cat"]).as_deref(),
+            Some(inline)
+        );
+        s.messages.remove(&channel);
+        assert_eq!(dm_emoji_source(&s, &updated["cat"]), None);
     }
 
     #[test]

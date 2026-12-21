@@ -44,6 +44,33 @@ impl Core {
     /// What a chat draws: the server's bounded preview when it keeps one, else
     /// the blob. A data URL is its own bytes. `None` when it cannot be had in time.
     pub async fn media(&self, sentinel: String) -> Answer<Option<Vec<u8>>> {
+        if sentinel.starts_with("dm-emoji:") {
+            return self
+                .run_request(true, move |inner| async move {
+                    let state = inner.state()?;
+                    let Some(source) = project::dm_emoji_source(&state.peek(), &sentinel) else {
+                        return Ok(None);
+                    };
+                    if source.starts_with("data:image/") {
+                        return Ok(crate::chat_image::data_url_bytes(&source).ok());
+                    }
+                    static DOWNLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+                    let download = async {
+                        let _permit = DOWNLOADS.acquire().await.ok()?;
+                        crate::nostr::dm_image::download_public_image(
+                            &source,
+                            crate::protocol::MAX_IMAGE_BYTES,
+                        )
+                        .await
+                        .ok()
+                    };
+                    Ok(tokio::time::timeout(MEDIA_PATIENCE, download)
+                        .await
+                        .ok()
+                        .flatten())
+                })
+                .await;
+        }
         self.picture(sentinel, |s, raw| {
             crate::chat_view::chat_picture(s, raw, None)
         })

@@ -110,6 +110,7 @@ fun messageRow(r: FfiMessageRow, avatars: Map<String, String>): MessageRow = Mes
     nodes = markupTree(r.nodes.map(::arenaNode), r.roots.toInt()),
     markdown = r.markdown,
     jumbo = r.jumbo,
+    dmEmoji = r.dmEmoji,
     spacedMentions = r.spacedMentions,
     mentionsMe = r.mentionsMe,
     replyExcerpt = r.replyExcerpt,

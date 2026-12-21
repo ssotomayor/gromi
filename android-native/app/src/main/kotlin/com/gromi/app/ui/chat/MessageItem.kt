@@ -523,7 +523,7 @@ private fun editedSuffix(row: MessageRow, edited: String, dim: Color): Annotated
 private fun FailedMark(onRetry: () -> Unit) {
     val colors = Gromi.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(t("Not accepted · "), color = colors.danger, fontSize = 10.sp)
+        Text(t("Not sent · "), color = colors.danger, fontSize = 10.sp)
         Text(
             t("Retry"),
             color = colors.danger,

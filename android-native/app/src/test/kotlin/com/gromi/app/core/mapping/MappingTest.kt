@@ -98,6 +98,7 @@ class MappingTest {
         roots = 2u,
         markdown = false,
         jumbo = false,
+        dmEmoji = emptyMap(),
         spacedMentions = emptyList(),
         mentionsMe = false,
         replyExcerpt = "hi there",
@@ -129,7 +130,9 @@ class MappingTest {
 
     @Test
     fun aRowKeepsItsColourTreeAndWhatItsMenuMayOffer() {
-        val mapped = messageRow(row(delivery = FfiDelivery.PENDING))
+        val mapped = messageRow(row(delivery = FfiDelivery.PENDING).copy(dmEmoji = mapOf("cat" to "dm-emoji:first")))
+        assertEquals("dm-emoji:first", mapped.dmEmoji["cat"])
+        assertTrue(messageRow(row()).dmEmoji.isEmpty())
         assertEquals(0xFF112233L, mapped.nameColor)
         assertEquals(listOf(Node.Text("hi "), Node.Bold(listOf(Node.Text("there")))), mapped.nodes)
         assertEquals(3, mapped.reactions.single().count)
