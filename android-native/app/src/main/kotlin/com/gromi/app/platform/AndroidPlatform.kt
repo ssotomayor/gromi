@@ -298,6 +298,13 @@ class AndroidPlatform(
         }
     }
 
+    override suspend fun takePhoto(): String? {
+        if (!requestPermission(AppPermission.Camera)) {
+            throw PlatformException(PlatformError.Denied, "Camera permission is required. Enable it in Android app settings.")
+        }
+        return documents.takePhoto()
+    }
+
     override suspend fun pickDocument(extensions: List<String>): String? = documents.pick(extensions)
     override suspend fun pickDocuments(extensions: List<String>, max: Int): DocumentPicks = documents.pickMany(extensions, max)
     override suspend fun withDirectDocument(send: suspend (UInt, String) -> Unit): Boolean =
