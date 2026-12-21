@@ -746,7 +746,8 @@ button:active:not(:disabled) { transform: scale(0.985); }
   70%  { box-shadow: 0 0 0 4px transparent; }
   100% { box-shadow: 0 0 0 0 transparent; }
 }
-.dxf-dot-pulse { animation: dxf-dot-pulse 2.4s var(--ease) infinite; }
+/* A looping shadow keeps WebView2 painting the member list even when idle. */
+.dxf-dot-pulse { animation: dxf-dot-pulse 2.4s var(--ease); }
 
 /* macOS fullsize content view leaves no titlebar to grab. Controls inside a
    drag region must opt out with .dxf-no-drag or they stop being clickable. */
@@ -775,7 +776,7 @@ button:active:not(:disabled) { transform: scale(0.985); }
   background-position: 26px 21px, 76px 10px;
 }
 @media (prefers-reduced-motion: reduce) {
-  .dxf-hats > span { animation: none; }
+  .dxf-hats > span, .dxf-dot-pulse { animation: none; }
 }
 .dxf-mark { display: inline-flex; flex-shrink: 0; }
 .dxf-mark > span { display: contents; }
