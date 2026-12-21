@@ -9,7 +9,7 @@ use crate::{
 };
 
 fn file_error(error: std::io::Error) -> CoreError {
-    error.to_string().into()
+    dm_transfer::transfer_error(error.kind()).into()
 }
 
 #[cfg(target_os = "android")]
@@ -59,19 +59,9 @@ impl Core {
             let offer = Offer::from_file(Id::new_v4(), &file)
                 .await
                 .map_err(file_error)?;
-            let endpoint = dm_transfer::endpoint().await.map_err(file_error)?;
-            if tokio::time::timeout(std::time::Duration::from_secs(3), endpoint.online())
+            let (endpoint, text) = dm_transfer::prepare_invitation(offer, name)
                 .await
-                .is_err()
-            {
-                tracing::debug!("file transfer relay not ready");
-            }
-            let invitation = Invitation {
-                offer,
-                name,
-                endpoint: endpoint.addr(),
-            };
-            let text = invitation.to_message().map_err(file_error)?;
+                .map_err(file_error)?;
             if !crate::compose::dm_has_room(&state.peek())
                 || !nostr.try_send(NostrCmd::Send {
                     peer,
@@ -85,7 +75,7 @@ impl Core {
             }
             let result = dm_transfer::serve(&endpoint, offer, &mut file, |_| {}, || {}).await;
             endpoint.close().await;
-            result.map_err(file_error)
+            result.map_err(|error| error.to_string().into())
         })
         .await
     }
@@ -122,7 +112,7 @@ impl Core {
                 .open(&partial)
                 .await
                 .map_err(file_error)?;
-            dm_transfer::receive_file(&invitation, &mut file, |_| {})
+            dm_transfer::receive_file(&invitation, &mut file, |_| {}, || {})
                 .await
                 .map_err(file_error)?;
             drop(file);

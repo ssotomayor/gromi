@@ -604,7 +604,19 @@ class RealCore(private val scope: CoroutineScope, ffiPlatform: FfiPlatform, priv
             return Result.failure(CoreError("Finish or cancel the active transfer first."))
         }
         return try {
-            call(work)
+            call { core ->
+                try {
+                    work(core)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: CoreException) {
+                    throw error
+                } catch (_: SecurityException) {
+                    throw CoreException.Failed("Access denied. Check file permissions and try again.")
+                } catch (_: Exception) {
+                    throw CoreException.Failed("Could not read or save the file. Check storage and permissions.")
+                }
+            }
         } finally {
             directTransfer.unlock()
         }

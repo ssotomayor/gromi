@@ -1,4 +1,4 @@
-use std::{collections::HashSet, io, time::Duration};
+use std::{collections::HashSet, io};
 
 use dioxus::prelude::*;
 use tokio::fs::{self, File, OpenOptions};
@@ -197,23 +197,15 @@ pub(super) fn pick(transfers: Transfers, channel: Id, nostr: NostrTx, mut state:
             0,
             "Preparing transfer…",
             async move {
-                let mut source = File::open(&*path).await.map_err(|e| e.to_string())?;
+                let mut source = File::open(&*path)
+                    .await
+                    .map_err(|e| dm_transfer::transfer_error(e.kind()))?;
                 let offer = Offer::from_file(id, &source)
                     .await
-                    .map_err(|e| e.to_string())?;
-                let endpoint = dm_transfer::endpoint().await.map_err(|e| e.to_string())?;
-                if tokio::time::timeout(Duration::from_secs(3), endpoint.online())
+                    .map_err(|e| dm_transfer::transfer_error(e.kind()))?;
+                let (endpoint, text) = dm_transfer::prepare_invitation(offer, name)
                     .await
-                    .is_err()
-                {
-                    tracing::debug!("file transfer relay not ready");
-                }
-                let invite = Invitation {
-                    offer,
-                    name,
-                    endpoint: endpoint.addr(),
-                };
-                let text = invite.to_message().map_err(|e| e.to_string())?;
+                    .map_err(|e| dm_transfer::transfer_error(e.kind()))?;
                 if !crate::compose::dm_has_room(&state.peek())
                     || !nostr.try_send(NostrCmd::Send {
                         peer,
@@ -316,7 +308,7 @@ pub(super) fn TransferOffer(channel: Id, content: String, mine: bool) -> Element
                                     && !transfers.downloaded.peek().contains(&download_key) => {
                                     let offer = invite.offer;
                                     if let Err(error) = transfers.start(offer.id, channel, invite.name.clone(), offer.bytes, "Connecting…", async move {
-                                        download(&invite, path, transfers).await.map_err(|e| e.to_string())?;
+                                        download(&invite, path, transfers).await.map_err(|e| dm_transfer::transfer_error(e.kind()))?;
                                         transfers.downloaded.write().insert(download_key);
                                         Ok(())
                                     }) {
@@ -356,9 +348,18 @@ async fn download(
         .write(true)
         .open(&part)
         .await?;
-    dm_transfer::receive_file(invite, &mut file, |bytes| {
-        transfers.progress(invite.offer.id, bytes);
-    })
+    dm_transfer::receive_file(
+        invite,
+        &mut file,
+        |bytes| {
+            transfers.progress(invite.offer.id, bytes);
+        },
+        || {
+            transfers.update(invite.offer.id, |entry| {
+                entry.status = "Reconnecting to sender…"
+            })
+        },
+    )
     .await?;
     drop(file);
     #[cfg(target_os = "windows")]
