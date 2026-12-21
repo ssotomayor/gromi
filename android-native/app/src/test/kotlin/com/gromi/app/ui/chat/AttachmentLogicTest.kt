@@ -31,6 +31,13 @@ class AttachmentLogicTest {
     }
 
     @Test
+    fun cancellingTheCameraKeepsPendingPicturesAndViewOnce() {
+        val draft = AttachState(drafts = listOf(picture), viewOnce = true)
+        val reading = draft.startReading()
+        assertEquals(draft, reading.read(reading.generation, emptyList()))
+    }
+
+    @Test
     fun noMoreThanTenAndTheRestIsSaid() {
         val nine = AttachState(drafts = List(9) { picture.copy(path = "/cache/document-$it/p.png") })
         assertEquals(1, nine.room)

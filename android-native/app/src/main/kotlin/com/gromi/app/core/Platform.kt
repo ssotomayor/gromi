@@ -45,6 +45,8 @@ interface Platform {
     /** A private copy of the picked file, or null when the person cancelled. The caller deletes its folder. */
     suspend fun pickDocument(extensions: List<String>): String?
 
+    suspend fun takePhoto(): String?
+
     /** Private copies of at most [max] picked files; the caller deletes their folders. */
     suspend fun pickDocuments(extensions: List<String>, max: Int): DocumentPicks =
         DocumentPicks(listOfNotNull(pickDocument(extensions)), leftOut = false)

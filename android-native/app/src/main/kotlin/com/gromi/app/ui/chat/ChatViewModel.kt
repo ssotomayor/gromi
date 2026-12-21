@@ -11,6 +11,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gromi.app.core.Core
+import com.gromi.app.core.DocumentPicks
 import com.gromi.app.core.Platform
 import com.gromi.app.model.AttachmentDraft
 import com.gromi.app.model.ChatWindow
@@ -302,9 +303,17 @@ class ChatViewModel(
     }
 
     /** The Image item: a picture, read and checked by the core before it is held. */
-    fun pickImage(channelId: String) = pickAttachment(channelId, image = true)
+    fun takePhoto(channelId: String) = pickAttachment(channelId, image = true) {
+        DocumentPicks(listOfNotNull(platform.takePhoto()), leftOut = false)
+    }
 
-    fun pickFile(channelId: String) = pickAttachment(channelId, image = false)
+    fun pickImage(channelId: String) = pickAttachment(channelId, image = true) {
+        platform.pickDocuments(IMAGE_EXTENSIONS, it)
+    }
+
+    fun pickFile(channelId: String) = pickAttachment(channelId, image = false) {
+        platform.pickDocuments(emptyList(), it)
+    }
 
     var liveTransfer by mutableStateOf(false)
         private set
@@ -344,13 +353,13 @@ class ChatViewModel(
         }
     }
 
-    private fun pickAttachment(channelId: String, image: Boolean) {
+    private fun pickAttachment(channelId: String, image: Boolean, pick: suspend (Int) -> DocumentPicks) {
         showPanel(null)
         if (!attach.canRead) return
         val reading = attach.startReading()
         storeAttach(reading)
         viewModelScope.launch {
-            val picks = runCatching { platform.pickDocuments(if (image) IMAGE_EXTENSIONS else emptyList(), attach.room) }
+            val picks = runCatching { pick(reading.room) }
                 .getOrElse { error ->
                     if (error is CancellationException) throw error
                     if (reading.generation == attach.generation) storeAttach(attach.copy(reading = false, error = error.message))

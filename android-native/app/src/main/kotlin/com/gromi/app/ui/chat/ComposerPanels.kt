@@ -336,12 +336,21 @@ private fun NewSticker(draft: StickerDraft, actions: StickerActions) {
 /** The new-sticker field's `maxlength`. */
 private const val MAX_STICKER_NAME = 32
 
-/** The attach button's menu, above it: Image, and File where the server takes files. */
 @Composable
-fun AttachMenu(files: Boolean, poll: Boolean, onImage: () -> Unit, onFile: () -> Unit, onPoll: () -> Unit, modifier: Modifier = Modifier, onDirectFile: (() -> Unit)? = null) {
+fun AttachMenu(
+    files: Boolean,
+    poll: Boolean,
+    onImage: () -> Unit,
+    onPhoto: () -> Unit,
+    onFile: () -> Unit,
+    onPoll: () -> Unit,
+    modifier: Modifier = Modifier,
+    onDirectFile: (() -> Unit)? = null,
+) {
     val colors = Gromi.colors
     Column(modifier.width(144.dp).popoverFrame(colors.panelSolid, colors.border).padding(4.dp)) {
         AttachItem(DxIcons.Image, t("Image"), onImage)
+        AttachItem(DxIcons.Photo, t("Camera"), onPhoto)
         if (files) AttachItem(DxIcons.Paperclip, t("File"), onFile)
         if (onDirectFile != null) AttachItem(DxIcons.Paperclip, t("Transfer file live"), onDirectFile)
         if (poll) AttachItem(DxIcons.Poll, t("Poll"), onPoll)

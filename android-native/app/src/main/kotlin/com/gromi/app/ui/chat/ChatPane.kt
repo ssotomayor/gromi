@@ -439,6 +439,7 @@ private fun BoxScope.ComposerPanelHost(
             files = window.files,
             poll = window.polls,
             onImage = { vm.pickImage(window.channelId) },
+            onPhoto = { vm.takePhoto(window.channelId) },
             onFile = { vm.pickFile(window.channelId) },
             onDirectFile = if (window.isDm && !vm.liveTransfer) ({ vm.sendDirectFile(window.channelId) }) else null,
             onPoll = onPoll,

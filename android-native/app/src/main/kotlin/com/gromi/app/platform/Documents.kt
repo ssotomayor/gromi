@@ -2,6 +2,7 @@ package com.gromi.app.platform
 
 import android.app.Activity
 import android.content.Context
+import android.content.ClipData
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -9,7 +10,11 @@ import android.graphics.ImageDecoder
 import android.media.ExifInterface
 import android.os.Build
 import android.provider.OpenableColumns
+import android.provider.MediaStore
 import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.withResumed
 import com.gromi.app.core.DocumentPicks
 import com.gromi.app.core.PlatformError
 import com.gromi.app.core.PlatformException
@@ -118,6 +123,29 @@ class Documents(private val context: Context, private val bridge: ActivityBridge
             }
         }
         true
+    }
+
+    suspend fun takePhoto(): String? = exclusive {
+        // The permission callback can arrive before the Activity is ready to launch the camera.
+        (bridge.activity() as? LifecycleOwner)?.lifecycle?.withResumed { }
+        val folder = File(context.cacheDir, "camera")
+        val file = File(folder, "photo-${UUID.randomUUID()}.jpg")
+        try {
+            withContext(Dispatchers.IO) {
+                check(folder.mkdirs() || folder.isDirectory)
+                check(file.createNewFile())
+            }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.photos", file)
+            val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                clipData = ClipData.newRawUri(null, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }
+            if (bridge.startForResult(intent).resultCode != Activity.RESULT_OK) return@exclusive null
+            copy(uri, photo = true)
+        } finally {
+            file.delete()
+        }
     }
 
     suspend fun pick(extensions: List<String>): String? = exclusive {
