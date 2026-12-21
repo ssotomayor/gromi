@@ -7,7 +7,6 @@ use crate::state::{AppBadge, AppState};
 pub(crate) fn use_foreground(mut state: Signal<AppState>) {
     crate::platform::use_wry_event_handler(move |event, _| {
         use crate::platform::tao::event::{Event, WindowEvent};
-        // Any window counts: replying from the Social window is reading.
         if let Event::WindowEvent {
             event: WindowEvent::Focused(focused),
             ..
