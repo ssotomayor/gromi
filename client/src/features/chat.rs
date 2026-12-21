@@ -4157,6 +4157,7 @@ fn Composer(
                     if !draft().trim().is_empty() || !pending().is_empty() {
                         button {
                             class: "dxf-cta shrink-0",
+                            style: "min-height: 2rem;",
                             r#type: "submit",
                             onmousedown: move |e| e.prevent_default(),
                             {crate::i18n::text("Send", &[])}
