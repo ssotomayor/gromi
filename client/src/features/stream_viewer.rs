@@ -167,9 +167,8 @@ pub(super) fn use_popouts(mut state: Signal<AppState>) -> Popouts {
         let dom = dom.with_root_context(crate::i18n::WindowTitle("Gromi — Streams"));
         let cfg = crate::app::desktop_config(crate::i18n::current())
             .with_window(
-                crate::platform::tao::window::WindowBuilder::new()
+                crate::window_builder()
                     .with_title("Gromi — Streams")
-                    .with_window_icon(crate::load_window_icon())
                     .with_inner_size(crate::platform::tao::dpi::LogicalSize::new(1100.0, 700.0))
                     .with_min_inner_size(crate::platform::tao::dpi::LogicalSize::new(480.0, 320.0))
                     .with_always_on_top(false),

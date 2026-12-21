@@ -1004,15 +1004,13 @@ pub fn App() -> Element {
             let builder = TrayIconBuilder::new()
                 .with_menu(Box::new(menu))
                 .with_menu_on_left_click(false);
-            let icon = image::load_from_memory(include_bytes!("../assets/icon-1024.png"))
-                .ok()
-                .map(|image| {
-                    let image = image
-                        .resize(32, 32, image::imageops::FilterType::Lanczos3)
-                        .to_rgba8();
-                    let (width, height) = image.dimensions();
-                    crate::platform::trayicon::Icon::from_rgba(image.into_raw(), width, height)
-                });
+            let icon = crate::windows_icon().map(|image| {
+                let image = image
+                    .resize(32, 32, image::imageops::FilterType::Lanczos3)
+                    .to_rgba8();
+                let (width, height) = image.dimensions();
+                crate::platform::trayicon::Icon::from_rgba(image.into_raw(), width, height)
+            });
             let builder = match icon {
                 Some(Ok(icon)) => builder.with_icon(icon),
                 Some(Err(error)) => {
