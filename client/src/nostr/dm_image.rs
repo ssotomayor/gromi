@@ -803,7 +803,16 @@ fn sweep_legacy_caches_at(legacy_base: &std::path::Path, cache_base: &std::path:
 }
 
 async fn download_ciphertext(image: &Descriptor) -> Result<Vec<u8>, String> {
-    let mut url = public_url(&image.url)?;
+    let limit = if image.size == 0 {
+        MAX_CIPHER_BYTES
+    } else {
+        image.size
+    };
+    download_public_image(&image.url, limit).await
+}
+
+pub(crate) async fn download_public_image(raw: &str, limit: usize) -> Result<Vec<u8>, String> {
+    let mut url = public_url(raw)?;
     let mut bytes = None;
     for _ in 0..4 {
         let response = client(&url)
@@ -828,17 +837,7 @@ async fn download_ciphertext(image: &Descriptor) -> Result<Vec<u8>, String> {
         if !response.status().is_success() {
             return Err(format!("Image unavailable ({}).", response.status()));
         }
-        bytes = Some(
-            bounded_body(
-                response,
-                if image.size == 0 {
-                    MAX_CIPHER_BYTES
-                } else {
-                    image.size
-                },
-            )
-            .await?,
-        );
+        bytes = Some(bounded_body(response, limit).await?);
         break;
     }
     bytes.ok_or_else(|| "Too many file redirects.".into())

@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,7 +37,6 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -67,25 +67,32 @@ fun MessageContent(
     val spoilerLabel = t("Spoiler, press to show")
     val link by rememberUpdatedState(onLink)
     var revealed by remember(row.id) { mutableStateOf(emptySet<Int>()) }
-    val emojiEm = (if (row.jumbo) JUMBO_EMOJI_EM else INLINE_EMOJI_EM) * LocalUiSizes.current.emojiScale
-    val blocks = remember(row.nodes, customEmoji, row.spacedMentions, emojiEm, revealed, style, spoilerLabel) {
+    val scale = LocalUiSizes.current.emojiScale
+    val emojiEm = if (row.jumbo) 1f else INLINE_EMOJI_EM * scale
+    val pictures = LocalEmojiPictures.current
+    val resolved = remember(pictures, row.dmEmoji) {
+        if (row.dmEmoji.isEmpty()) pictures else pictures + row.dmEmoji
+    }
+    val blocks = remember(row.nodes, customEmoji, row.dmEmoji, row.spacedMentions, emojiEm, revealed, style, spoilerLabel) {
         render(
             row.nodes,
-            MarkupContext(style, customEmoji, row.spacedMentions, emojiEm, revealed, spoilerLabel, { link(it) }, { revealed = revealed + it }),
+            MarkupContext(style, customEmoji + row.dmEmoji.keys, row.spacedMentions, emojiEm, revealed, spoilerLabel, { link(it) }, { revealed = revealed + it }),
         )
     }
     val base = TextStyle(
         color = colors.text,
         fontFamily = BodyFamily,
-        fontSize = 14.sp,
-        // A jumbo line must grow with its glyphs; leading-relaxed would clip them.
-        lineHeight = if (row.jumbo) TextUnit.Unspecified else 1.625.em,
+        // Size the whole line once so a large glyph cannot inherit a normal chat line height.
+        fontSize = if (row.jumbo) (14f * JUMBO_EMOJI_EM * scale).sp else 14.sp,
+        lineHeight = if (row.jumbo) 1.25.em else 1.625.em,
     )
-    // In a markdown channel the content is a block, so the marker after it starts a line.
-    val trailing = suffix != null && (row.markdown || blocks.lastOrNull() !is Rendered.Text)
-    Column(modifier) {
-        Blocks(blocks, base, emojiEm, suffix.takeUnless { trailing }, markdown = row.markdown)
-        if (trailing && suffix != null) MarkupText(Rendered.Text(suffix, null, emptySet(), false, 0, false), base, emojiEm, null)
+    // Keep the marker at chat size even when the whole message is large emoji.
+    val trailing = suffix != null && (row.jumbo || row.markdown || blocks.lastOrNull() !is Rendered.Text)
+    CompositionLocalProvider(LocalEmojiPictures provides resolved) {
+        Column(modifier) {
+            Blocks(blocks, base, emojiEm, suffix.takeUnless { trailing }, markdown = row.markdown)
+            if (trailing) MarkupText(Rendered.Text(suffix, null, emptySet(), false, 0, false), base.copy(fontSize = 14.sp, lineHeight = 1.625.em), INLINE_EMOJI_EM * scale, null)
+        }
     }
 }
 

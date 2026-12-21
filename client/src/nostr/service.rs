@@ -85,6 +85,9 @@ pub enum NostrCmd {
         /// The `Hold` this message takes the place of.
         replaces: Option<String>,
     },
+    EmojiUploadFailed {
+        key: String,
+    },
     /// Show a message with the pending clock before it can be built: a DM's
     /// id hashes its emoji tags, and those wait on the pictures' upload.
     Hold {
@@ -174,6 +177,7 @@ pub fn spawn_nostr(
 ) -> NostrTx {
     let (tx, mut rx) = unbounded_channel::<NostrCmd>();
     let handle = NostrTx(tx);
+    let retry_tx = handle.0.downgrade();
 
     spawn(async move {
         let mut state = state;
@@ -473,6 +477,9 @@ pub fn spawn_nostr(
                             state.write().error_toast = Some("Voice call service is unavailable.".into());
                         }
                     }
+                    Some(NostrCmd::EmojiUploadFailed { key }) => {
+                        refuse_emoji(&mut state, &mut outbox, &key);
+                    }
                     Some(NostrCmd::Hold { key, peer, text, reply_to, emoji }) => {
                         let held = nip17::ChatMessage {
                             id: key,
@@ -647,7 +654,15 @@ pub fn spawn_nostr(
                             images.retry(&key, settings.peek().dm_blob_server.as_deref());
                             if let Some(image) = state.write().dm_images.get_mut(&message_id) { image.retry_upload(); }
                         } else if let Some((key, draft)) = outbox.held(message_id).map(|(key, draft)| (key.to_owned(), draft.clone())) {
-                            send_draft(draft, Some(key), &secret, &our_pubkey, &routes, &mut outbox, &mut state).await;
+                            if draft.emoji.iter().any(|(_, url)| url.starts_with("data:")) {
+                                if let Some(tx) = retry_tx.upgrade() {
+                                    crate::compose::submit_held_dm(state, settings, NostrTx(tx), secret, key, draft);
+                                } else {
+                                    refuse_emoji(&mut state, &mut outbox, &key);
+                                }
+                            } else {
+                                send_draft(draft, Some(key), &secret, &our_pubkey, &routes, &mut outbox, &mut state).await;
+                            }
                         }
                     }
                     Some(NostrCmd::SetContact { peer, keep }) => {
@@ -1446,6 +1461,17 @@ async fn send_draft(
     show(state, outbox, id);
     if let Err(error) = super::delivery::persist(our_pubkey, outbox).await {
         state.write().error_toast = Some(format!("Could not save pending messages: {error}"));
+    }
+}
+
+fn refuse_emoji(state: &mut Store<AppState>, outbox: &mut Outbox, key: &str) {
+    let id = message_id(key);
+    if outbox.held(id).is_some() {
+        advance(state, outbox, id, Input::Refuse);
+        state.write().error_toast = Some(
+            "Message not sent. The custom emoji could not be uploaded. Tap Retry on the message."
+                .into(),
+        );
     }
 }
 
@@ -2249,6 +2275,36 @@ mod tests {
             reply_to: None,
             emoji: vec![],
         }
+    }
+
+    #[test]
+    fn emoji_upload_failure_keeps_one_retryable_row_and_ignores_deleted_messages() {
+        let mut dom = VirtualDom::new(|| rsx! {});
+        dom.rebuild_checked();
+        dom.in_scope(ScopeId::ROOT, || {
+            let mut state = Signal::new(AppState::empty());
+            let mut outbox = Outbox::default();
+            let id = message_id("upload");
+            let held = draft(&key('b'));
+            outbox.hold(id, "upload".into(), held.clone());
+            refuse_emoji(&mut state, &mut outbox, "upload");
+            assert_eq!(
+                state.read().dm_delivery[&id],
+                super::super::delivery::Delivery::Failed
+            );
+            assert!(state.read().error_toast.is_some());
+            assert_eq!(
+                advance(&mut state, &mut outbox, id, Input::Retry)
+                    .unwrap()
+                    .effect,
+                super::Effect::Resubmit
+            );
+            assert_eq!(outbox.held(id), Some(("upload", &held)));
+            outbox.withdraw(id);
+            state.write().error_toast = None;
+            refuse_emoji(&mut state, &mut outbox, "upload");
+            assert!(state.read().error_toast.is_none());
+        });
     }
 
     #[test]

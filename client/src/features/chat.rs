@@ -1550,7 +1550,7 @@ fn PersonRow(message: Message, grouped: bool, on_jump: Option<EventHandler<()>>)
             },
             DeliveryMark::Failed => rsx! {
                 span { class: "text-[10px] text-[var(--danger)]",
-                    {crate::i18n::text("Not accepted · ", &[])}
+                    {crate::i18n::text("Not sent · ", &[])}
                     button { class: "underline", onclick: move |_| nostr_retry.send(crate::nostr::service::NostrCmd::Retry { message_id }), {crate::i18n::text("Retry", &[])} }
                 }
             },

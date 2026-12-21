@@ -66,7 +66,10 @@ val LocalEmojiPictures = compositionLocalOf<Map<String, String>> { emptyMap() }
 @Composable
 fun CustomEmojiImage(code: String, modifier: Modifier = Modifier) {
     val sentinel = LocalEmojiPictures.current[code]
-    val source = remember(sentinel) { PictureSource.of(sentinel) }
+    val source = remember(sentinel) {
+        if (sentinel != null && sentinel.startsWith("dm-emoji:")) PictureSource.Media(sentinel)
+        else PictureSource.of(sentinel)
+    }
     var shown by remember(source) { mutableStateOf(false) }
     Box(
         modifier

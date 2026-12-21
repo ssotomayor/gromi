@@ -92,6 +92,7 @@ data class MessageRow(
     val bookmarked: Boolean,
     /** The author's picture as `Avatar` resolves it; null draws the gnome. */
     val authorAvatar: String? = null,
+    val dmEmoji: Map<String, String> = emptyMap(),
     /** `giphy::embed_url` when the whole text is one GIPHY link (`message_gif`): drawn instead of the text. */
     val gif: String? = null,
     /** An encrypted DM picture: drawn in place of [content], which is not shown. */

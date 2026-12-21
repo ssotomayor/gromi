@@ -125,39 +125,9 @@ pub(crate) fn guild_emojis_of(
     (list, urls)
 }
 
-/// Saved emoji used in `content` whose picture has no blob url yet and is
-/// loaded: `(code, image, data url)`, each once.
-pub(crate) fn uploads_needed(
-    s: &AppState,
-    channel_id: Id,
-    content: &str,
-) -> Vec<(String, String, String)> {
-    let (list, urls) = guild_emojis_of(s, channel_id);
-    let mut out: Vec<(String, String, String)> = Vec::new();
-    for piece in crate::emoji::split_shortcodes(content) {
-        let crate::emoji::Piece::Shortcode(code) = piece else {
-            continue;
-        };
-        let Some(e) = list.iter().find(|e| e.shortcode == code) else {
-            continue;
-        };
-        if out.iter().any(|(_, image, _)| image == &e.image) {
-            continue;
-        }
-        let saved = s.saved_emoji_of(&e.image);
-        if saved.is_some_and(|saved| saved.blossom_url.is_some()) {
-            continue;
-        }
-        if let Some(data) = urls.get(&e.image).filter(|d| d.starts_with("data:")) {
-            out.push((code.to_string(), e.image.clone(), data.clone()));
-        }
-    }
-    out
-}
-
 /// What a held message draws its emoji with: the blob url once there is one,
-/// else the local picture, whatever its size — it is never sent.
-pub(crate) fn preview_emoji(s: &AppState, channel_id: Id, content: &str) -> Vec<(String, String)> {
+/// else the local picture. Check inline limits again before sending.
+fn preview_emoji(s: &AppState, channel_id: Id, content: &str) -> Option<Vec<(String, String)>> {
     let (list, urls) = guild_emojis_of(s, channel_id);
     let mut out: Vec<(String, String)> = Vec::new();
     for piece in crate::emoji::split_shortcodes(content) {
@@ -173,12 +143,10 @@ pub(crate) fn preview_emoji(s: &AppState, channel_id: Id, content: &str) -> Vec<
         let url = s
             .saved_emoji_of(&e.image)
             .and_then(|saved| saved.blossom_url.clone())
-            .or_else(|| urls.get(&e.image).cloned());
-        if let Some(url) = url {
-            out.push((code.to_string(), url));
-        }
+            .or_else(|| urls.get(&e.image).cloned())?;
+        out.push((code.to_string(), url));
     }
-    out
+    Some(out)
 }
 
 /// One per conversation, outliving the composer: a send waiting on an upload
@@ -228,24 +196,20 @@ pub(crate) fn dm_send_emoji(
     emoji
 }
 
-/// Builds the tags and hands the message to the Nostr service. True when it
-/// went; the caller clears the composer.
-pub(crate) fn send_dm(
+fn send_dm(
     mut state: Store<AppState>,
     nostr: &NostrTx,
-    channel_id: Id,
     peer: String,
     content: String,
     reply_event: Option<String>,
-    replaces: Option<String>,
+    emoji: Vec<(String, String)>,
 ) -> bool {
-    let emoji = dm_send_emoji(state, channel_id, &content);
     if !nostr.try_send(NostrCmd::Send {
         peer,
         text: content,
         reply_to: reply_event,
         emoji,
-        replaces,
+        replaces: None,
     }) {
         state.write().error_toast =
             Some("The message service is unavailable. Your draft has been kept.".into());
@@ -340,20 +304,26 @@ pub(crate) fn send_text_dm(
     content: String,
     reply_event: Option<String>,
 ) -> bool {
-    // With a blob server, a saved emoji's picture goes up once, on
-    // first use, and only then does the message go — the tag needs
-    // the url. Without one, or if the upload fails, inline as before.
-    let needed = settings
-        .peek()
-        .emoji_blob_server
-        .clone()
-        .map(|server| (server, uploads_needed(&state.peek(), channel_id, &content)))
-        .filter(|(_, needed)| !needed.is_empty());
+    let preview = preview_emoji(&state.peek(), channel_id, &content);
+    let Some(emoji) = preview else {
+        state.write().error_toast =
+            Some("Custom emoji unavailable. Your draft has been kept.".into());
+        return false;
+    };
+    let needs_upload = settings.peek().emoji_blob_server.is_some()
+        && emoji.iter().any(|(_, url)| url.starts_with("data:"));
     let queue = dm_send_queue(channel_id);
-    if needed.is_none()
-        && let Ok(_turn) = queue.try_lock()
-    {
-        return send_dm(state, nostr, channel_id, peer, content, reply_event, None);
+    if !needs_upload {
+        if !emoji.is_empty() && !emoji_fit(&content, &emoji) {
+            state.write().error_toast = Some(
+                "Custom emoji too large. Enable emoji uploads or remove it from the message."
+                    .into(),
+            );
+            return false;
+        }
+        if let Ok(_turn) = queue.try_lock() {
+            return send_dm(state, nostr, peer, content, reply_event, emoji);
+        }
     }
     // Shown now with the clock; anything typed meanwhile queues behind
     // it, since restamping it later would read as a skewed clock (trap 18).
@@ -363,45 +333,90 @@ pub(crate) fn send_text_dm(
         peer: peer.clone(),
         text: content.clone(),
         reply_to: reply_event.clone(),
-        emoji: preview_emoji(&state.peek(), channel_id, &content),
+        emoji: emoji.clone(),
     }) {
         state.write().error_toast =
             Some("The message service is unavailable. Your draft has been kept.".into());
         return false;
     }
-    let nostr = nostr.clone();
+    let draft = crate::nostr::outbox::Draft {
+        peer,
+        text: content,
+        reply_to: reply_event,
+        emoji,
+    };
+    submit_held_dm(state, settings, nostr.clone(), secret, key, draft);
+    true
+}
+
+pub(crate) fn submit_held_dm(
+    mut state: Store<AppState>,
+    settings: Store<ClientSettings>,
+    nostr: NostrTx,
+    secret: secp256k1::SecretKey,
+    key: String,
+    mut draft: crate::nostr::outbox::Draft,
+) {
+    let queue = dm_send_queue(crate::nostr::service::conversation_id(&draft.peer));
     crate::service_task::spawn_forever(async move {
         let _turn = queue.lock().await;
-        for (server, (code, image, data)) in needed
-            .into_iter()
-            .flat_map(|(server, needed)| needed.into_iter().map(move |n| (server.clone(), n)))
-        {
+        let server = settings.peek().emoji_blob_server.clone();
+        for (code, data) in &mut draft.emoji {
+            if !data.starts_with("data:") {
+                continue;
+            }
+            // A previous queued message may already have uploaded this exact picture.
+            let saved = {
+                let s = state.peek();
+                s.saved_emoji
+                    .iter()
+                    .find(|e| e.shortcode == *code && s.emoji_images.get(&e.image) == Some(&*data))
+                    .cloned()
+            };
+            if let Some(url) = saved.as_ref().and_then(|e| e.blossom_url.clone()) {
+                *data = url;
+                continue;
+            }
+            let Some(server) = &server else { continue };
             let now = chrono::Utc::now().timestamp();
-            match crate::nostr::blossom::upload(&server, &secret, &data, now).await {
-                Ok(url) => {
-                    let mut s = state.write();
-                    if let Some(e) = s.saved_emoji.iter_mut().find(|e| e.image == image) {
-                        e.blossom_url = Some(url);
-                    }
+            if let Ok(url) = crate::nostr::blossom::upload(server, &secret, data, now).await {
+                if let Some(saved) = saved
+                    && let Some(e) = state
+                        .write()
+                        .saved_emoji
+                        .iter_mut()
+                        .find(|e| e.image == saved.image)
+                {
+                    e.blossom_url = Some(url.clone());
                 }
-                Err(why) => {
-                    state.write().error_toast = Some(format!(
-                        "Couldn't upload :{code}: — {why}. Sending it inside the message instead."
-                    ));
-                }
+                *data = url;
             }
         }
-        send_dm(
-            state,
-            &nostr,
-            channel_id,
-            peer,
-            content,
-            reply_event,
-            Some(key),
-        );
+        nostr.send(held_command(key, draft));
     });
-    true
+}
+
+fn emoji_fit(text: &str, emoji: &[(String, String)]) -> bool {
+    let (_, skipped) = crate::emoji::dm_emoji_tags(text, |code| {
+        emoji
+            .iter()
+            .find(|(name, _)| name == code)
+            .map(|(_, url)| url.clone())
+    });
+    skipped.is_empty()
+}
+
+fn held_command(key: String, draft: crate::nostr::outbox::Draft) -> NostrCmd {
+    if !emoji_fit(&draft.text, &draft.emoji) {
+        return NostrCmd::EmojiUploadFailed { key };
+    }
+    NostrCmd::Send {
+        peer: draft.peer,
+        text: draft.text,
+        reply_to: draft.reply_to,
+        emoji: draft.emoji,
+        replaces: Some(key),
+    }
 }
 
 /// A GIF goes on its own, behind whatever this conversation is still sending.
@@ -417,7 +432,7 @@ pub(crate) fn send_gif_dm(
     let nostr = nostr.clone();
     crate::service_task::spawn_forever(async move {
         let _turn = queue.lock().await;
-        send_dm(state, &nostr, channel_id, peer, url, reply_event, None);
+        send_dm(state, &nostr, peer, url, reply_event, Vec::new());
     });
 }
 
@@ -678,6 +693,54 @@ pub(crate) fn send_gif(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_saved_emoji_blocks_only_messages_using_it() {
+        let mut state = AppState::empty();
+        let channel = Id::new_v4();
+        state.dms.push(crate::state::DmInfo {
+            channel_id: channel,
+            other_pubkey: "ab".repeat(32),
+        });
+        state.saved_emoji.push(crate::settings::SavedEmoji {
+            shortcode: "cat".into(),
+            image: "cat.png".into(),
+            guild_id: Id::new_v4(),
+            guild_name: String::new(),
+            blossom_url: None,
+        });
+        assert_eq!(preview_emoji(&state, channel, ":unknown:"), Some(vec![]));
+        assert_eq!(preview_emoji(&state, channel, ":cat:"), None);
+        let url = "https://example.com/cat.png";
+        state.saved_emoji[0].blossom_url = Some(url.into());
+        assert_eq!(
+            preview_emoji(&state, channel, ":cat: :cat:"),
+            Some(vec![("cat".into(), url.into())])
+        );
+    }
+
+    #[test]
+    fn held_emoji_are_sent_inline_only_when_the_whole_message_fits() {
+        let mut draft = crate::nostr::outbox::Draft {
+            peer: "peer".into(),
+            text: "hi :cat:".into(),
+            reply_to: Some("original".into()),
+            emoji: vec![("cat".into(), "data:image/png;base64,AA==".into())],
+        };
+        assert!(
+            matches!(held_command("pending".into(), draft.clone()), NostrCmd::Send { emoji, .. } if emoji == draft.emoji)
+        );
+        draft.emoji[0]
+            .1
+            .push_str(&"a".repeat(crate::emoji::DM_INLINE_MAX));
+        assert!(
+            matches!(held_command("pending".into(), draft.clone()), NostrCmd::EmojiUploadFailed { key } if key == "pending")
+        );
+        draft.emoji[0].1 = "https://example.com/cat.png".into();
+        assert!(
+            matches!(held_command("pending".into(), draft), NostrCmd::Send { replaces: Some(key), reply_to: Some(reply), .. } if key == "pending" && reply == "original")
+        );
+    }
 
     #[test]
     fn a_send_takes_ten_attachments_and_says_when_some_were_left_out() {
