@@ -1024,6 +1024,8 @@
   "Delete channel": ["Eliminar canal", "Excluir canal", "删除频道", "チャンネルを削除します"],
   "Delete divider": ["Eliminar separador", "Excluir separador", "删除分隔线", "区切り線を削除します"],
   "Delete guild": ["Eliminar comunidad", "Excluir comunidade", "删除社区", "コミュニティを削除"],
+  "Delete conversation": ["Eliminar conversación", "Excluir conversa", "删除对话", "会話を削除"],
+  "Delete for me": ["Eliminar para mí", "Excluir para mim", "仅为我删除", "自分の画面から削除"],
   "Delete message": ["Eliminar mensaje", "Excluir mensagem", "删除消息", "メッセージを削除"],
   "Delete sticker": ["Eliminar sticker", "Excluir figurinha", "删除贴纸", "ステッカーを削除"],
   "Delete this conversation on this machine. The relays keep their copy, and a new message reopens it.": ["Elimina esta conversación de este equipo. Los relays conservan su copia y un mensaje nuevo la vuelve a abrir.", "Exclui esta conversa deste computador. Os relays mantêm sua cópia e uma nova mensagem a reabre.", "删除本机上的此对话。中继保留其副本，并有新消息重新打开它。", "このマシン上のこの会話を削除します。リレーはコピーを保持し、新しいメッセージがそのコピーを再度開きます。"],

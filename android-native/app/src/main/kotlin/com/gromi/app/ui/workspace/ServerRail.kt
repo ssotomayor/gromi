@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -208,35 +209,32 @@ private fun Separator() {
     Box(Modifier.width(24.dp).height(1.dp).background(Gromi.colors.border))
 }
 
-/** The server this session is on: its state, a short name, and the menu that leaves or inspects it. */
 @Composable
 private fun ServerChip(label: String, dot: Dot, onClick: () -> Unit) {
     val colors = Gromi.colors
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(12.dp)
     val description = "$label · ${dot.text}"
-    Column(
+    Box(
         Modifier
-            .width(56.dp)
-            .heightIn(min = 60.dp)
+            .size(width = 54.dp, height = 48.dp)
             .clip(shape)
+            .background(colors.panelSolid)
             .border(1.dp, colors.edgeStrong, shape)
             .clickable(role = Role.Button, onClickLabel = t("Server menu"), onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = description }
-            .padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+            .semantics(mergeDescendants = true) { contentDescription = description },
+        contentAlignment = Alignment.Center,
     ) {
-        StatusDot(dot, 8.dp)
-        Text(
-            serverInitials(label).ifEmpty { "·" },
-            color = colors.textMuted,
-            fontFamily = MonoFamily,
-            fontSize = 10.sp,
-            lineHeight = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-        )
-        Icon(DxIcons.ChevronDown, contentDescription = null, tint = colors.textDim, modifier = Modifier.size(14.dp))
+        Box(Modifier.size(22.dp)) {
+            Icon(DxIcons.Server, contentDescription = null, tint = colors.textMuted, modifier = Modifier.fillMaxSize())
+            Box(
+                Modifier.align(Alignment.BottomEnd)
+                    .offset(x = 4.dp, y = 3.dp)
+                    .background(colors.panelSolid, CircleShape)
+                    .padding(2.dp),
+            ) {
+                StatusDot(dot, 8.dp)
+            }
+        }
     }
 }
 

@@ -360,7 +360,7 @@ private fun ConversationRow(row: DmRow, active: Boolean, zone: ZoneId, onOpen: (
             .trackPress(press)
             .combinedClickable(
                 role = Role.Button,
-                onLongClickLabel = if (row.muted) t("Unmute this conversation") else t("Mute this conversation"),
+                onLongClickLabel = t("Options for {0}", row.name),
                 onLongClick = { press.inRoot()?.let(onMenu) },
                 onClick = onOpen,
             )

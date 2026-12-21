@@ -118,6 +118,7 @@ fun OverlayScrim(onDismiss: () -> Unit) {
 @Composable
 fun MessageMenu(
     menu: RowOverlay.Menu,
+    dmPeer: String?,
     quick: List<String>,
     customEmoji: Set<String>,
     onReact: (String) -> Unit,
@@ -171,7 +172,7 @@ fun MessageMenu(
                             .background(colors.border),
                     )
                     is MenuEntry.Item -> MenuItem(
-                        label = label(entry.action, menu.row),
+                        label = label(entry.action, menu.row, dmPeer),
                         danger = entry.action == MenuAction.Delete,
                     ) { onAction(entry.action) }
                 }
@@ -181,14 +182,14 @@ fun MessageMenu(
 }
 
 @Composable
-private fun label(action: MenuAction, row: MessageRow): String = when (action) {
+private fun label(action: MenuAction, row: MessageRow, dmPeer: String?): String = when (action) {
     MenuAction.Reply -> t("Reply")
     MenuAction.React -> t("Add reaction")
     MenuAction.CopyMessage -> t("Copy message")
     MenuAction.Edit -> t("Edit message")
     MenuAction.Bookmark -> if (row.bookmarked) t("Remove bookmark") else t("Save message")
     MenuAction.Pin -> if (row.pinned) t("Unpin message") else t("Pin message")
-    MenuAction.Delete -> t("Delete message")
+    MenuAction.Delete -> if (row.authorPubkey == dmPeer) t("Delete for me") else t("Delete message")
 }
 
 @Composable

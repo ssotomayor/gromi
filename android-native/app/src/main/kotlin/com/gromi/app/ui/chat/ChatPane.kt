@@ -343,6 +343,7 @@ private fun Conversation(window: ChatWindow, vm: ChatViewModel, nav: ChatNav, mo
                     OverlayScrim { overlay = null }
                     MessageMenu(
                         shown,
+                        window.dmPeer,
                         window.quickReactions,
                         customEmoji,
                         onReact = { emoji ->
