@@ -5,6 +5,14 @@ use super::*;
 use crate::dm_standing::DmStanding as Standing;
 use crate::nostr::service::NostrCmd;
 
+pub(super) fn received_id<'a>(s: &'a AppState, m: &crate::protocol::Message) -> Option<&'a String> {
+    let peer = &s.dm_of(m.channel_id)?.other_pubkey;
+    if peer != &m.author.pubkey {
+        return None;
+    }
+    s.nostr_event_ids.get(&m.id)
+}
+
 #[uniffi::export]
 impl Core {
     /// The Inbox, most recent first.

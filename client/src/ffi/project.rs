@@ -1623,7 +1623,7 @@ pub(crate) fn message_row(
         expires_at_millis: crate::features::message_expiry(m).map(|at| at * 1000),
         mine: powers.mine,
         can_edit: powers.can_edit,
-        can_delete: powers.can_delete,
+        can_delete: powers.can_delete || super::dms::received_id(s, m).is_some(),
         can_pin: powers.can_pin,
         can_bookmark: bookmarks.is_some() && conversation.is_some(),
         bookmarked: bookmarks.zip(conversation.as_ref()).is_some_and(|(b, c)| {

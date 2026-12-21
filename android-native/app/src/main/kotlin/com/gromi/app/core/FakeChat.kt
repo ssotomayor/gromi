@@ -553,7 +553,7 @@ internal class FakeChat(
                 ReactionChip(emoji, users.size, myKey in users, users.filter { it != myKey }.take(12).map { names[it] ?: it.take(8) })
             },
             canEdit = mine && row.card != MessageCard.Poll,
-            canDelete = mine || operator(),
+            canDelete = mine || row.channelId in dmPeers || operator(),
             canPin = operator(),
             canBookmark = bookmarkFlow.value.loaded && !bookmarkFlow.value.busy,
             bookmarked = isSaved(row.channelId, row.id),

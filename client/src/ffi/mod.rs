@@ -688,13 +688,23 @@ impl Core {
     pub async fn delete_message(&self, message_id: String) -> Answer<()> {
         let message = id(&message_id)?;
         self.run(move |inner| async move {
-            let (channel, ()) = inner.held(message, |_| ())?;
-            let state = inner.state()?;
+            let mut state = inner.state()?;
+            let (channel, received) =
+                inner.held(message, |m| dms::received_id(&state.peek(), m).cloned())?;
             if crate::chat_view::guild_of(&state.peek(), channel).is_some() {
                 inner.gateway()?.send(ClientMessage::DeleteMessage {
                     channel_id: channel,
                     message_id: message,
                 });
+            } else if let Some(id) = received {
+                let mut settings = inner.settings()?;
+                let mut next = settings.peek().clone();
+                next.delete_dm_message(&id);
+                settings.set(next.clone());
+                crate::settings::save(&next);
+                let mut s = state.write();
+                s.dm_deleted_ids.insert(id);
+                s.delete_message_locally(channel, message);
             } else {
                 inner
                     .account()?

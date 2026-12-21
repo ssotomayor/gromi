@@ -1019,6 +1019,24 @@ fn a_dm_goes_both_ways_through_the_exported_core() {
         }
     });
 
+    let received = window_until(&front, &channel, "Ben's message", |w| {
+        w.rows.into_iter().find(|r| r.content == reply)
+    });
+    assert!(received.can_delete && !received.mine && !received.can_edit);
+    front.call(front.core.delete_message(received.id.clone()));
+    window_until(&front, &channel, "removed only here", |w| {
+        row(&w, &received.id).is_none().then_some(())
+    });
+    ben.until("Ben keeps his own message", {
+        let ana = ana.pubkey.clone();
+        move |s| {
+            s.messages
+                .get(&crate::nostr::nip17::conversation_id(&ana))?
+                .iter()
+                .any(|m| m.content == reply)
+                .then_some(())
+        }
+    });
     front.call(front.core.set_channel_muted(channel.clone(), true));
     dm_rows(&front, "the mute", |r| {
         r.peer_pubkey == ben.pubkey && r.muted
