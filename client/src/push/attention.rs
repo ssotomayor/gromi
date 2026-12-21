@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-/// Alt-tabbing and moving to the Social window flap focus; this outlasts a flap.
+/// Alt-tabbing can briefly change focus twice.
 pub const DEBOUNCE: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq, Eq)]

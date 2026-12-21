@@ -355,7 +355,6 @@ pub fn unread_badge(n: u32) -> Option<String> {
     }
 }
 
-/// Messages: every DM and the Social window, which need no server.
 #[component]
 pub fn MessagesTile(pressed: bool, on_open: EventHandler<()>) -> Element {
     let state = use_app_state();

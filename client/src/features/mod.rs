@@ -143,8 +143,6 @@ mod settings_microphone;
 #[cfg(feature = "ui")]
 pub mod shell;
 #[cfg(feature = "ui")]
-mod social_window;
-#[cfg(feature = "ui")]
 pub mod soundboard;
 #[cfg(feature = "ui")]
 pub mod sounds;

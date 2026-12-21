@@ -8,7 +8,12 @@ use crate::known_servers::{self, KnownServer};
 use crate::session::SavedSession;
 use crate::state::{DmInfo, GatewayTx, SessionMode, SessionParams, use_app_state};
 
-/// No server open: the rail, and Find a server as the one main panel (1a).
+fn use_inline_social(state: Signal<crate::state::AppState>) -> (Signal<bool>, EventHandler<()>) {
+    let mut open = use_signal(|| false);
+    crate::state::use_dm_pane(state, move || open());
+    (open, EventHandler::new(move |_| open.toggle()))
+}
+
 #[component]
 pub fn HomeView(
     identity: Identity,
@@ -32,8 +37,7 @@ pub fn HomeView(
     provide_context(voice.clone());
     use_hook(move || voice.send(crate::features::voice::VoiceCmd::ListDevices));
 
-    let (social, open_social) = super::social_window::use_social_window(state);
-    crate::state::use_dm_pane(state, move || *social.read());
+    let (mut social, open_social) = use_inline_social(state);
     super::add_server::use_add_server();
     let mut known = use_signal(known_servers::load);
     let appearance = use_signal(|| false);
@@ -61,12 +65,12 @@ pub fn HomeView(
     rsx! {
         div { class: "h-full w-full min-w-0 flex flex-col gap-2 p-2 dxf-window {mac_top_pad}",
             super::bookmarks::BookmarksDialog {}
-            if !social() { crate::features::chat::ImageViewer {} }
+            crate::features::chat::ImageViewer {}
             if !social() { crate::features::dm_call::CallPanel {} }
             crate::features::workspace::ErrorToast {}
             crate::features::settings_dialog::SettingsDialog {}
             crate::features::agents::AgentsDialog {}
-            if !social() { crate::features::profiles::ProfileCard {} }
+            crate::features::profiles::ProfileCard {}
             super::add_server::AddServerDialog {
                 identity: identity.clone(),
                 known,
@@ -104,18 +108,22 @@ pub fn HomeView(
                         shell::AddServerTile { hint: true }
                     }
                 }
-                main { class: "dxf-card-panel flex-1 min-w-0 flex flex-col", style: "background-color: var(--bg);",
-                    FindServer {
-                        identity: identity.clone(),
-                        first_run,
-                        error,
-                        last_session,
-                        on_connect: connect,
-                        on_add: add_only,
-                        open_social,
-                    }
-                    div { class: "shrink-0 px-5 py-2 text-right text-xs text-[var(--text-dim)]",
-                        {crate::version::VERSION}
+                if social() {
+                    MessagesPane { on_close: move |_| social.set(false) }
+                } else {
+                    main { class: "dxf-card-panel flex-1 min-w-0 flex flex-col", style: "background-color: var(--bg);",
+                        FindServer {
+                            identity: identity.clone(),
+                            first_run,
+                            error,
+                            last_session,
+                            on_connect: connect,
+                            on_add: add_only,
+                            open_social,
+                        }
+                        div { class: "shrink-0 px-5 py-2 text-right text-xs text-[var(--text-dim)]",
+                            {crate::version::VERSION}
+                        }
                     }
                 }
             }
@@ -305,8 +313,21 @@ fn FindServer(
     }
 }
 
-/// Conversations and the people in them — the half that needs no server, kept
-/// out of the way until it is asked for.
+#[component]
+fn MessagesPane(on_close: EventHandler<()>) -> Element {
+    rsx! {
+        aside { class: "dxf-card-panel shrink-0 flex flex-col min-h-0", style: "width: clamp(240px, 26vw, 300px);",
+            SocialPanel { on_close }
+            div { style: "flex-shrink: 0; max-height: 48%; overflow-y: auto;",
+                super::dm_call::CallPanel { embedded: true }
+            }
+        }
+        main { class: "dxf-card-panel flex-1 min-w-0 flex flex-col", style: "background-color: var(--bg);",
+            TalkPane {}
+        }
+    }
+}
+
 #[component]
 pub(super) fn SocialPanel(
     on_close: EventHandler<()>,
@@ -407,7 +428,7 @@ pub(super) fn SocialPanel(
         div { class: "px-[18px] pt-5 pb-3.5 shrink-0",
             div { class: "flex items-center gap-2",
                 h2 { class: "dxf-display flex-1 text-[17px] font-semibold tracking-tight text-[var(--text)]",
-                    {crate::i18n::text("Social", &[])}
+                    {crate::i18n::text("Messages", &[])}
                 }
                 button {
                     class: "w-6 h-6 shrink-0 rounded-md flex items-center justify-center text-[13px] text-[var(--text-dim)] hover:text-[var(--text)] hover:bg-[var(--bg2)] transition-colors",
@@ -699,6 +720,51 @@ impl Row {
 
 #[cfg(test)]
 mod tests {
+    use crate::render_check::Checked;
+    use std::{cell::RefCell, rc::Rc};
+
+    type InlineExport = Rc<RefCell<Option<(Signal<bool>, EventHandler<()>)>>>;
+
+    fn inline_fixture(export: InlineExport) -> Element {
+        let state = use_context_provider(|| Signal::new(crate::state::AppState::empty()));
+        use_context_provider(|| Signal::new(crate::settings::ClientSettings::default()));
+        use_context_provider(crate::nostr::service::NostrTx::test_channel);
+        let (mut open, show) = use_inline_social(state);
+        *export.borrow_mut() = Some((open, show));
+        rsx! { if open() { MessagesPane { on_close: move |_| open.set(false) } } }
+    }
+
+    #[test]
+    fn inline_social_opens_closes_and_reopens_without_a_desktop_window() {
+        let export = InlineExport::default();
+        let mut dom = VirtualDom::new_with_props(inline_fixture, export.clone());
+        dom.rebuild_checked();
+        let (mut open, show) = export.borrow().as_ref().copied().unwrap();
+        assert!(!*open.peek());
+        for _ in 0..3 {
+            show.call(());
+            let edits = dom.render_checked();
+            assert!(*open.peek());
+            assert!(
+                !edits.edits.is_empty(),
+                "opening must mount the inline view"
+            );
+            show.call(());
+            let edits = dom.render_checked();
+            assert!(!*open.peek());
+            assert!(
+                !edits.edits.is_empty(),
+                "the same button must unmount Social"
+            );
+            show.call(());
+            dom.render_checked();
+            assert!(*open.peek());
+            open.set(false);
+            dom.render_checked();
+            assert!(!*open.peek());
+        }
+    }
+
     #[test]
     fn home_exposes_unread_count_in_the_accessible_name() {
         use crate::state::AppState;
