@@ -204,6 +204,9 @@ struct MicMeter {
     peak: AtomicI32,
     peak_pre: AtomicI32,
     gate_peak: AtomicI32,
+    // DM diagnostics need the last interval even when the UI meter is hidden.
+    last_peak: AtomicU32,
+    last_pre: AtomicU32,
     open: AtomicBool,
     /// 0 normal, 2 paused.
     denoise_fallback: AtomicU8,
@@ -3414,6 +3417,20 @@ async fn publish_loop(mut rx: crate::audio_queue::AudioReceiver<i16>, source: Na
 }
 
 impl MicMeter {
+    fn take_levels(&self, visible: bool) -> (u32, u32, u32) {
+        let take = |peak: &AtomicI32| peak.swap(0, Ordering::Relaxed).clamp(0, 1000) as u32;
+        let level = take(&self.peak);
+        let pre = take(&self.peak_pre);
+        let gate = take(&self.gate_peak);
+        self.last_peak.store(level, Ordering::Relaxed);
+        self.last_pre.store(pre, Ordering::Relaxed);
+        if visible {
+            (gate, level, pre)
+        } else {
+            (0, 0, 0)
+        }
+    }
+
     fn bump_peak_pre(&self, value: i32) {
         self.peak_pre.fetch_max(value, Ordering::Relaxed);
     }
@@ -3433,36 +3450,19 @@ impl MicMeter {
 fn spawn_meter_task(mut state: Store<AppState>, meter: Arc<MicMeter>) -> Task {
     crate::service_task::spawn(async move {
         let mut last_speaking = false;
-        let mut last_level = u32::MAX;
-        let mut last_level_pre = u32::MAX;
-        let mut last_gate_level = u32::MAX;
         let mut last_fallback = None;
         loop {
             tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-            let level = meter.peak.swap(0, Ordering::Relaxed).clamp(0, 1000) as u32;
-            let level_pre = meter.peak_pre.swap(0, Ordering::Relaxed).clamp(0, 1000) as u32;
             let speaking = meter.open.load(Ordering::Relaxed);
-            let gate_level = meter.gate_peak.swap(0, Ordering::Relaxed).clamp(0, 1000) as u32;
-            // On Android only the open mic panel reads these peaks. Publishing
-            // every sample wakes all subscribed UI slices across the FFI.
-            // Keep draining the peaks and reporting speech even when hidden.
-            let (gate_level, level, level_pre) =
-                if cfg!(target_os = "android") && !state.peek().audio_settings {
-                    (0, 0, 0)
-                } else {
-                    (gate_level, level, level_pre)
-                };
-            if gate_level != last_gate_level {
-                last_gate_level = gate_level;
-                state.write().mic_gate_level = gate_level;
-            }
-            if level != last_level {
-                last_level = level;
-                state.write().mic_level = level;
-            }
-            if level_pre != last_level_pre {
-                last_level_pre = level_pre;
-                state.write().mic_level_pre = level_pre;
+            // Even a muted mic changes its pre-gate peak, waking the whole UI on every write.
+            let levels = meter.take_levels(state.peek().audio_settings);
+            let current = {
+                let s = state.peek();
+                (s.mic_gate_level, s.mic_level, s.mic_level_pre)
+            };
+            if levels != current {
+                let mut s = state.write();
+                (s.mic_gate_level, s.mic_level, s.mic_level_pre) = levels;
             }
             if speaking != last_speaking {
                 last_speaking = speaking;
@@ -4799,6 +4799,26 @@ impl Drop for RemotePlaybackGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hidden_meter_drains_peaks_without_publishing_them_or_losing_diagnostics() {
+        let meter = MicMeter::default();
+        meter.bump_peak_pre(900);
+        assert_eq!(meter.take_levels(false), (0, 0, 0));
+        assert_eq!(meter.last_pre.load(Ordering::Relaxed), 900);
+        meter.bump_peak_pre(700);
+        meter.bump_peak(400);
+        meter.gate_peak.store(500, Ordering::Relaxed);
+        meter.open.store(true, Ordering::Relaxed);
+        assert_eq!(meter.take_levels(false), (0, 0, 0));
+        assert_eq!(meter.last_peak.load(Ordering::Relaxed), 400);
+        assert!(meter.open.load(Ordering::Relaxed));
+        assert_eq!(meter.take_levels(true), (0, 0, 0));
+        meter.bump_peak_pre(200);
+        meter.bump_peak(100);
+        meter.gate_peak.store(150, Ordering::Relaxed);
+        assert_eq!(meter.take_levels(true), (150, 100, 200));
+    }
 
     #[cfg(any(target_os = "android", target_os = "macos", target_os = "windows"))]
     #[tokio::test]

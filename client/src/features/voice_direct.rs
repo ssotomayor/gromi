@@ -75,15 +75,15 @@ impl Audio {
             controls,
             track,
             publisher: tokio::spawn(publish_loop(gated_rx, source)),
-            meter: spawn_meter_task(state, meter),
+            meter: spawn_meter_task(state, meter.clone()),
             diagnostics: crate::service_task::spawn(async move {
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(5)).await;
                     let s = state.peek();
                     eprintln!(
                         "[dm-call] mic pre={} processed={} gain={}% agc={} noise_suppression={} threshold={} muted={} deafened={} playback_gain={:.2}",
-                        peak_to_db_label(s.mic_level_pre),
-                        peak_to_db_label(s.mic_level),
+                        peak_to_db_label(meter.last_pre.load(Ordering::Relaxed)),
+                        peak_to_db_label(meter.last_peak.load(Ordering::Relaxed)),
                         s.mic_volume,
                         s.auto_gain_control,
                         s.noise_cancellation,
