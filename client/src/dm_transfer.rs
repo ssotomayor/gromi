@@ -100,14 +100,59 @@ impl Offer {
 }
 
 #[cfg(any(feature = "ffi", feature = "ui"))]
-pub(crate) async fn endpoint() -> io::Result<ClosingEndpoint> {
+async fn endpoint() -> io::Result<ClosingEndpoint> {
     Endpoint::builder(presets::Minimal)
         .relay_mode(RelayMode::Default)
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await
         .map(ClosingEndpoint::new)
-        .map_err(io::Error::other)
+        .map_err(|error| io::Error::new(io::ErrorKind::AddrNotAvailable, error))
+}
+
+#[cfg(any(feature = "ffi", feature = "ui"))]
+pub(crate) async fn prepare_invitation(
+    offer: Offer,
+    name: String,
+) -> io::Result<(ClosingEndpoint, String)> {
+    let endpoint = endpoint().await?;
+    // The DM contains a snapshot of the routes. A relay learned later cannot update it.
+    if tokio::time::timeout(Duration::from_secs(12), endpoint.online())
+        .await
+        .is_err()
+    {
+        tracing::debug!("file transfer relay unavailable, trying direct routes");
+    }
+    let invitation = Invitation {
+        offer,
+        name,
+        endpoint: endpoint.addr(),
+    };
+    let text = invitation
+        .to_message()
+        .map_err(|_| io::ErrorKind::AddrNotAvailable)?;
+    Ok((endpoint, text))
+}
+
+#[cfg(any(feature = "ffi", feature = "ui"))]
+pub(crate) fn transfer_error(kind: io::ErrorKind) -> &'static str {
+    use io::ErrorKind::*;
+    match kind {
+        AddrNotAvailable => "Could not start the transfer. Check your connection and try again.",
+        TimedOut | ConnectionRefused => {
+            "Could not reach the sender after 3 attempts. Ask them to keep Gromi open and resend the file."
+        }
+        UnexpectedEof | BrokenPipe | ConnectionReset | ConnectionAborted | NotConnected
+        | Interrupted => {
+            "The transfer was interrupted after 3 attempts. Try accepting again to resume."
+        }
+        InvalidData => "File verification failed. Start a new transfer.",
+        PermissionDenied => "Access denied. Check file permissions and try again.",
+        StorageFull => "Not enough space. Free up storage and try again.",
+        AlreadyExists => "Choose a new destination for this file.",
+        NotFound => "File or folder not found. Choose it again.",
+        _ => "Could not read or save the file. Check storage and permissions.",
+    }
 }
 
 #[cfg(any(feature = "ffi", feature = "ui"))]
@@ -118,12 +163,17 @@ pub(crate) async fn serve(
     mut progress: impl FnMut(u64),
     mut waiting: impl FnMut(),
 ) -> io::Result<()> {
+    let expired = || io::Error::other("The invitation expired. Send the file again.");
     let mut deadline = tokio::time::Instant::now() + Duration::from_secs(600);
     loop {
         let incoming = tokio::time::timeout_at(deadline, endpoint.accept())
-            .await?
-            .ok_or_else(|| io::Error::other("file transfer endpoint closed"))?;
-        let connection = match tokio::time::timeout_at(deadline, incoming).await? {
+            .await
+            .map_err(|_| expired())?
+            .ok_or_else(|| io::Error::other(transfer_error(io::ErrorKind::AddrNotAvailable)))?;
+        let connection = match tokio::time::timeout_at(deadline, incoming)
+            .await
+            .map_err(|_| expired())?
+        {
             Ok(connection) => connection,
             Err(error) => {
                 tracing::debug!(%error, "file transfer connection failed");
@@ -141,17 +191,76 @@ pub(crate) async fn serve(
         }
         match result {
             Ok(()) => return Ok(()),
+            Err(error) if authorized && !retryable(error.kind()) => {
+                return Err(io::Error::other(transfer_error(error.kind())));
+            }
             Err(error) if tokio::time::Instant::now() < deadline => {
                 waiting();
                 tracing::debug!(%error, "file transfer may be resumed");
             }
-            Err(error) => return Err(error),
+            Err(_) => return Err(expired()),
         }
     }
 }
 
 #[cfg(any(feature = "ffi", feature = "ui"))]
 pub(crate) async fn receive_file(
+    invite: &Invitation,
+    file: &mut File,
+    mut progress: impl FnMut(u64),
+    retrying: impl FnMut(),
+) -> io::Result<()> {
+    retry_download(
+        async || {
+            file.flush().await?;
+            receive_once(invite, file, &mut progress).await
+        },
+        retrying,
+    )
+    .await
+}
+
+#[cfg(any(feature = "ffi", feature = "ui"))]
+fn retryable(kind: io::ErrorKind) -> bool {
+    use io::ErrorKind::*;
+    matches!(
+        kind,
+        TimedOut
+            | NotConnected
+            | ConnectionRefused
+            | BrokenPipe
+            | ConnectionReset
+            | ConnectionAborted
+            | UnexpectedEof
+            | Interrupted
+            | AddrNotAvailable
+    )
+}
+
+#[cfg(any(feature = "ffi", feature = "ui"))]
+async fn retry_download(
+    mut attempt: impl AsyncFnMut() -> io::Result<()>,
+    mut retrying: impl FnMut(),
+) -> io::Result<()> {
+    let mut delays = [2, 5].into_iter();
+    loop {
+        let Err(error) = attempt().await else {
+            return Ok(());
+        };
+        if !retryable(error.kind()) {
+            return Err(error);
+        }
+        let Some(seconds) = delays.next() else {
+            return Err(error);
+        };
+        tracing::debug!(kind = ?error.kind(), seconds, "retrying direct download");
+        retrying();
+        tokio::time::sleep(Duration::from_secs(seconds)).await;
+    }
+}
+
+#[cfg(any(feature = "ffi", feature = "ui"))]
+async fn receive_once(
     invite: &Invitation,
     file: &mut File,
     progress: impl FnMut(u64),
@@ -166,8 +275,9 @@ pub(crate) async fn receive_file(
         Duration::from_secs(20),
         endpoint.connect(invite.endpoint.clone(), ALPN),
     )
-    .await?
-    .map_err(io::Error::other)?;
+    .await
+    .map_err(|_| io::ErrorKind::TimedOut)?
+    .map_err(|error| io::Error::new(io::ErrorKind::ConnectionRefused, error))?;
     let result = receive(
         &connection,
         invite.endpoint.id,
@@ -207,7 +317,10 @@ pub async fn receive(
             "connection does not match the file transfer sender",
         ));
     }
-    let (send, recv) = connection.open_bi().await.map_err(io::Error::other)?;
+    let (send, recv) = connection
+        .open_bi()
+        .await
+        .map_err(|error| io::Error::new(io::ErrorKind::ConnectionAborted, error))?;
     receive_stream(&mut tokio::io::join(recv, send), offer, partial, progress).await
 }
 
@@ -238,7 +351,12 @@ async fn send_stream(
     .await??;
     // The recipient's endpoint is ephemeral; only someone with the encrypted offer has this ID.
     let metadata = source.metadata().await?;
-    if id != *offer.id.as_bytes() || offset > offer.bytes || metadata.len() != offer.bytes {
+    if id != *offer.id.as_bytes() {
+        return Err(invalid("unknown transfer"));
+    }
+    if offset > offer.bytes || metadata.len() != offer.bytes {
+        stream.write_u8(0).await?;
+        stream.shutdown().await?;
         return Err(invalid(
             "the file or the resume request does not match the offer",
         ));
@@ -247,6 +365,8 @@ async fn send_stream(
     let mut block = vec![0; BLOCK_BYTES];
     let mut hash = hash_prefix(source, offset, &mut block).await?;
     if hash.finalize().as_bytes() != &prefix {
+        stream.write_u8(0).await?;
+        stream.shutdown().await?;
         return Err(invalid("the partial file does not match the sender's copy"));
     }
     stream.write_u8(1).await?;
@@ -387,6 +507,98 @@ fn invalid(message: &'static str) -> io::Error {
 mod tests {
     use super::*;
     use tokio::fs::{self, OpenOptions};
+
+    #[cfg(any(feature = "ffi", feature = "ui"))]
+    #[tokio::test]
+    async fn reconnect_resumes_from_the_last_verified_block() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("received");
+        let mut partial = OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .open(&path)
+            .await
+            .unwrap();
+        let data = vec![0x52; BLOCK_BYTES + 10];
+        let offer = Offer {
+            id: Id::new_v4(),
+            bytes: data.len() as u64,
+        };
+        let mut requests = Vec::new();
+        let mut retries = 0;
+        retry_download(
+            async || {
+                let (mut sender, mut receiver) = tokio::io::duplex(4096);
+                let (_, result) = tokio::join!(
+                    async {
+                        let mut request = [0; 56];
+                        sender.read_exact(&mut request).await.unwrap();
+                        let offset =
+                            u64::from_be_bytes(request[16..24].try_into().unwrap()) as usize;
+                        requests.push(offset);
+                        assert_eq!(&request[24..], blake3::hash(&data[..offset]).as_bytes());
+                        sender.write_u8(1).await.unwrap();
+                        if requests.len() == 1 {
+                            write_block(&mut sender, &data[..BLOCK_BYTES])
+                                .await
+                                .unwrap();
+                            sender.shutdown().await.unwrap();
+                        } else {
+                            write_block(&mut sender, &data[offset..]).await.unwrap();
+                            sender
+                                .write_all(blake3::hash(&data).as_bytes())
+                                .await
+                                .unwrap();
+                            assert_eq!(sender.read_u8().await.unwrap(), 1);
+                        }
+                    },
+                    receive_stream(&mut receiver, offer, &mut partial, |_| {})
+                );
+                result
+            },
+            || retries += 1,
+        )
+        .await
+        .unwrap();
+        assert_eq!(retries, 1);
+        assert_eq!(requests, [0, BLOCK_BYTES]);
+        assert_eq!(fs::read(path).await.unwrap(), data);
+    }
+
+    #[cfg(any(feature = "ffi", feature = "ui"))]
+    #[tokio::test]
+    async fn permanent_failures_are_not_retried() {
+        use io::ErrorKind::*;
+        for kind in [InvalidData, PermissionDenied, StorageFull, AlreadyExists] {
+            let error = retry_download(
+                async || Err(kind.into()),
+                || panic!("permanent error retried"),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(error.kind(), kind);
+            assert_ne!(transfer_error(error.kind()), transfer_error(TimedOut));
+        }
+    }
+
+    #[cfg(any(feature = "ffi", feature = "ui"))]
+    #[tokio::test]
+    async fn network_failures_stop_after_three_attempts() {
+        let mut errors = [
+            io::ErrorKind::NotConnected,
+            io::ErrorKind::UnexpectedEof,
+            io::ErrorKind::ConnectionReset,
+        ]
+        .into_iter();
+        let mut retries = 0;
+        let error = retry_download(async || Err(errors.next().unwrap().into()), || retries += 1)
+            .await
+            .unwrap_err();
+        assert_eq!(retries, 2);
+        assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
+        assert!(transfer_error(error.kind()).contains("resume"));
+    }
 
     #[test]
     fn invitation_checks_names_and_removes_localhost_routes() {

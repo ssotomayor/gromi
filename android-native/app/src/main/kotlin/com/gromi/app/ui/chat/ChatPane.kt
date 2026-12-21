@@ -271,8 +271,20 @@ private fun Conversation(window: ChatWindow, vm: ChatViewModel, nav: ChatNav, mo
                     }
                 }
                 if (window.isDm && vm.liveTransfer) {
-                    androidx.compose.material3.TextButton(onClick = vm::cancelDirectFile) {
-                        Text(t("Direct file transfer") + " · " + t("Cancel"))
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            t("Keep Gromi open until the transfer finishes."),
+                            modifier = Modifier.weight(1f),
+                            color = colors.textMuted,
+                            fontSize = 12.sp,
+                        )
+                        androidx.compose.material3.TextButton(onClick = vm::cancelDirectFile) {
+                            Text(t("Cancel"))
+                        }
                     }
                 }
                 Composer(

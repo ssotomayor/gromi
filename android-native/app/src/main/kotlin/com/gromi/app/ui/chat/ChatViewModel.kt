@@ -343,6 +343,7 @@ class ChatViewModel(
 
     private fun directTransfer(work: suspend () -> Result<Boolean>) {
         if (liveTransfer) return
+        storeAttach(attach.clearError())
         liveTransfer = true
         directTransferJob = viewModelScope.launch {
             try {
