@@ -71,6 +71,8 @@
   "Start an activity": ["Iniciar una actividad", "Iniciar uma atividade", "开始活动", "アクティビティを始める"],
   "The server is reconnecting. Try the GIF again.": ["El servidor se está reconectando. Vuelve a probar el GIF.", "O servidor está reconectando. Tente o GIF novamente.", "服务器正在重新连接。请重试该 GIF。", "サーバーに再接続しています。もう一度GIFをお試しください。"],
   "Uploading encrypted image…": ["Subiendo imagen cifrada…", "Enviando imagem criptografada…", "正在上传加密图片…", "暗号化した画像をアップロード中…"],
+  "The sender is uploading the original…": ["La otra persona está subiendo el original…", "A outra pessoa está enviando o original…", "对方正在上传原图…", "相手が元の画像をアップロード中です…"],
+  "The sender could not upload the original.": ["La otra persona no pudo subir el original.", "A outra pessoa não conseguiu enviar o original.", "对方未能上传原图。", "相手が元の画像をアップロードできませんでした。"],
   "Uploading encrypted file…": ["Subiendo archivo cifrado…", "Enviando arquivo criptografado…", "正在上传加密文件…", "暗号化したファイルをアップロード中…"],
   "Loading encrypted image…": ["Cargando imagen cifrada…", "Carregando imagem criptografada…", "正在加载加密图片…", "暗号化した画像を読み込み中…"],
   "Encrypted image — accept this conversation to load it.": ["Imagen cifrada: aceptá la conversación para cargarla.", "Imagem criptografada: aceite a conversa para carregá-la.", "加密图片：接受对话后加载。", "暗号化された画像：会話を承認すると読み込めます。"],

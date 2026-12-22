@@ -172,8 +172,10 @@ class MappingTest {
             syncing = true, avatars = emptyMap(), rows = listOf(row()), hasOlder = false, loadingOlder = true, firstUnreadId = "m1", unread = true,
             typing = listOf("Ben"), canSend = true, quickReactions = listOf("👍"), customEmoji = emptyList(),
             gifs = true, stickers = false, polls = true,
+            previews = listOf(com.gromi.app.ffi.IncomingPreview("p1", "uploading", true, false, null)),
         )
         val mapped = chatWindow(window)
+        assertEquals("p1", mapped.previews.single().id)
         assertEquals("cd".repeat(32), mapped.dmPeer)
         assertTrue(mapped.isDm && mapped.loadingOlder && mapped.unread && mapped.syncing)
         assertEquals("m1", mapped.firstUnreadId)

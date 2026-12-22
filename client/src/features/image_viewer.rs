@@ -133,12 +133,20 @@ fn ZoomViewer(id: Uuid, src: crate::image_assets::ImageSource) -> Element {
             "if(window.__dxfImageViewerOff?.instance==={instance:?})window.__dxfImageViewerOff();"
         ));
     });
-    let (status, attempt, progressive) = {
+    let (status, attempt, progressive, pending) = {
         let s = state.read();
         let Some(view) = s.image_viewer.as_ref().filter(|v| v.id == id) else {
             return rsx! {};
         };
-        (view.status, view.attempt, view.target.is_some())
+        let pending = view
+            .pending
+            .and_then(|key| s.dm_images.get(&key)?.incoming.as_ref().map(|i| i.label()));
+        (
+            view.status,
+            view.attempt,
+            view.target.is_some() || pending.is_some(),
+            pending,
+        )
     };
     rsx! {
         div {
@@ -152,7 +160,9 @@ fn ZoomViewer(id: Uuid, src: crate::image_assets::ImageSource) -> Element {
                 img { src: "{src}", draggable: "false", alt: crate::i18n::text("attachment", &[]) }
             }
 
-            if status!=Load::Ready {
+            if let Some(label)=pending {
+                div {class:"dxf-image-status",role:"status",{crate::i18n::text(label,&[])}}
+            } else if status!=Load::Ready {
                 div {class:"dxf-image-status",role:"status",aria_live:"polite",
                     if status==Load::Loading { {crate::i18n::text("Loading image…",&[])} }
                     else {

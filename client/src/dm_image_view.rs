@@ -47,14 +47,18 @@ pub(crate) fn due_load(
     if !due {
         return None;
     }
-    let started = state
-        .write()
-        .dm_images
-        .get_mut(&message)
-        .and_then(|image| Some((image.start(viewer)?, image.descriptor.clone())));
-    let ((token, original), descriptor) = started?;
+    let started = state.write().dm_images.get_mut(&message).and_then(|image| {
+        Some((
+            image.start(viewer)?,
+            image.descriptor.clone(),
+            image.incoming.is_some(),
+        ))
+    });
+    let ((token, original), descriptor, incoming) = started?;
     Some(async move {
-        let result = if original {
+        let result = if incoming {
+            crate::nostr::dm_image::receive_uploaded_preview(&owner, &descriptor).await
+        } else if original {
             crate::nostr::dm_image::load_original(&owner, &descriptor).await
         } else {
             crate::nostr::dm_image::receive(&owner, &descriptor).await

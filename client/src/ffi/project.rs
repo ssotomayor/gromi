@@ -500,7 +500,17 @@ pub struct MentionCandidate {
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct IncomingPreview {
+    pub id: String,
+    pub label: String,
+    pub ready: bool,
+    pub failed: bool,
+    pub completed: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ChatWindow {
+    pub previews: Vec<IncomingPreview>,
     pub channel_id: String,
     /// The channel's name, or the DM peer's resolved name (trap 8).
     pub name: String,
@@ -1718,7 +1728,41 @@ pub(crate) fn chat_window(
         .map(|(_, mark)| mark);
     let customs = crate::compose::guild_emojis_of(s, channel_id).0;
     let rows: Vec<_> = held.iter().map(|m| message_row(s, m, cx)).collect();
+    let mut previews = Vec::new();
+    if cfg!(feature = "dm-preview-pilot")
+        && dm.is_some()
+        && crate::dm_image_view::allowed(s, channel_id)
+    {
+        for id in crate::nostr::dm_preview::visible(s, channel_id) {
+            let image = &s.dm_images[&id];
+            if let Some(info) = &image.incoming {
+                previews.push(IncomingPreview {
+                    id: id.to_string(),
+                    label: info.label().into(),
+                    ready: image.ready().is_some(),
+                    failed: matches!(
+                        image.status(),
+                        crate::nostr::dm_image::Status::Failed(_)
+                            | crate::nostr::dm_image::Status::Evicted
+                    ),
+                    completed: None,
+                });
+            }
+        }
+        for m in held {
+            if let Some(key) = s.dm_images.get(&m.id).and_then(|i| i.replaces_preview) {
+                previews.push(IncomingPreview {
+                    id: key.to_string(),
+                    label: String::new(),
+                    ready: false,
+                    failed: false,
+                    completed: Some(m.id.to_string()),
+                });
+            }
+        }
+    }
     ChatWindow {
+        previews,
         channel_id: channel_id.to_string(),
         name: match (dm, channel) {
             (Some(dm), _) => s.display_name(&dm.other_pubkey),

@@ -76,6 +76,22 @@ pub(super) fn EncryptedFile(channel_id: Id, message_id: Id) -> Element {
 }
 
 #[component]
+pub(super) fn IncomingPreviews(channel_id: Id) -> Element {
+    let state = use_app_state();
+    let ids = use_memo(move || crate::nostr::dm_preview::visible(&state.read(), channel_id));
+    rsx! {
+        for message_id in ids() {
+            div {key:"{message_id}",class:"px-4 pb-1 text-[11px] text-[var(--text-dim)]",
+                EncryptedImage {channel_id,message_id}
+                if let Some(info)=state.read().dm_images.get(&message_id).and_then(|i|i.incoming.clone()){
+                    {crate::i18n::text(info.label(),&[])}
+                }
+            }
+        }
+    }
+}
+
+#[component]
 pub(super) fn EncryptedImage(channel_id: Id, message_id: Id) -> Element {
     let mut state = use_app_state();
     let identity = use_context::<crate::identity::Identity>();
@@ -139,6 +155,11 @@ pub(super) fn EncryptedImage(channel_id: Id, message_id: Id) -> Element {
                     onclick: move |_| {
 
                         let view={let s=state.peek();s.dm_images.get(&message_id).and_then(|image|image.ready().map(|(data,original)|{
+                            if image.incoming.is_some(){
+                                let mut view=super::image_viewer::ImageView::new(data.clone(),None);
+                                view.pending=Some(message_id);
+                                return view;
+                            }
                             let target=(!original).then(||super::image_viewer::Original::Dm {owner:account.clone(),descriptor:Box::new(descriptor.clone())});
                             super::image_viewer::ImageView::new(data.clone(),target)
                         }))};
