@@ -117,13 +117,25 @@ jobs:
         run: cargo fmt --all --check
 
       - name: Clippy (server crates)
-        run: cargo clippy -p gromi-protocol -p gromi-nostr -p gromi-gateway-common -p gromi-server -p gromi-bot -p gromi-agent -p gromi-rendezvous -p gromi-push-relay -p uniffi-bindgen --all-targets -- -D warnings
+        run: cargo clippy -p gromi-protocol -p gromi-nostr -p gromi-rt -p gromi-gateway-common -p gromi-server -p gromi-bot -p gromi-agent -p gromi-rendezvous -p gromi-push-relay -p uniffi-bindgen --all-targets -- -D warnings
 
       - name: Clippy (what a browser client shares, wasm)
-        run: cargo clippy -p gromi-protocol -p gromi-nostr -p gromi-image-policy -p gromi-gateway-common --target wasm32-unknown-unknown -- -D warnings
+        run: cargo clippy -p gromi-protocol -p gromi-nostr -p gromi-rt -p gromi-image-policy -p gromi-gateway-common --target wasm32-unknown-unknown -- -D warnings
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: cargo-bins/cargo-binstall@main
+      - name: Tests (gromi-rt's browser half, under Node)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/[",]/,""); print $3; exit}' Cargo.lock)
+          cargo binstall "wasm-bindgen-cli@$version" --no-confirm --locked
+          scripts/test-rt-wasm.sh
 
       - name: Tests (protocol + nostr + server + bot SDK + rendezvous + push relay)
-        run: cargo test -p gromi-protocol -p gromi-nostr -p gromi-gateway-common -p gromi-server -p gromi-bot -p gromi-agent -p gromi-rendezvous -p gromi-push-relay
+        run: cargo test -p gromi-protocol -p gromi-nostr -p gromi-rt -p gromi-gateway-common -p gromi-server -p gromi-bot -p gromi-agent -p gromi-rendezvous -p gromi-push-relay
 
   audit:
     name: dependency advisories
