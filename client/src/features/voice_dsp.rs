@@ -95,7 +95,9 @@ impl Processor {
         if muted || config.volume == 0 {
             self.silence();
             // RNNoise retains a previous hop; resuming must not reveal audio from before mute.
-            self.retry_denoise();
+            if self.denoise_fallback().is_none() {
+                self.retry_denoise();
+            }
             return Processed {
                 samples: [0.0; FRAME_SAMPLES],
                 pre,
@@ -323,8 +325,14 @@ mod tests {
         assert!(config.denoise);
         processor.denoiser = Some(crate::denoise::Denoiser::stopped());
         let hop = [0.01; FRAME_SAMPLES];
-        for _ in 0..3 {
-            let processed = processor.process(hop, config, false);
+        for (muted, volume) in [
+            (false, 100),
+            (true, 100),
+            (false, 100),
+            (false, 0),
+            (false, 100),
+        ] {
+            let processed = processor.process(hop, Config { volume, ..config }, muted);
             assert_eq!(processed.engine, None);
             assert_eq!(
                 processor.denoise_fallback(),
