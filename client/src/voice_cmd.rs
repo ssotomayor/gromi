@@ -5,6 +5,8 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::protocol::{ClientMessage, IceServer};
 use crate::voice_session::VoiceCall;
 
+pub(crate) const SAMPLE_RATE: u32 = 48_000;
+
 pub enum VoiceCmd {
     ApplyMicrophone {
         config: crate::mic_profile::Config,

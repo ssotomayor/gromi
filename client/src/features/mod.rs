@@ -160,10 +160,13 @@ pub mod topology;
 #[cfg(test)]
 mod ui_update_bench;
 pub(crate) mod video_lifecycle;
+#[cfg_attr(target_family = "wasm", path = "../browser/voice.rs")]
 pub mod voice;
 #[cfg(feature = "ui")]
 mod voice_drag;
+#[cfg(not(target_family = "wasm"))]
 mod voice_drift;
+#[cfg(not(target_family = "wasm"))]
 mod voice_endpoints;
 #[cfg(feature = "ui")]
 mod voice_invite;
@@ -174,8 +177,11 @@ pub(crate) use voice_invite_link::{
 };
 #[cfg(feature = "ui")]
 pub mod voice_menu;
+#[cfg(not(target_family = "wasm"))]
 mod voice_playback_recovery;
+#[cfg(not(target_family = "wasm"))]
 mod voice_subscriptions;
+#[cfg(not(target_family = "wasm"))]
 mod voice_video_protection;
 #[cfg(feature = "ui")]
 pub mod workspace;

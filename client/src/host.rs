@@ -135,6 +135,7 @@ pub fn public_address(ip: IpAddr) -> bool {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn local_ipv4() -> Option<Ipv4Addr> {
     match local_ip_address::local_ip().ok()? {
         IpAddr::V4(v4) if !v4.is_loopback() && !v4.is_unspecified() => Some(v4),
