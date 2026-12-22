@@ -7,13 +7,13 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_sys::{BinaryType, CloseEvent, Event, MessageEvent, WebSocket};
 
-use super::{Error, Message};
+use super::{CloseFrame, Error, Message};
 
 enum Incoming {
     Open,
     Message(Message),
     Error,
-    Closed(String),
+    Closed(CloseFrame),
 }
 
 pub struct Socket {
@@ -61,7 +61,10 @@ pub async fn connect(url: &str) -> Result<Socket, Error> {
         let _ = tx.unbounded_send(Incoming::Error);
     });
     let on_close = Closure::<dyn FnMut(CloseEvent)>::new(move |event: CloseEvent| {
-        let _ = sender.unbounded_send(Incoming::Closed(event.reason()));
+        let _ = sender.unbounded_send(Incoming::Closed(CloseFrame {
+            code: event.code(),
+            reason: event.reason(),
+        }));
     });
     socket.set_onopen(Some(on_open.as_ref().unchecked_ref()));
     socket.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
@@ -80,7 +83,7 @@ pub async fn connect(url: &str) -> Result<Socket, Error> {
     match socket.incoming.next().await {
         Some(Incoming::Open) => Ok(socket),
         // A page is told only that it failed, never why.
-        Some(Incoming::Closed(reason)) if !reason.is_empty() => Err(Error(reason)),
+        Some(Incoming::Closed(frame)) if !frame.reason.is_empty() => Err(Error(frame.reason)),
         _ => Err(Error("could not open the connection".into())),
     }
 }
@@ -107,9 +110,9 @@ impl Stream for Socket {
                 Some(Incoming::Message(message)) => Some(Ok(message)),
                 Some(Incoming::Open) => continue,
                 Some(Incoming::Error) => Some(Err(Error("the connection failed".into()))),
-                Some(Incoming::Closed(_)) => {
+                Some(Incoming::Closed(frame)) => {
                     self.ended = true;
-                    Some(Ok(Message::Close))
+                    Some(Ok(Message::Close(Some(frame))))
                 }
                 None => None,
             });
@@ -129,7 +132,11 @@ impl Sink<Message> for Socket {
             Message::Text(text) => self.socket.send_with_str(&text).map_err(thrown),
             Message::Binary(bytes) => self.socket.send_with_u8_array(&bytes).map_err(thrown),
             Message::Ping(_) | Message::Pong(_) => Ok(()),
-            Message::Close => self.socket.close().map_err(thrown),
+            Message::Close(None) => self.socket.close().map_err(thrown),
+            Message::Close(Some(frame)) => self
+                .socket
+                .close_with_code_and_reason(frame.code, &frame.reason)
+                .map_err(thrown),
         }
     }
 
