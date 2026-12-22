@@ -21,7 +21,7 @@ pub(super) fn spawn_video_budget(
         loop {
             let constrained = state.peek().voice_uplink_congested;
             let allocation = if budget.needs_allocation(Instant::now(), constrained) {
-                match tokio::time::timeout(Duration::from_secs(1), track.get_stats()).await {
+                match gromi_rt::time::timeout(Duration::from_secs(1), track.get_stats()).await {
                     Ok(Ok(stats)) => {
                         let total = stats
                             .iter()
@@ -64,7 +64,7 @@ pub(super) fn spawn_video_budget(
             } else {
                 budget = next;
             }
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            gromi_rt::time::sleep(Duration::from_secs(1)).await;
         }
     });
     (task, applied)
@@ -257,10 +257,10 @@ pub(super) fn spawn_stats_task(
             "from,ssrc,packets_received,packets_lost,discarded,jitter_ms,jb_delay_s,jb_target_delay_s,jb_min_delay_s,jb_emitted,total_samples,concealed,silent_concealed,concealment_events,inserted_decel,removed_accel,audio_level,total_audio_energy,fec_received,fec_discarded,nacks,resent",
         );
         loop {
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            gromi_rt::time::sleep(Duration::from_secs(1)).await;
             let connected = state.peek().voice.phase() == VoicePhase::Connected;
             let (routes, room_rtt) = if connected {
-                match tokio::time::timeout(Duration::from_secs(2), room.get_stats()).await {
+                match gromi_rt::time::timeout(Duration::from_secs(2), room.get_stats()).await {
                     Ok(Ok(s)) => (
                         crate::connection_routes::selected_media_routes(
                             &s.publisher_stats,
@@ -309,7 +309,7 @@ pub(super) fn spawn_stats_task(
                 continue;
             }
             let Ok(Ok(stats)) =
-                tokio::time::timeout(Duration::from_secs(1), audio.get_stats()).await
+                gromi_rt::time::timeout(Duration::from_secs(1), audio.get_stats()).await
             else {
                 let constrained = protection.sample(Instant::now(), None);
                 if state.peek().voice_uplink_congested != constrained {
@@ -437,7 +437,8 @@ pub(super) fn spawn_stats_task(
             let mut requests = futures_util::stream::iter(tracks)
                 .map(|(identity, sid, track)| async move {
                     let Ok(Ok(stats)) =
-                        tokio::time::timeout(Duration::from_millis(500), track.get_stats()).await
+                        gromi_rt::time::timeout(Duration::from_millis(500), track.get_stats())
+                            .await
                     else {
                         return None;
                     };

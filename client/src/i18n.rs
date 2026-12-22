@@ -600,7 +600,7 @@ mod tests {
         ] {
             locale.set(language);
             for window in [&mut main, &mut popup] {
-                tokio::time::timeout(std::time::Duration::from_secs(1), window.wait_for_work())
+                gromi_rt::time::timeout(std::time::Duration::from_secs(1), window.wait_for_work())
                     .await
                     .unwrap();
                 window.render_checked();

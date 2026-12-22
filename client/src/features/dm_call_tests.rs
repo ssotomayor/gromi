@@ -582,7 +582,7 @@ async fn unresponsive_stun_does_not_prevent_a_reachable_direct_call() {
         parse_ice_configuration(&format!(r#"[{{"urls":["stun:{address}"]}}]"#), false).unwrap();
     let callee = parse_ice_configuration("[]", false).unwrap();
     assert_native_peer_audio(caller, callee).await;
-    tokio::time::timeout(Duration::from_secs(1), received)
+    gromi_rt::time::timeout(Duration::from_secs(1), received)
         .await
         .unwrap()
         .unwrap();
@@ -602,7 +602,7 @@ async fn discovery_without_candidates_does_not_send_an_empty_description() {
             &["voice"],
         )
         .unwrap();
-    let result = tokio::time::timeout(Duration::from_secs(12), local_description(&peer.0, None))
+    let result = gromi_rt::time::timeout(Duration::from_secs(12), local_description(&peer.0, None))
         .await
         .unwrap();
     assert_eq!(
@@ -637,7 +637,7 @@ async fn assert_native_peer_audio(caller: RtcConfiguration, callee: RtcConfigura
             alice_tx.send(track).unwrap();
         }
     })));
-    tokio::time::timeout(Duration::from_secs(15), async {
+    gromi_rt::time::timeout(Duration::from_secs(15), async {
         let (_, offer) = local_description(&alice.0, None).await.unwrap();
         let (_, answer) = local_description(&bob.0, Some(offer)).await.unwrap();
         apply_description(&alice.0, &answer, SdpType::Answer)
@@ -676,7 +676,7 @@ async fn assert_native_peer_audio(caller: RtcConfiguration, callee: RtcConfigura
                 .await
                 .unwrap();
             if let Ok(Some(frame)) =
-                tokio::time::timeout(Duration::from_millis(10), stream.next()).await
+                gromi_rt::time::timeout(Duration::from_millis(10), stream.next()).await
                 && frame.data.iter().any(|value| value.saturating_abs() > 500)
             {
                 audible = true;
@@ -690,7 +690,7 @@ async fn assert_native_peer_audio(caller: RtcConfiguration, callee: RtcConfigura
                 );
             }
             if let Ok(Some(frame)) =
-                tokio::time::timeout(Duration::from_millis(10), alice_stream.next()).await
+                gromi_rt::time::timeout(Duration::from_millis(10), alice_stream.next()).await
                 && frame.data.iter().any(|value| value.saturating_abs() > 500)
             {
                 alice_audible = true;

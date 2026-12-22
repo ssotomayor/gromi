@@ -907,7 +907,7 @@ mod tests {
                 ..Default::default()
             });
         }
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        gromi_rt::time::sleep(std::time::Duration::from_millis(200)).await;
         assert_eq!(load_or_default().mic_volume, 1019);
     }
 

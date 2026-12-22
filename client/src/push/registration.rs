@@ -64,8 +64,8 @@ impl std::fmt::Display for RelayError {
 impl std::error::Error for RelayError {}
 
 fn now_unix() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    gromi_rt::clock::SystemTime::now()
+        .duration_since(gromi_rt::clock::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or_default()
 }
@@ -783,7 +783,7 @@ pub(crate) mod tests {
             .await
             .unwrap();
         let (focus, focused) = tokio::sync::watch::channel(true);
-        let settled = Lease::new(true, tokio::time::Instant::now() - HOLD_AFTER);
+        let settled = Lease::new(true, gromi_rt::time::Instant::now() - HOLD_AFTER);
         let keeper = tokio::spawn(run_lease(settled, client, me.clone(), focused));
         let attended = |wanted: bool| {
             let (relay, key) = (relay.clone(), me.pubkey.clone());
@@ -792,7 +792,7 @@ pub(crate) mod tests {
                     if relay.attended(&key, now_unix()) == wanted {
                         return true;
                     }
-                    tokio::time::sleep(Duration::from_millis(10)).await;
+                    gromi_rt::time::sleep(Duration::from_millis(10)).await;
                 }
                 false
             }

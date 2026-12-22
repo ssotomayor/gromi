@@ -316,8 +316,8 @@ impl Delivered {
 }
 
 fn unix_now() -> i64 {
-    gromi_rt::time::SystemTime::now()
-        .duration_since(gromi_rt::time::UNIX_EPOCH)
+    gromi_rt::clock::SystemTime::now()
+        .duration_since(gromi_rt::clock::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
 }
 
@@ -689,6 +689,7 @@ async fn serve_with_health(
     }
 
     let mut heartbeat = gromi_rt::time::interval(health.ping_every);
+    heartbeat.set_missed_tick_behavior(gromi_rt::time::MissedTickBehavior::Skip);
     heartbeat.tick().await;
     let mut pong_due = None;
     loop {

@@ -143,7 +143,7 @@ pub fn GuildSettingsDialog(
     if !dirty && phase() == SavePhase::Saving {
         phase.set(SavePhase::Saved);
         spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            gromi_rt::time::sleep(std::time::Duration::from_secs(2)).await;
             if phase() == SavePhase::Saved {
                 phase.set(SavePhase::Idle);
             }
@@ -165,7 +165,7 @@ pub fn GuildSettingsDialog(
             }
             phase.set(SavePhase::Saving);
             spawn(async move {
-                tokio::time::sleep(SAVE_PATIENCE).await;
+                gromi_rt::time::sleep(SAVE_PATIENCE).await;
                 if phase() == SavePhase::Saving {
                     phase.set(SavePhase::Idle);
                 }

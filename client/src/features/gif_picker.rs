@@ -32,7 +32,7 @@ pub(super) fn GifPicker(
         generation.set(mine);
         spawn(async move {
             if !text.trim().is_empty() {
-                tokio::time::sleep(DEBOUNCE).await;
+                gromi_rt::time::sleep(DEBOUNCE).await;
             }
             if *generation.peek() != mine {
                 return;

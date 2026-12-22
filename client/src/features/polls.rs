@@ -193,7 +193,7 @@ pub fn PollCard(
     use_future(move || async move {
         let Some(at) = closes_at else { return };
         let wait = (at - chrono::Utc::now()).to_std().unwrap_or_default();
-        tokio::time::sleep(wait + std::time::Duration::from_millis(250)).await;
+        gromi_rt::time::sleep(wait + std::time::Duration::from_millis(250)).await;
         tick += 1;
     });
     let _ = tick();

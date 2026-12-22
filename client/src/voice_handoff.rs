@@ -104,7 +104,7 @@ impl Bridge {
                 if state.peek().server_voice_channel().is_none() {
                     break;
                 }
-                tokio::time::sleep(Duration::from_millis(50)).await;
+                gromi_rt::time::sleep(Duration::from_millis(50)).await;
             }
             if state
                 .peek()
@@ -119,7 +119,7 @@ impl Bridge {
             state.write().end_voice_locally();
             Ok(())
         };
-        tokio::time::timeout(Duration::from_secs(10), teardown)
+        gromi_rt::time::timeout(Duration::from_secs(10), teardown)
             .await
             .map_err(|_| "Leaving the voice channel timed out.".to_string())?
     }

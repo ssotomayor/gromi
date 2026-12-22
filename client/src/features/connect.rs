@@ -486,7 +486,7 @@ fn RevealSecret(kind: Secret, value: String) -> Element {
         generation.set(current);
         reveal.set(Reveal::Shown);
         spawn(async move {
-            tokio::time::sleep(REVEAL_FOR).await;
+            gromi_rt::time::sleep(REVEAL_FOR).await;
             if generation() == current {
                 reveal.set(Reveal::Hidden);
             }

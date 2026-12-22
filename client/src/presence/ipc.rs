@@ -288,17 +288,17 @@ mod tests {
         for _ in 0..3 {
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
             let listener = tokio::spawn(listen(vec![name.clone()], tx));
-            let mut game = tokio::time::timeout(Duration::from_secs(3), async {
+            let mut game = gromi_rt::time::timeout(Duration::from_secs(3), async {
                 loop {
                     match ClientOptions::new().open(&path) {
                         Ok(game) => break game,
-                        Err(_) => tokio::time::sleep(Duration::from_millis(10)).await,
+                        Err(_) => gromi_rt::time::sleep(Duration::from_millis(10)).await,
                     }
                 }
             })
             .await
             .expect("listener should bind the same name again");
-            tokio::time::timeout(Duration::from_secs(3), async {
+            gromi_rt::time::timeout(Duration::from_secs(3), async {
                 write_frame(&mut game, OP_HANDSHAKE, &json!({ "v": 1 }))
                     .await
                     .expect("game handshake write");
@@ -316,7 +316,7 @@ mod tests {
             .expect("game should be accepted before the session ends");
             if cancel_session {
                 listener.abort();
-                let error = tokio::time::timeout(Duration::from_secs(3), listener)
+                let error = gromi_rt::time::timeout(Duration::from_secs(3), listener)
                     .await
                     .expect("listener should cancel promptly")
                     .expect_err("listener should have been cancelled");
@@ -324,13 +324,13 @@ mod tests {
                 drop(rx);
             } else {
                 drop(rx);
-                tokio::time::timeout(Duration::from_secs(3), listener)
+                gromi_rt::time::timeout(Duration::from_secs(3), listener)
                     .await
                     .expect("listener should notice session closure")
                     .expect("listener should not panic");
             }
             let mut byte = [0];
-            let read = tokio::time::timeout(Duration::from_secs(3), game.read(&mut byte))
+            let read = gromi_rt::time::timeout(Duration::from_secs(3), game.read(&mut byte))
                 .await
                 .expect("connected game should be disconnected");
             assert!(matches!(read, Ok(0) | Err(_)), "game connection survived");

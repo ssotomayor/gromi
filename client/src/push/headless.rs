@@ -353,7 +353,7 @@ fn block_on(
         .build()
         .map_err(|e| e.to_string())?;
     runtime.block_on(async {
-        tokio::time::timeout(FETCH_TIMEOUT, fetch)
+        gromi_rt::time::timeout(FETCH_TIMEOUT, fetch)
             .await
             .map_err(|_| "the relay did not answer in time".to_string())?
     })

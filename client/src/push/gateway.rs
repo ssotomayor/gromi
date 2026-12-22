@@ -162,7 +162,7 @@ pub async fn run(
         }
         let sleep = async move {
             match retry {
-                Some(after) => tokio::time::sleep(after).await,
+                Some(after) => gromi_rt::time::sleep(after).await,
                 None => std::future::pending().await,
             }
         };
@@ -284,7 +284,7 @@ mod tests {
     }
 
     async fn next(out: &mut tokio::sync::mpsc::UnboundedReceiver<ClientMessage>) -> ClientMessage {
-        tokio::time::timeout(Duration::from_secs(5), out.recv())
+        gromi_rt::time::timeout(Duration::from_secs(5), out.recv())
             .await
             .expect("the loop sent nothing")
             .unwrap()
@@ -350,9 +350,9 @@ mod tests {
         ));
 
         live.send_replace(session(3, "https://push.other.example"));
-        tokio::time::timeout(Duration::from_secs(5), async {
+        gromi_rt::time::timeout(Duration::from_secs(5), async {
             while PushState::load(&dir).servers.contains_key(ORIGIN) {
-                tokio::time::sleep(Duration::from_millis(20)).await;
+                gromi_rt::time::sleep(Duration::from_millis(20)).await;
             }
         })
         .await

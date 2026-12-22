@@ -226,8 +226,8 @@ async fn a_live_sender_negotiates_fec_and_takes_a_new_ceiling_without_reconnecti
     let gate_closed = Arc::new(AtomicBool::new(false));
     let closed = gate_closed.clone();
     let pump = tokio::spawn(async move {
-        let mut tick = tokio::time::interval(Duration::from_millis(10));
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut tick = gromi_rt::time::interval(Duration::from_millis(10));
+        tick.set_missed_tick_behavior(gromi_rt::time::MissedTickBehavior::Skip);
         let mut seed = 42_u32;
         let mut lead = activity::LeadIn::new();
         let config = crate::mic_profile::Config::from_state(&AppState::empty());
@@ -280,7 +280,7 @@ async fn a_live_sender_negotiates_fec_and_takes_a_new_ceiling_without_reconnecti
     while started.elapsed() < Duration::from_secs(12) {
         tokio::select! {
             _ = dom.wait_for_work() => { dom.render_checked(); }
-            _ = tokio::time::sleep(Duration::from_millis(50)) => {}
+            _ = gromi_rt::time::sleep(Duration::from_millis(50)) => {}
         }
         if before.is_none() && started.elapsed() > Duration::from_secs(3) {
             assert_eq!(audio.max_bitrate(), Some(64_000));
@@ -336,7 +336,7 @@ async fn a_live_sender_negotiates_fec_and_takes_a_new_ceiling_without_reconnecti
     };
     let before_silence = source_duration(&stats);
     gate_closed.store(true, Ordering::Relaxed);
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    gromi_rt::time::sleep(Duration::from_secs(3)).await;
     let silent_stats = audio.get_stats().await.unwrap();
     let silent_packets = silent_stats
         .iter()

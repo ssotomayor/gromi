@@ -1,5 +1,6 @@
+use gromi_rt::clock::Instant;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const API: &str = "https://api.giphy.com/v1/gifs";
 const LIMIT: u32 = 30;

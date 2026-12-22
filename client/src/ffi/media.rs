@@ -64,7 +64,7 @@ impl Core {
                         .await
                         .ok()
                     };
-                    Ok(tokio::time::timeout(MEDIA_PATIENCE, download)
+                    Ok(gromi_rt::time::timeout(MEDIA_PATIENCE, download)
                         .await
                         .ok()
                         .flatten())
@@ -125,14 +125,14 @@ impl Core {
             };
             // The copy is made from the picture as the picker holds it, by the emoji's own name.
             let mut changes = state.changes();
-            let deadline = tokio::time::Instant::now() + MEDIA_PATIENCE;
+            let deadline = gromi_rt::time::Instant::now() + MEDIA_PATIENCE;
             while state
                 .read()
                 .emoji_images
                 .get(&image)
                 .is_none_or(String::is_empty)
             {
-                if tokio::time::timeout_at(deadline, changes.changed())
+                if gromi_rt::time::timeout_at(deadline, changes.changed())
                     .await
                     .is_err()
                 {
@@ -404,7 +404,7 @@ impl Core {
     /// Everyone in every voice channel this client may see (trap 30).
     pub async fn all_voice_occupants(&self) -> Answer<Vec<VoiceOccupant>> {
         self.read(Vec::new(), |s, _| {
-            project::all_voice_occupants(s, std::time::Instant::now())
+            project::all_voice_occupants(s, gromi_rt::clock::Instant::now())
         })
         .await
     }
@@ -428,7 +428,7 @@ async fn file_answer(state: Store<AppState>, request_id: Id) -> Answer<()> {
             }
         }
     };
-    match tokio::time::timeout(crate::compose::FILE_PATIENCE, wait).await {
+    match gromi_rt::time::timeout(crate::compose::FILE_PATIENCE, wait).await {
         Ok(None) => Ok(()),
         Ok(Some(why)) => Err(why.into()),
         Err(_) => Err(crate::compose::NO_UPLOAD_CONFIRMATION.into()),
@@ -444,7 +444,7 @@ impl Core {
         self.run(move |inner| async move {
             let state = inner.state()?;
             let mut changes = state.changes();
-            let deadline = tokio::time::Instant::now() + MEDIA_PATIENCE;
+            let deadline = gromi_rt::time::Instant::now() + MEDIA_PATIENCE;
             loop {
                 let held = pick(&state.read(), &sentinel).filter(|data| !data.is_empty());
                 if let Some(data) = held {
@@ -453,7 +453,7 @@ impl Core {
                 if inner.session.borrow().is_none() {
                     return Ok(None);
                 }
-                match tokio::time::timeout_at(deadline, changes.changed()).await {
+                match gromi_rt::time::timeout_at(deadline, changes.changed()).await {
                     Ok(Ok(())) => {}
                     _ => return Ok(None),
                 }

@@ -268,8 +268,8 @@ mod native {
         crate::service_task::spawn(async move {
             let mut ending: Option<String> = None;
             let mut sent = None;
-            let mut tick = tokio::time::interval(Duration::from_millis(500));
-            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let mut tick = gromi_rt::time::interval(Duration::from_millis(500));
+            tick.set_missed_tick_behavior(gromi_rt::time::MissedTickBehavior::Skip);
             loop {
                 let route = routes
                     .borrow()

@@ -175,7 +175,7 @@ pub(super) fn ChannelsColumn(
             "requestAnimationFrame(()=>{{const e=document.getElementById({row});if(e)e.scrollIntoView({{block:'nearest'}});}});"
         ));
         spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(2400)).await;
+            gromi_rt::time::sleep(std::time::Duration::from_millis(2400)).await;
             let mut f = m.fresh_channel;
             if *f.peek() == Some(id) {
                 f.set(None);

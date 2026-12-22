@@ -92,7 +92,7 @@ pub fn CallAlert() -> Element {
             ringing.set(Some(spawn(async move {
                 loop {
                     crate::native_sounds::call_ring(Some(tone));
-                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    gromi_rt::time::sleep(Duration::from_secs(3)).await;
                 }
             })));
         } else if current == Some(Phase::Connected) && *previous.peek() != Some(Phase::Connected) {

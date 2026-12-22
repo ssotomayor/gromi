@@ -1,4 +1,5 @@
-use std::{cell::RefCell, rc::Rc, time::Instant};
+use gromi_rt::clock::Instant;
+use std::{cell::RefCell, rc::Rc};
 
 use dioxus::prelude::*;
 
@@ -158,7 +159,7 @@ async fn benchmark_ram_ui() {
     let mut state = export.borrow().unwrap();
     println!("UI_RAM mounted");
     std::io::stdout().flush().unwrap();
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    gromi_rt::time::sleep(std::time::Duration::from_millis(200)).await;
     for n in 0..200 {
         {
             let mut s = state.write();
@@ -177,7 +178,7 @@ async fn benchmark_ram_ui() {
     }
     println!("UI_RAM finished");
     std::io::stdout().flush().unwrap();
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    gromi_rt::time::sleep(std::time::Duration::from_millis(200)).await;
 }
 
 #[tokio::test]

@@ -102,8 +102,8 @@ async fn run_preview(
             }
             Ok(capture) => {
                 #[cfg(target_os = "windows")]
-                let (mut sample, mut fps) = (std::time::Instant::now(), None);
-                let mut last = std::time::Instant::now() - Duration::from_secs(1);
+                let (mut sample, mut fps) = (gromi_rt::clock::Instant::now(), None);
+                let mut last = gromi_rt::clock::Instant::now() - Duration::from_secs(1);
                 let mut failed = false;
                 next = loop {
                     tokio::select! {
@@ -114,7 +114,7 @@ async fn run_preview(
                             failed = true;
                             break None;
                         }
-                        frame = tokio::time::timeout(Duration::from_secs(12), stream.recv()) => {
+                        frame = gromi_rt::time::timeout(Duration::from_secs(12), stream.recv()) => {
                             let frame = frame.ok().flatten();
                             let Some(frame) = frame else {
                                 frames.send_replace(PreviewFrame { revision, error: Some("Camera preview stopped".into()), ..Default::default() });
@@ -122,12 +122,12 @@ async fn run_preview(
                                 break None;
                             };
                             if !cfg!(target_os = "android") && last.elapsed() < Duration::from_millis(125) { continue; }
-                            last = std::time::Instant::now();
+                            last = gromi_rt::clock::Instant::now();
                             #[cfg(target_os="windows")]
                             if sample.elapsed() >= Duration::from_secs(1) {
                                 let count = capture.frames.swap(0, std::sync::atomic::Ordering::Relaxed);
                                 fps = Some((count as f64 / sample.elapsed().as_secs_f64()).round() as u32);
-                                sample = std::time::Instant::now();
+                                sample = gromi_rt::clock::Instant::now();
                             }
                             let dimensions = frame.dimensions();
                             let encoded = tokio::task::spawn_blocking(move || preview_image(frame)).await;
@@ -213,7 +213,7 @@ mod tests {
             });
             let (done, stopped) = tokio::sync::oneshot::channel();
             assert!(commands.send(PreviewCommand::Stop(done)).is_ok());
-            tokio::time::timeout(Duration::from_secs(2), stopped)
+            gromi_rt::time::timeout(Duration::from_secs(2), stopped)
                 .await
                 .unwrap()
                 .unwrap();

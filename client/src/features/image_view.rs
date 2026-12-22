@@ -148,7 +148,7 @@ mod tests {
         state.emoji_images.insert(name.clone(), String::new());
         state
             .emoji_requested
-            .insert(name.clone(), std::time::Instant::now());
+            .insert(name.clone(), gromi_rt::clock::Instant::now());
         state.image_viewer = Some(view);
         state.retry_image_viewer(Uuid::new_v4());
         assert_eq!(state.image_viewer.as_ref().unwrap().attempt, old);

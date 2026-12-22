@@ -188,17 +188,17 @@ mod tests {
         let worker_name = name.clone();
         let worker = std::thread::spawn(move || listen_for_restore(&worker_name, sender));
         for _ in 0..3 {
-            let deadline = std::time::Instant::now() + Duration::from_secs(3);
+            let deadline = gromi_rt::clock::Instant::now() + Duration::from_secs(3);
             while !signal_restore_named(&name) {
                 assert!(
-                    std::time::Instant::now() < deadline,
+                    gromi_rt::clock::Instant::now() < deadline,
                     "restore bridge did not start"
                 );
                 std::thread::sleep(Duration::from_millis(10));
             }
             while receiver.try_recv().is_err() {
                 assert!(
-                    std::time::Instant::now() < deadline,
+                    gromi_rt::clock::Instant::now() < deadline,
                     "restore request was lost"
                 );
                 std::thread::sleep(Duration::from_millis(10));

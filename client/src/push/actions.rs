@@ -83,7 +83,7 @@ fn block_on(work: impl std::future::Future<Output = Result<(), String>>) -> Resu
         .build()
         .map_err(|e| e.to_string())?;
     runtime.block_on(async {
-        tokio::time::timeout(PUBLISH_PATIENCE, work)
+        gromi_rt::time::timeout(PUBLISH_PATIENCE, work)
             .await
             .map_err(|_| "no relay accepted it in time".to_string())?
     })
@@ -108,7 +108,7 @@ async fn deliver(
         }],
     );
     let mut routes = delivery::Routes::default();
-    let _ = tokio::time::timeout(INBOX_PATIENCE, async {
+    let _ = gromi_rt::time::timeout(INBOX_PATIENCE, async {
         while let Some(event) = events.recv().await {
             match event {
                 RelayEvent::Event { event, .. } => {

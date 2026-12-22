@@ -32,7 +32,7 @@ impl CameraPublisher {
             capture = crate::syscamera::start(key, source.clone(), quality, fatal_tx) => capture?,
             _ = async {
                 loop {
-                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    gromi_rt::time::sleep(std::time::Duration::from_millis(100)).await;
                     let s = state.read();
                     if s.voice_session_epoch != epoch || !s.camera.wanted() { break; }
                 }
@@ -287,7 +287,7 @@ mod tests {
                         buffer,
                     });
                 }
-                tokio::time::sleep(Duration::from_millis(33)).await;
+                gromi_rt::time::sleep(Duration::from_millis(33)).await;
             }
         };
         for _ in 0..4 {
@@ -350,7 +350,7 @@ mod tests {
             match std::fs::remove_dir_all(&dir) {
                 Ok(()) => break,
                 Err(e) if attempt == 19 => panic!("SFU cleanup failed: {e}"),
-                Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+                Err(_) => gromi_rt::time::sleep(Duration::from_millis(100)).await,
             }
         }
         eprintln!("Encrypted native camera and screen decoded; each survived stopping the other.");

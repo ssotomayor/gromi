@@ -1,5 +1,6 @@
+use gromi_rt::clock::Instant;
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tokio::sync::broadcast;
 
@@ -231,7 +232,7 @@ impl Senders {
                             return Delivery::Accepted;
                         }
                         if attempt == 0 {
-                            tokio::time::sleep(Duration::from_secs(2)).await;
+                            gromi_rt::time::sleep(Duration::from_secs(2)).await;
                         }
                     }
                     Delivery::Failed
@@ -260,7 +261,7 @@ async fn retry_dm<F: Future<Output = Delivery>>(
     }
     for delay in [0, 2, 6] {
         if delay != 0 {
-            tokio::time::sleep(Duration::from_secs(delay)).await;
+            gromi_rt::time::sleep(Duration::from_secs(delay)).await;
         }
         if attempt().await == Delivery::Accepted {
             return Delivery::Accepted;
@@ -279,7 +280,7 @@ async fn await_answers(
         return Delivery::Failed;
     }
     let mut rejected = HashSet::new();
-    let deadline = tokio::time::sleep(deadline);
+    let deadline = gromi_rt::time::sleep(deadline);
     tokio::pin!(deadline);
     loop {
         tokio::select! {
@@ -499,8 +500,8 @@ mod tests {
         });
         let mut routes = Routes::default();
         let mut senders = Senders::new();
-        let mut tick = tokio::time::interval(Duration::from_millis(100));
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut tick = gromi_rt::time::interval(Duration::from_millis(100));
+        tick.set_missed_tick_behavior(gromi_rt::time::MissedTickBehavior::Skip);
         eprintln!(
             "Local encrypted DMs: crypto / scheduled wait / relay+recipient decrypt / total (ms); excludes UI, disk and Internet"
         );
@@ -532,7 +533,7 @@ mod tests {
                 }
             }
             let scheduled = start.elapsed();
-            let result = tokio::time::timeout(
+            let result = gromi_rt::time::timeout(
                 Duration::from_secs(5),
                 senders.publish(theirs, vec![url.clone()]),
             )
@@ -562,7 +563,7 @@ mod tests {
         let task = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
             let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
-            tokio::time::sleep(delay).await;
+            gromi_rt::time::sleep(delay).await;
             while let Some(Ok(tokio_tungstenite::tungstenite::Message::Text(raw))) =
                 socket.next().await
             {

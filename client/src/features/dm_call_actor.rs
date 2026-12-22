@@ -1,5 +1,6 @@
+use gromi_rt::clock::Instant;
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use libwebrtc::{
     media_stream_track::MediaStreamTrack,
@@ -123,8 +124,8 @@ pub fn spawn_service(
             session: None,
             finished: HashMap::new(),
         };
-        let mut tick = tokio::time::interval(Duration::from_millis(150));
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut tick = gromi_rt::time::interval(Duration::from_millis(150));
+        tick.set_missed_tick_behavior(gromi_rt::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
                 command = rx.recv() => match command {
@@ -626,7 +627,7 @@ impl Actor {
         });
         let tx = self.tx.clone();
         Ok(crate::service_task::spawn(async move {
-            let result = tokio::time::timeout(
+            let result = gromi_rt::time::timeout(
                 Duration::from_secs(20),
                 local_description(&connection, offer),
             )
@@ -824,9 +825,9 @@ async fn local_description(
         .await
         .map_err(|e| e.to_string())?;
     // An unreachable STUN server must not prevent trying already collected routes.
-    let complete = tokio::time::timeout(Duration::from_secs(10), async {
+    let complete = gromi_rt::time::timeout(Duration::from_secs(10), async {
         while peer.ice_gathering_state() != IceGatheringState::Complete {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            gromi_rt::time::sleep(Duration::from_millis(50)).await;
         }
     })
     .await

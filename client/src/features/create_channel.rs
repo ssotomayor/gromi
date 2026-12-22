@@ -111,7 +111,7 @@ pub fn CreateChannelDialog(guild_id: Id, on_close: EventHandler<()>) -> Element 
             }));
             gateway.send(message);
             spawn(async move {
-                tokio::time::sleep(PATIENCE).await;
+                gromi_rt::time::sleep(PATIENCE).await;
                 if waiting.peek().is_some() {
                     waiting.set(None);
                     error.set(Some(crate::i18n::text(

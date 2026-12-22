@@ -480,7 +480,7 @@ pub struct AppState {
     pub channel_access_open: Option<Id>,
     /// A locked voice channel we were just kept out of, for its notice.
     pub locked_channel: Option<Id>,
-    pub typing: HashMap<Id, HashMap<String, (String, std::time::Instant)>>,
+    pub typing: HashMap<Id, HashMap<String, (String, gromi_rt::clock::Instant)>>,
     pub notify_tick: u64,
     /// Its own counter, so a DM can have its own sound. A channel message and
     /// somebody messaging you directly are not the same event.
@@ -557,7 +557,7 @@ pub struct AppState {
     /// at the root (trap 22), so it cannot sit beside the button in the DOM.
     pub soundboard_anchor: (f64, f64),
     /// Who pressed what, for the few seconds a voice row shows it.
-    pub recent_sounds: HashMap<String, (String, std::time::Instant)>,
+    pub recent_sounds: HashMap<String, (String, gromi_rt::clock::Instant)>,
     pub voice_menu: Option<VoiceMenu>,
     pub stream_has_audio: crate::stream_audio::Presence,
     pub media_undecryptable: bool,
@@ -593,7 +593,7 @@ pub struct AppState {
     pub emoji_images: crate::media_cache::MediaCache,
     /// Address → when it was last asked for. A request the server dropped,
     /// throttled or cut for size is asked again once this is old enough.
-    pub emoji_requested: HashMap<String, std::time::Instant>,
+    pub emoji_requested: HashMap<String, gromi_rt::clock::Instant>,
     pub roles: HashMap<Id, Vec<Role>>,
     pub bans: HashMap<Id, Vec<User>>,
     pub ban_next: HashMap<Id, String>,
@@ -3123,7 +3123,7 @@ mod tests {
                 soundboard_open = true => |v| !*v;
                 soundboard_adjusting = true => |v| !*v;
                 soundboard_anchor = (1.0, 2.0) => |v| *v == (0.0, 0.0);
-                recent_sounds = HashMap::from([(peer.to_string(), ("horn".to_string(), std::time::Instant::now()))]) => |v| v.is_empty();
+                recent_sounds = HashMap::from([(peer.to_string(), ("horn".to_string(), gromi_rt::clock::Instant::now()))]) => |v| v.is_empty();
                 voice_menu = Some(VoiceMenu { pubkey: peer.into(), name: "Peer".into(), x: 1.0, y: 1.0 }) => |v| v.is_none();
                 stream_has_audio = presence => |v| !v.contains(peer);
                 media_undecryptable = true => |v| !*v;
@@ -3165,7 +3165,7 @@ mod tests {
                 guild_emojis = HashMap::from([(guild, Vec::new())]) => |v| v.is_empty();
                 guild_sounds = HashMap::from([(guild, Vec::new())]) => |v| v.is_empty();
                 emoji_images = emoji => |v| v.get("a.png").is_none();
-                emoji_requested = HashMap::from([("a.png".to_string(), std::time::Instant::now())]) => |v| v.is_empty();
+                emoji_requested = HashMap::from([("a.png".to_string(), gromi_rt::clock::Instant::now())]) => |v| v.is_empty();
                 roles = HashMap::from([(guild, Vec::new())]) => |v| v.is_empty();
                 ban_next = HashMap::from([(guild, String::new())]) => |v| v.is_empty();
                 bans = HashMap::from([(guild, Vec::new())]) => |v| v.is_empty();

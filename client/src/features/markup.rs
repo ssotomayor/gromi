@@ -218,7 +218,7 @@ mod tests {
     #[test]
     fn ordinary_paragraphs_keep_a_bounded_dom_when_opening_a_chat() {
         let line = "ordinary chat text ".repeat(200);
-        let started = std::time::Instant::now();
+        let started = gromi_rt::clock::Instant::now();
         let mut dom = VirtualDom::new_with_props(
             |text: String| rsx! { PlainRun { text, guild_id: None, extra: Vec::new(), mentions: Vec::new() } },
             format!("{line}\nsecond line"),

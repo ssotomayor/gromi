@@ -1912,7 +1912,7 @@ pub(crate) fn voice(s: &AppState) -> Voice {
 pub(crate) fn voice_occupants(
     s: &AppState,
     channel_id: Id,
-    now: std::time::Instant,
+    now: gromi_rt::clock::Instant,
 ) -> Vec<VoiceOccupant> {
     let Some(channel) = s.channels.iter().find(|c| c.id == channel_id) else {
         return Vec::new();
@@ -2054,7 +2054,10 @@ pub(crate) fn gif(g: crate::giphy::Gif) -> Gif {
 }
 
 /// Every occupant of every voice channel held, channel by channel in guild order.
-pub(crate) fn all_voice_occupants(s: &AppState, now: std::time::Instant) -> Vec<VoiceOccupant> {
+pub(crate) fn all_voice_occupants(
+    s: &AppState,
+    now: gromi_rt::clock::Instant,
+) -> Vec<VoiceOccupant> {
     let mut voice: Vec<&crate::protocol::Channel> = s
         .channels
         .iter()
@@ -2354,7 +2357,7 @@ mod tests {
     fn occupants_are_only_of_a_channel_we_hold_and_health_only_of_our_own_call() {
         let (mut s, guild, channel) = in_voice();
         assert!(
-            voice_occupants(&s, Id::new_v4(), std::time::Instant::now()).is_empty(),
+            voice_occupants(&s, Id::new_v4(), gromi_rt::clock::Instant::now()).is_empty(),
             "trap 30"
         );
         s.screen_shares.insert(channel, vec!["peer".into()]);
@@ -2370,7 +2373,7 @@ mod tests {
             }))
             .unwrap(),
         );
-        let list = voice_occupants(&s, channel, std::time::Instant::now());
+        let list = voice_occupants(&s, channel, gromi_rt::clock::Instant::now());
         assert_eq!(list.len(), 2);
         let peer = list.iter().find(|o| o.pubkey == "peer").unwrap();
         assert_eq!(peer.name, "Pat");
@@ -2384,7 +2387,7 @@ mod tests {
         assert!(peer.stats.is_none() && !peer.can_disconnect);
         s.voice_stats
             .insert("peer".into(), crate::state::TrackStats::Unavailable);
-        let list = voice_occupants(&s, channel, std::time::Instant::now());
+        let list = voice_occupants(&s, channel, gromi_rt::clock::Instant::now());
         let peer = list.iter().find(|o| o.pubkey == "peer").unwrap();
         assert_eq!(
             peer.stats,
@@ -2396,13 +2399,13 @@ mod tests {
         );
 
         s.voice.force(crate::state::CallState::Connected(channel));
-        let list = voice_occupants(&s, channel, std::time::Instant::now());
+        let list = voice_occupants(&s, channel, gromi_rt::clock::Instant::now());
         let peer = list.iter().find(|o| o.pubkey == "peer").unwrap();
         assert_eq!(peer.health, Some(Health::Good));
         assert!(peer.speaking, "in my call, talking lights the ring");
 
         s.user_muted.insert("peer".into());
-        let list = voice_occupants(&s, channel, std::time::Instant::now());
+        let list = voice_occupants(&s, channel, gromi_rt::clock::Instant::now());
         let peer = list.iter().find(|o| o.pubkey == "peer").unwrap();
         assert!(!peer.speaking, "nor for someone I muted");
     }
@@ -2953,7 +2956,7 @@ mod tests {
     #[test]
     fn occupants_say_what_i_watch_and_the_sound_they_just_played() {
         let (mut s, _, channel) = in_voice();
-        let now = std::time::Instant::now();
+        let now = gromi_rt::clock::Instant::now();
         s.recent_sounds
             .insert("peer".into(), ("airhorn".into(), now));
         s.cameras_watching.insert("peer".into());

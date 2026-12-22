@@ -117,7 +117,7 @@ pub(crate) async fn prepare_invitation(
 ) -> io::Result<(ClosingEndpoint, String)> {
     let endpoint = endpoint().await?;
     // The DM contains a snapshot of the routes. A relay learned later cannot update it.
-    if tokio::time::timeout(Duration::from_secs(12), endpoint.online())
+    if gromi_rt::time::timeout(Duration::from_secs(12), endpoint.online())
         .await
         .is_err()
     {
@@ -164,13 +164,13 @@ pub(crate) async fn serve(
     mut waiting: impl FnMut(),
 ) -> io::Result<()> {
     let expired = || io::Error::other("The invitation expired. Send the file again.");
-    let mut deadline = tokio::time::Instant::now() + Duration::from_secs(600);
+    let mut deadline = gromi_rt::time::Instant::now() + Duration::from_secs(600);
     loop {
-        let incoming = tokio::time::timeout_at(deadline, endpoint.accept())
+        let incoming = gromi_rt::time::timeout_at(deadline, endpoint.accept())
             .await
             .map_err(|_| expired())?
             .ok_or_else(|| io::Error::other(transfer_error(io::ErrorKind::AddrNotAvailable)))?;
-        let connection = match tokio::time::timeout_at(deadline, incoming)
+        let connection = match gromi_rt::time::timeout_at(deadline, incoming)
             .await
             .map_err(|_| expired())?
         {
@@ -187,14 +187,14 @@ pub(crate) async fn serve(
         })
         .await;
         if authorized {
-            deadline = tokio::time::Instant::now() + Duration::from_secs(600);
+            deadline = gromi_rt::time::Instant::now() + Duration::from_secs(600);
         }
         match result {
             Ok(()) => return Ok(()),
             Err(error) if authorized && !retryable(error.kind()) => {
                 return Err(io::Error::other(transfer_error(error.kind())));
             }
-            Err(error) if tokio::time::Instant::now() < deadline => {
+            Err(error) if gromi_rt::time::Instant::now() < deadline => {
                 waiting();
                 tracing::debug!(%error, "file transfer may be resumed");
             }
@@ -255,7 +255,7 @@ async fn retry_download(
         };
         tracing::debug!(kind = ?error.kind(), seconds, "retrying direct download");
         retrying();
-        tokio::time::sleep(Duration::from_secs(seconds)).await;
+        gromi_rt::time::sleep(Duration::from_secs(seconds)).await;
     }
 }
 
@@ -271,7 +271,7 @@ async fn receive_once(
         file.set_len(length - length % block).await?;
     }
     let endpoint = endpoint().await?;
-    let connection = tokio::time::timeout(
+    let connection = gromi_rt::time::timeout(
         Duration::from_secs(20),
         endpoint.connect(invite.endpoint.clone(), ALPN),
     )
@@ -297,7 +297,7 @@ pub async fn send(
     progress: impl FnMut(u64),
 ) -> io::Result<()> {
     check_protocol(connection)?;
-    let (send, recv) = tokio::time::timeout(Duration::from_secs(15), connection.accept_bi())
+    let (send, recv) = gromi_rt::time::timeout(Duration::from_secs(15), connection.accept_bi())
         .await?
         .map_err(io::Error::other)?;
     send_stream(&mut tokio::io::join(recv, send), offer, source, progress).await
@@ -342,7 +342,7 @@ async fn send_stream(
 ) -> io::Result<()> {
     let mut id = [0; 16];
     let mut prefix = [0; 32];
-    let offset = tokio::time::timeout(Duration::from_secs(15), async {
+    let offset = gromi_rt::time::timeout(Duration::from_secs(15), async {
         stream.read_exact(&mut id).await?;
         let offset = stream.read_u64().await?;
         stream.read_exact(&mut prefix).await?;
@@ -635,7 +635,7 @@ mod tests {
 
     #[tokio::test]
     async fn resumes_a_partial_file_over_iroh() {
-        tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        gromi_rt::time::timeout(std::time::Duration::from_secs(15), async {
             let dir = tempfile::tempdir().unwrap();
             let mut payload = vec![0x5a; BLOCK_BYTES];
             if std::env::var_os("GROMI_DM_TRANSFER_BENCH").is_some() {
@@ -680,7 +680,7 @@ mod tests {
                     .kind(),
                 io::ErrorKind::PermissionDenied
             );
-            let started = std::time::Instant::now();
+            let started = gromi_rt::clock::Instant::now();
             let mut progress = Vec::new();
             let (sent, received) = tokio::join!(
                 send(&incoming, offer, &mut source, |_| {}),

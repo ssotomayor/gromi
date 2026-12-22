@@ -1,7 +1,7 @@
 //! The update dialog's state machine and words, shared by the Dioxus panel and the FFI.
 
+use gromi_rt::clock::SystemTime;
 use std::path::PathBuf;
-use std::time::SystemTime;
 
 use crate::version::{CheckResult, Update};
 

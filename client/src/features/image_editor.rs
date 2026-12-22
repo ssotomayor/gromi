@@ -71,7 +71,7 @@ mod tests {
                 }) {
                     break id;
                 }
-                tokio::time::timeout(std::time::Duration::from_secs(5), dom.wait_for_work())
+                gromi_rt::time::timeout(std::time::Duration::from_secs(5), dom.wait_for_work())
                     .await
                     .unwrap();
                 edits.extend(dom.render_checked().edits);
@@ -125,7 +125,7 @@ mod tests {
             dom.runtime()
                 .handle_event("click", Event::new(click, true), apply);
             while output.borrow().is_none() {
-                tokio::time::timeout(std::time::Duration::from_secs(5), dom.wait_for_work())
+                gromi_rt::time::timeout(std::time::Duration::from_secs(5), dom.wait_for_work())
                     .await
                     .unwrap();
                 dom.render_checked();

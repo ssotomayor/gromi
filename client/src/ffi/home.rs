@@ -202,7 +202,7 @@ pub(super) fn resume_once(inner: &Rc<Inner>) {
     let generation = inner.generation.get();
     let weak = Rc::downgrade(inner);
     tokio::task::spawn_local(async move {
-        tokio::time::sleep(crate::session::RESUME_SETTLE).await;
+        gromi_rt::time::sleep(crate::session::RESUME_SETTLE).await;
         let held = weak
             .upgrade()
             .is_some_and(|i| i.generation.get() == generation && i.session.borrow().is_some());
