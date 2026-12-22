@@ -75,6 +75,44 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn failed_notice_does_not_consume_the_run() {
+    use gromi_server::protocol::{ClientMessage, EventDraft};
+    let f = Fixture::new().await;
+    let now = chrono::Utc::now();
+    f.state
+        .handle_event_command(
+            &f.owner,
+            ClientMessage::SaveGuildEvent {
+                guild_id: f.guild.id,
+                event_id: None,
+                draft: EventDraft {
+                    name: "Retry".into(),
+                    starts_at: now - chrono::Duration::minutes(1),
+                    ends_at: now + chrono::Duration::hours(1),
+                    description: String::new(),
+                    channel_id: None,
+                    repeat: Default::default(),
+                    cover: None,
+                    all_day: false,
+                },
+            },
+        )
+        .await
+        .unwrap();
+    f.fail("INSERT", "messages").await;
+    f.state.announce_events().await;
+    assert_eq!(f.state.store.announceable_events().await.unwrap()[0].1, 0);
+    f.recover().await;
+    f.state.announce_events().await;
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM messages WHERE event_notice IS NOT NULL")
+            .fetch_one(&f.faults)
+            .await
+            .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[tokio::test]
 async fn failed_message_is_refused_and_retry_survives_restart() {
     let f = Fixture::new().await;
     let channel = f

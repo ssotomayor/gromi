@@ -1643,6 +1643,22 @@ fn apply_ready(
     s.server_progressive_image_uploads = progressive_image_uploads;
     s.server_media_token_refresh = media_token_refresh;
     s.server_mobile_presence_updates = mobile_presence_updates;
+    if !s.guilds.is_empty() {
+        let joined: std::collections::HashSet<_> = guilds.iter().map(|g| g.id).collect();
+        for old in std::mem::take(&mut s.guilds) {
+            if !joined.contains(&old.id) {
+                forget_guild(s, old.id);
+            }
+        }
+    }
+    if !s.channels.is_empty() {
+        let visible: std::collections::HashSet<_> = channels.iter().map(|c| c.id).collect();
+        for old in std::mem::take(&mut s.channels) {
+            if !visible.contains(&old.id) {
+                forget_channel(s, old.id);
+            }
+        }
+    }
     s.guilds = guilds;
     s.channels = channels;
     s.members = members;
@@ -1754,11 +1770,20 @@ fn apply_ready(
         .or_else(|| asked.filter(|id| s.guilds.iter().any(|g| g.id == *id)))
         .or_else(|| default_guild.filter(|id| s.guilds.iter().any(|g| g.id == *id)))
         .or_else(|| s.guilds.first().map(|g| g.id));
+    let refresh_events =
+        chosen.filter(|id| recovering && events && s.guild_events.contains_key(id));
+    s.guild_events.clear();
+    if let Some(guild_id) = refresh_events
+        && tx
+            .send(ClientMessage::FetchGuildEvents { guild_id })
+            .is_ok()
+    {
+        s.guild_events.insert(guild_id, Vec::new());
+    }
+    s.selected_guild = chosen;
     if selected_dm {
-        s.selected_guild = chosen;
         s.selected_channel = selected_channel;
     } else if let Some(first) = chosen {
-        s.selected_guild = Some(first);
         let chan = selected_channel
             .filter(|id| {
                 recovering
@@ -1775,6 +1800,8 @@ fn apply_ready(
                 before_ms: None,
             });
         }
+    } else {
+        s.selected_channel = None;
     }
     s.prune_read_marks();
     s.note_latest_messages(latest_messages);
@@ -1784,6 +1811,52 @@ fn apply_ready(
     if let Some(join_msg) = s.rejoin_left_call(chrono::Utc::now().timestamp_millis()) {
         let _ = tx.send(join_msg);
     }
+}
+
+fn forget_guild(s: &mut AppState, id: Id) {
+    s.roles.remove(&id);
+    s.bans.remove(&id);
+    s.ban_next.remove(&id);
+    s.invites.remove(&id);
+    s.integrations.remove(&id);
+    s.guild_events.remove(&id);
+    s.guild_emojis.remove(&id);
+    s.guild_stickers.remove(&id);
+    s.guild_sounds.remove(&id);
+    s.guild_activities.remove(&id);
+    s.guild_blocklists.remove(&id);
+}
+
+fn forget_channel(s: &mut AppState, id: Id) {
+    if let Some(messages) = s.messages.remove(&id) {
+        for message in messages {
+            s.pending_edits.remove(&message.id);
+        }
+    }
+    s.history_loaded.remove(&id);
+    s.channel_unread.remove(&id);
+    s.channel_mentions.remove(&id);
+    s.channel_latest.remove(&id);
+    s.typing.remove(&id);
+    s.screen_shares.remove(&id);
+    s.activity_instances.remove(&id);
+    s.command_notes.retain(|note| note.channel_id != id);
+    if s.message_search
+        .as_ref()
+        .is_some_and(|(cid, ..)| *cid == id)
+    {
+        s.message_search = None;
+    }
+    if s.replying_to
+        .as_ref()
+        .is_some_and(|reply| reply.channel_id == id)
+    {
+        s.replying_to = None;
+    }
+    s.message_jump = s.message_jump.filter(|(cid, ..)| *cid != id);
+    s.unread_from = s.unread_from.filter(|(cid, _)| *cid != id);
+    s.locked_channel = s.locked_channel.filter(|cid| *cid != id);
+    s.channel_access_open = s.channel_access_open.filter(|cid| *cid != id);
 }
 
 pub(crate) fn apply(
@@ -1958,20 +2031,17 @@ pub(crate) fn apply(
                 .collect();
             s.channels.retain(|c| c.guild_id != guild_id);
             s.members.retain(|m| m.guild_id != guild_id);
-            s.roles.remove(&guild_id);
-            s.bans.remove(&guild_id);
-            s.ban_next.remove(&guild_id);
-            s.invites.remove(&guild_id);
-            s.integrations.remove(&guild_id);
-            for cid in &removed {
-                s.messages.remove(cid);
-                s.history_loaded.remove(cid);
-                s.channel_unread.remove(cid);
-                s.channel_mentions.remove(cid);
+            forget_guild(&mut s, guild_id);
+            s.voice_states.retain(|v| v.guild_id != guild_id);
+            for cid in removed {
+                forget_channel(&mut s, cid);
             }
             if s.selected_guild == Some(guild_id) {
                 let next = s.guilds.first().map(|g| g.id);
                 s.selected_guild = next;
+                if s.dm_mode {
+                    return;
+                }
                 s.selected_channel = next.and_then(|gid| s.default_channel_of(gid));
                 if let Some(channel_id) = s.selected_channel
                     && !s.history_loaded.contains(&channel_id)
@@ -2392,12 +2462,7 @@ pub(crate) fn apply(
             channel_id,
         } => {
             s.channels.retain(|c| c.id != channel_id);
-            s.channel_unread.remove(&channel_id);
-            s.channel_mentions.remove(&channel_id);
-            s.messages.remove(&channel_id);
-            s.history_loaded.remove(&channel_id);
-            s.typing.remove(&channel_id);
-            s.screen_shares.remove(&channel_id);
+            forget_channel(&mut s, channel_id);
             if s.selected_channel == Some(channel_id) {
                 let next = s.default_channel_of(guild_id);
                 s.selected_channel = next;
@@ -3286,6 +3351,60 @@ mod tests {
     }
 
     #[test]
+    fn leaving_a_guild_forgets_channel_data_without_switching_away_from_a_dm() {
+        fn harness() -> Element {
+            let mut state = use_signal(AppState::empty);
+            use_hook(move || {
+                let guild = Id::new_v4();
+                let channel = Id::new_v4();
+                let dm = Id::new_v4();
+                {
+                    let mut s = state.write();
+                    s.channels.push(
+                        serde_json::from_value(serde_json::json!({
+                            "id": channel, "guild_id": guild, "name": "chat", "kind": "text"
+                        }))
+                        .unwrap(),
+                    );
+                    s.selected_guild = Some(guild);
+                    s.selected_channel = Some(dm);
+                    s.dm_mode = true;
+                    s.dms.push(crate::state::DmInfo {
+                        channel_id: dm,
+                        other_pubkey: "ab".repeat(32),
+                    });
+                    s.messages.insert(dm, vec![]);
+                    s.guild_events.insert(guild, vec![]);
+                    s.channel_latest.insert(channel, 42);
+                    s.message_search = Some((channel, Id::new_v4(), vec![]));
+                    s.message_jump = Some((channel, Id::new_v4(), 42));
+                    s.screen_shares.insert(channel, vec!["peer".into()]);
+                }
+                let (tx, mut rx) = unbounded_channel();
+                let (voice_tx, _) = unbounded_channel();
+                apply(
+                    &mut state,
+                    ServerMessage::GuildDelete { guild_id: guild },
+                    &tx,
+                    &voice_tx,
+                );
+                let s = state.peek();
+                assert_eq!(s.selected_channel, Some(dm));
+                assert!(s.messages.contains_key(&dm));
+                assert!(s.selected_guild.is_none());
+                assert!(s.guild_events.is_empty());
+                assert!(s.channel_latest.is_empty());
+                assert!(s.message_search.is_none() && s.message_jump.is_none());
+                assert!(s.screen_shares.is_empty());
+                assert!(rx.try_recv().is_err());
+            });
+            rsx! {}
+        }
+        let mut dom = VirtualDom::new(harness);
+        dom.rebuild_checked();
+    }
+
+    #[test]
     fn guild_hub_observes_empty_catalogs_and_repeated_join_confirmations() {
         fn harness() -> Element {
             let mut state = use_signal(AppState::empty);
@@ -3350,6 +3469,23 @@ mod tests {
                 {
                     let mut s = state.write();
                     s.server_chat_tools = true;
+                    let lost = Id::new_v4();
+                    let removed = Id::new_v4();
+                    s.guilds.push(
+                        serde_json::from_value(serde_json::json!({
+                            "id": lost, "name": "Old"
+                        }))
+                        .unwrap(),
+                    );
+                    s.channels.push(
+                        serde_json::from_value(serde_json::json!({
+                            "id": removed, "guild_id": lost, "name": "chat", "kind": "text"
+                        }))
+                        .unwrap(),
+                    );
+                    s.selected_guild = Some(lost);
+                    s.guild_stickers.insert(lost, vec![]);
+                    s.message_search = Some((removed, Id::new_v4(), vec![]));
                     s.dm_mode = true;
                     s.selected_channel = Some(channel);
                     s.dms.push(crate::state::DmInfo {
@@ -3412,6 +3548,9 @@ mod tests {
                 let s = state.peek();
                 assert_eq!(s.status, ConnectionStatus::Ready);
                 assert!(!s.server_chat_tools);
+                assert!(s.selected_guild.is_none());
+                assert!(s.guild_stickers.is_empty());
+                assert!(s.message_search.is_none());
                 assert!(s.dm_mode);
                 assert_eq!(s.selected_channel, Some(channel));
                 assert_eq!(s.messages[&channel][0].id, message_id);
@@ -3435,6 +3574,7 @@ mod tests {
                 assert_eq!(state.peek().selected_channel, Some(channel));
                 apply_ready(&mut state.write(), ready, false, &tx, &voice_tx);
                 assert!(!state.peek().dm_mode, "a first Ready opens the server");
+                assert!(state.peek().selected_channel.is_none());
             });
             rsx! {}
         }

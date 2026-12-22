@@ -2727,6 +2727,7 @@ pub(crate) async fn handle_connection_with_route<S>(
                                     to.push(vs.user_pubkey.clone());
                                     send_voice_state(&ctx.state, to, Some(channel_id), vs);
                                 }
+                                ctx.state.share_events(guild_id).await;
                             }
                             Err(e) => {
                                 let _ = send(&mut ws_tx, &ServerMessage::Error { message: e }).await;

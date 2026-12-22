@@ -715,7 +715,7 @@ pub(crate) fn process_dirs() -> Option<Dirs> {
 }
 
 /// Held by a test that reads the platform's folders while a core may set the process's.
-#[cfg(test)]
+#[cfg(all(test, feature = "ffi"))]
 pub(crate) static PROCESS_DIRS_IN_USE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn overridden() -> Option<Dirs> {
@@ -828,10 +828,11 @@ pub fn set_identities_dir(dir: Option<&Path>) -> Result<(), String> {
 }
 
 pub fn truncate_pubkey(pubkey: &str) -> String {
-    if pubkey.len() <= 12 {
-        return pubkey.to_string();
+    let mut chars = pubkey.char_indices();
+    match (chars.nth(8), chars.nth_back(3)) {
+        (Some((end, _)), Some((start, _))) => format!("{}…{}", &pubkey[..end], &pubkey[start..]),
+        _ => pubkey.to_string(),
     }
-    format!("{}…{}", &pubkey[..8], &pubkey[pubkey.len() - 4..])
 }
 
 pub fn pubkey_from_input(raw: &str) -> Result<String, String> {
@@ -1416,6 +1417,13 @@ mod pubkey_input_tests {
 mod tests {
     use super::*;
     use secp256k1::XOnlyPublicKey;
+
+    #[test]
+    fn shortened_identifiers_keep_whole_characters() {
+        assert_eq!(truncate_pubkey("1234567ñ🙂終abc"), "1234567ñ…終abc");
+        assert_eq!(truncate_pubkey("1234567ñ終abc"), "1234567ñ終abc");
+        assert_eq!(truncate_pubkey("123456789abcd"), "12345678…abcd");
+    }
 
     #[test]
     fn create_and_restore_phrase_yield_same_pubkey() {

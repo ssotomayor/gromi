@@ -115,10 +115,18 @@ impl AppState {
 
     /// An event names its host channel, so it goes only where that channel does (trap 30).
     fn event_seen_by(&self, event: &GuildEvent, pubkey: &str) -> bool {
-        event
-            .channel_id
-            .and_then(|c| self.channel(c))
-            .is_none_or(|channel| self.can_see_channel(pubkey, &channel))
+        let Some(id) = event.channel_id else {
+            return true;
+        };
+        match self.channel(id) {
+            Some(channel) => {
+                channel.guild_id == event.guild_id && self.can_see_channel(pubkey, &channel)
+            }
+            // Only channel managers could see every possible host before its deletion.
+            None => self
+                .effective_permissions(event.guild_id, pubkey)
+                .contains(&Permission::ManageChannels),
+        }
     }
 
     fn events_seen_by(&self, events: Vec<GuildEvent>, pubkey: &str) -> Vec<GuildEvent> {
@@ -174,23 +182,18 @@ impl AppState {
     }
 
     async fn announce(&self, event: &GuildEvent, run_start_ms: i64) -> Result<(), String> {
-        let host = event.channel_id.and_then(|c| self.channel(c));
-        // A hidden host would be named to everyone in a text channel.
-        if host.as_ref().is_some_and(|c| c.is_hidden()) {
-            return Ok(());
-        }
+        let _write = self.durable_writes.lock().await;
+        let host = match event.channel_id {
+            None => None,
+            Some(id) => match self.channel(id) {
+                Some(c) if c.guild_id == event.guild_id && !c.is_hidden() => Some(c),
+                _ => return Ok(()),
+            },
+        };
         let notice_channel = host
-            .filter(|c| c.kind == ChannelKind::Text && c.guild_id == event.guild_id)
+            .filter(|c| c.kind == ChannelKind::Text)
             .or_else(|| self.first_text_channel(event.guild_id))
             .ok_or("no text channel to post in")?;
-        let _write = self.durable_writes.lock().await;
-        // Recorded first: a lost notice is better than one repeated every tick.
-        if !durable(
-            self.store.set_event_announced(event.id, run_start_ms).await,
-            "event announce",
-        )? {
-            return Ok(());
-        }
         // The guild posts it, as a level-up: under the creator's key it read as theirs.
         let author = User {
             pubkey: String::new(),
@@ -221,8 +224,14 @@ impl AppState {
             created_at: Utc::now(),
             edited_at: None,
         };
-        durable(self.store.insert_message(&message).await, "event notice")?;
-        drop(_write);
+        if !durable(
+            self.store
+                .post_event_notice(event, run_start_ms, &message)
+                .await,
+            "event notice",
+        )? {
+            return Ok(());
+        }
         self.deliver(
             self.guild_member_pubkeys(event.guild_id),
             ServerMessage::MessageCreate(message),

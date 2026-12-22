@@ -404,13 +404,14 @@ fn install_panic_hook() {
 }
 
 fn default_filter() -> tracing_subscriber::EnvFilter {
-    use tracing_subscriber::EnvFilter;
-    EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-        EnvFilter::new(format!(
-            "warn,{}=info,gromi=info,Gromi=info,gromi_server=info,dioxus_desktop=info",
-            log_crate_root()
-        ))
-    })
+    tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| fallback_filter())
+}
+
+fn fallback_filter() -> tracing_subscriber::EnvFilter {
+    tracing_subscriber::EnvFilter::new(format!(
+        "warn,{}=info,gromi=info,Gromi=info,gromi_server=info,dioxus_desktop=info",
+        log_crate_root()
+    ))
 }
 
 #[cfg(feature = "ui")]
@@ -615,7 +616,7 @@ mod logging_tests {
         let capture = Capture::default();
         let sink = capture.clone();
         let subscriber = tracing_subscriber::fmt()
-            .with_env_filter(super::default_filter())
+            .with_env_filter(super::fallback_filter())
             .with_target(false)
             .with_ansi(false)
             .with_writer(move || sink.clone())
