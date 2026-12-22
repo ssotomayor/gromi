@@ -54,7 +54,14 @@ impl MicrophoneTest {
         if !requested() || !state.peek().audio_settings || in_call(&state.peek()) {
             return Ok(None);
         }
-        let mic = MicCapture::start(input_tx, state, muted, stats, fault_tx)?;
+        let mic = MicCapture::start(
+            CaptureOwner::Monitor,
+            input_tx,
+            state,
+            muted,
+            stats,
+            fault_tx,
+        )?;
         let handle = playback.handle();
         let track = handle.add_track("mic-test".into(), TrackKind::Voice);
         let monitor = tokio::spawn(monitor_loop(processed_rx, handle, track));
@@ -112,10 +119,7 @@ fn devices(state: &AppState) -> (Option<String>, Option<String>, bool) {
 }
 
 fn in_call(state: &AppState) -> bool {
-    matches!(
-        state.voice.phase(),
-        VoicePhase::Connecting | VoicePhase::Connected
-    ) || state.dm_call.is_some()
+    CaptureOwner::call_pending(state)
 }
 
 #[path = "voice_mic_driver.rs"]

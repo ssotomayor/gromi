@@ -116,7 +116,10 @@ impl Audio {
     pub fn update(&mut self, mut state: Store<AppState>) {
         while let Ok(fault) = self.faults_rx.try_recv() {
             match fault {
-                AudioFault::Input => {
+                AudioFault::Input(id) => {
+                    if self.mic.as_ref().is_none_or(|m| m.lease.0 != id) {
+                        continue;
+                    }
                     self.mic = None;
                     self.retry_at = None;
                 }
@@ -147,6 +150,7 @@ impl Audio {
                     || {
                         let faults = self.faults.clone();
                         MicCapture::start(
+                            CaptureOwner::Direct,
                             self.frame_tx.clone(),
                             state,
                             self.muted.clone(),

@@ -117,20 +117,32 @@ async fn root() -> &'static str {
     "gromi-rendezvous. Endpoints: /config, /discover, /resolve/:code, /voice-token, /voice-evict, /control"
 }
 
-async fn config(State(ctx): State<AppCtx>) -> Json<serde_json::Value> {
-    Json(serde_json::json!({
+async fn config(
+    State(ctx): State<AppCtx>,
+    peer: Option<ConnectInfo<SocketAddr>>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if !ctx.registry.limits.config.admit(peer_ip(peer)) {
+        return Err(StatusCode::TOO_MANY_REQUESTS);
+    }
+    Ok(Json(serde_json::json!({
         "relay_url": ctx.config.relay_url,
         "livekit_url": ctx.config.livekit_url,
         "turn_urls": ctx.config.turn.as_ref().map(|t| t.urls().to_vec()),
-    }))
+    })))
 }
 
-async fn discover(State(ctx): State<AppCtx>) -> Json<Vec<DiscoverEntry>> {
+async fn discover(
+    State(ctx): State<AppCtx>,
+    peer: Option<ConnectInfo<SocketAddr>>,
+) -> Result<Json<Vec<DiscoverEntry>>, StatusCode> {
+    if !ctx.registry.limits.discover.admit(peer_ip(peer)) {
+        return Err(StatusCode::TOO_MANY_REQUESTS);
+    }
     let mut entries = ctx.registry.discover();
     for e in &mut entries {
         e.relay_url = ctx.config.relay_url.clone();
     }
-    Json(entries)
+    Ok(Json(entries))
 }
 
 fn peer_ip(peer: Option<ConnectInfo<SocketAddr>>) -> Option<IpAddr> {
@@ -270,6 +282,7 @@ async fn voice_evict(
 
 async fn control(
     ws: WebSocketUpgrade,
+    slot: Option<axum::Extension<Arc<limits::Slot>>>,
     peer: Option<ConnectInfo<SocketAddr>>,
     State(ctx): State<AppCtx>,
 ) -> impl IntoResponse {
@@ -277,15 +290,20 @@ async fn control(
         .max_message_size(CONTROL_FRAME_BYTES)
         .max_frame_size(CONTROL_FRAME_BYTES);
     if !ctx.registry.limits.control.admit(peer_ip(peer)) {
-        return ws.on_upgrade(|socket| {
+        return ws.on_upgrade(move |socket| async move {
+            let _slot = slot;
             relay::refuse(
                 socket,
                 "too many registrations from this address — wait a minute",
             )
+            .await
         });
     }
     let peer = peer_ip(peer);
-    ws.on_upgrade(move |socket| relay::handle_host_control(socket, ctx.registry, ctx.config, peer))
+    ws.on_upgrade(move |socket| async move {
+        let _slot = slot;
+        relay::handle_host_control(socket, ctx.registry, ctx.config, peer).await
+    })
 }
 
 #[cfg(test)]

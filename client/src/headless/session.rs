@@ -218,6 +218,7 @@ struct Memos {
     seen: Memo<Option<Vec<crate::known_servers::KnownGuild>>>,
     named: Memo<Option<String>>,
     origin: Memo<Option<String>>,
+    share: Memo<Option<String>>,
     mention_push: Memo<Option<crate::push::gateway::Live>>,
     attention: Memo<effects::AttentionInputs>,
     mention: Memo<Option<effects::MentionInputs>>,
@@ -303,7 +304,9 @@ impl Effects {
         let seen = effects::seen_guilds(&state.read());
         let named = state.read().server_info.name.clone();
         let origin = state.read().server_origin.clone();
+        let share = state.read().resolved_share.clone();
         let fresh = [
+            memos.share.changed(share.clone()).is_some(),
             memos.seen.changed(seen.clone()).is_some(),
             memos.named.changed(named.clone()).is_some(),
             memos.origin.changed(origin.clone()).is_some(),
@@ -317,6 +320,7 @@ impl Effects {
                 guilds,
                 named,
                 origin,
+                share,
             );
         }
         let live = crate::push::gateway::live(&state.read());

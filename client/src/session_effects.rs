@@ -89,6 +89,7 @@ pub(crate) fn remember_live_server(
     guilds: Vec<KnownGuild>,
     named: Option<String>,
     origin: Option<String>,
+    share: Option<String>,
 ) {
     crate::known_servers::upsert(list, mode.clone(), Some(guilds));
     if let Some(server) = list
@@ -100,6 +101,9 @@ pub(crate) fn remember_live_server(
         }
         if let Some(origin) = origin {
             server.origin = Some(origin);
+        }
+        if matches!(mode, SessionMode::ByCode { .. }) && share.is_some() {
+            server.resolved_share = share;
         }
     }
     crate::known_servers::save(list);

@@ -1549,7 +1549,11 @@ async fn encrypted_screen_media_survives_publisher_reconnects() {
     let (viewer, mut events) = Room::connect(&url, &token("viewer"), options)
         .await
         .unwrap();
-    let counts = Arc::new([AtomicUsize::new(0), AtomicUsize::new(0)]);
+    let counts = Arc::new([
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+    ]);
     let seen = counts.clone();
     let decoder = tokio::spawn(async move {
         let watched = std::collections::HashSet::from(["alice".to_string()]);
@@ -1562,25 +1566,33 @@ async fn encrypted_screen_media_survives_publisher_reconnects() {
                     participant,
                     ..
                 } => {
-                    let selected = publication.source() == TrackSource::Screenshare
-                        || voice_subscriptions::wanted(
-                            publication.source(),
-                            &publication.name(),
-                            &participant.identity().0,
-                            "viewer",
-                            true,
-                            &watched,
-                        );
+                    let selected = matches!(
+                        publication.source(),
+                        TrackSource::Screenshare | TrackSource::Camera
+                    ) || voice_subscriptions::wanted(
+                        publication.source(),
+                        &publication.name(),
+                        &participant.identity().0,
+                        "viewer",
+                        true,
+                        &watched,
+                    );
                     publication.set_subscribed(selected);
                 }
                 RoomEvent::TrackSubscribed {
                     track: RemoteTrack::Video(v),
+                    publication,
                     ..
                 } => {
                     readers.spawn(async move {
+                        let index = if publication.source() == TrackSource::Camera {
+                            2
+                        } else {
+                            0
+                        };
                         let mut frames = NativeVideoStream::new(v.rtc_track());
                         while frames.next().await.is_some() {
-                            seen[0].fetch_add(1, Ordering::Relaxed);
+                            seen[index].fetch_add(1, Ordering::Relaxed);
                         }
                     });
                 }
@@ -1613,6 +1625,26 @@ async fn encrypted_screen_media_survives_publisher_reconnects() {
         true,
     );
     let vt = LocalVideoTrack::create_video_track("screen", RtcVideoSource::Native(screen.clone()));
+    let camera = NativeVideoSource::new(
+        VideoResolution {
+            width: 640,
+            height: 360,
+        },
+        false,
+    );
+    let ct = LocalVideoTrack::create_video_track("camera", RtcVideoSource::Native(camera.clone()));
+    video
+        .local_participant()
+        .publish_track(
+            LocalTrack::Video(ct.clone()),
+            TrackPublishOptions {
+                source: TrackSource::Camera,
+                simulcast: false,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
     let sound = NativeAudioSource::new(AudioSourceOptions::default(), SAMPLE_RATE, CHANNELS, 1000);
     let at =
         LocalAudioTrack::create_audio_track("screen-audio", RtcAudioSource::Native(sound.clone()));
@@ -1648,12 +1680,14 @@ async fn encrypted_screen_media_survives_publisher_reconnects() {
             y.fill(16 + (i % 200) as u8);
             u.fill(128);
             v.fill(128);
-            screen.capture_frame(&VideoFrame {
+            let frame = VideoFrame {
                 rotation: VideoRotation::VideoRotation0,
                 timestamp_us: 0,
                 frame_metadata: None,
                 buffer,
-            });
+            };
+            camera.capture_frame(&frame);
+            screen.capture_frame(&frame);
             tokio::time::sleep(Duration::from_millis(33)).await;
         }
     });
@@ -1681,9 +1715,13 @@ async fn encrypted_screen_media_survives_publisher_reconnects() {
         .await
         .unwrap_or_else(|_| panic!("media stalled after {scenario:?}: {before:?} -> {counts:?}"));
         assert_eq!(viewer.remote_participants().len(), 2);
-        for (publisher, sid) in [(&video, vt.sid()), (&audio, at.sid())] {
+        for (publisher, sid, expected) in [
+            (&video, vt.sid(), 2),
+            (&video, ct.sid(), 2),
+            (&audio, at.sid(), 1),
+        ] {
             let pubs = publisher.local_participant().track_publications();
-            assert_eq!(pubs.len(), 1);
+            assert_eq!(pubs.len(), expected);
             assert_eq!(
                 pubs[&sid].encryption_type(),
                 livekit::e2ee::EncryptionType::Gcm
@@ -1693,6 +1731,14 @@ async fn encrypted_screen_media_survives_publisher_reconnects() {
     video
         .local_participant()
         .unpublish_track(&vt.sid())
+        .await
+        .unwrap();
+    let remaining = video.local_participant().track_publications();
+    assert_eq!(remaining.len(), 1);
+    assert!(remaining.contains_key(&ct.sid()));
+    video
+        .local_participant()
+        .unpublish_track(&ct.sid())
         .await
         .unwrap();
     audio

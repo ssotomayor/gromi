@@ -180,9 +180,14 @@ impl SharePhase {
 
 /// The phase is private so that no caller can write one by hand.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ScreenShare(SharePhase);
+pub struct ScreenShare(SharePhase, u64);
 
 impl ScreenShare {
+    #[cfg(any(target_os = "windows", target_os = "android", target_os = "macos"))]
+    pub(crate) fn request(&self) -> Option<u64> {
+        self.native_target().map(|_| self.1)
+    }
+
     pub fn is_live(&self) -> bool {
         self.0.is_live()
     }
@@ -201,7 +206,12 @@ impl ScreenShare {
 
     /// The only writer of the share. Returns whether anything changed.
     pub fn on(&mut self, event: ShareEvent) -> bool {
-        self.0.on(event)
+        let before = self.native_target();
+        let changed = self.0.on(event);
+        if before != self.native_target() {
+            self.1 = self.1.wrapping_add(1);
+        }
+        changed
     }
 }
 

@@ -329,6 +329,12 @@ impl Outbox {
         self.slots.get(&id).and_then(|slot| mark(slot.track))
     }
 
+    pub fn has_wraps(&self, id: Id) -> bool {
+        self.slots
+            .get(&id)
+            .is_some_and(|slot| matches!(&slot.body, Body::Wrapped { .. }))
+    }
+
     #[cfg(test)]
     pub fn track(&self, id: Id) -> Option<Track> {
         self.slots.get(&id).map(|slot| slot.track)

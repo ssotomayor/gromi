@@ -1068,12 +1068,36 @@ pub struct Job {
     pub image: Descriptor,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum UploadStage {
+    Prepared,
+    PreviewSaved,
+    OriginalSaved,
+    MessageQueued,
+    Retryable,
+    Cancelled,
+}
+
 pub(super) enum UploadEvent {
     Preview(Job),
-    Finished(Result<Job, String>),
+    Finished(Job, Result<(), String>),
 }
 
 impl Job {
+    fn checkpoint(&self) -> UploadStage {
+        if !self.image.url.is_empty() {
+            UploadStage::OriginalSaved
+        } else if self
+            .image
+            .preview
+            .as_ref()
+            .is_some_and(|p| !p.url.is_empty())
+        {
+            UploadStage::PreviewSaved
+        } else {
+            UploadStage::Prepared
+        }
+    }
     fn path(&self, owner: &str) -> Result<PathBuf, String> {
         if uuid::Uuid::parse_str(&self.id).is_err() {
             return Err("Invalid image job.".into());
@@ -1122,6 +1146,9 @@ impl Job {
     ) -> Result<(), String> {
         let owner = event::xonly_hex(secret);
         let path = self.path(&owner)?;
+        if self.checkpoint() == UploadStage::OriginalSaved {
+            return self.save(secret);
+        }
         if let Some(preview) = self.image.preview.as_deref_mut()
             && preview.url.is_empty()
         {
@@ -1129,19 +1156,15 @@ impl Job {
             let bytes = read_pending_blob(&preview_path, preview.size).await?;
             preview.url =
                 upload_with_backups(&self.server, backups, secret, bytes, &preview.hash).await?;
-            self.save(secret)?;
         }
-        if self.image.url.is_empty() {
-            // The same FIFO as completion keeps a fast original from overtaking its preview.
-            if cfg!(feature = "dm-preview-pilot") && self.image.preview.is_some() {
-                let _ = progress.send((self.id.clone(), UploadEvent::Preview(self.clone())));
-            }
-            let bytes = read_pending_blob(&path.with_extension("bin"), self.image.size).await?;
-            self.image.url =
-                upload_with_backups(&self.server, backups, secret, bytes, &self.image.hash).await?;
+        if self.checkpoint() == UploadStage::PreviewSaved {
             self.save(secret)?;
+            let _ = progress.send((self.id.clone(), UploadEvent::Preview(self.clone())));
         }
-        Ok(())
+        let bytes = read_pending_blob(&path.with_extension("bin"), self.image.size).await?;
+        self.image.url =
+            upload_with_backups(&self.server, backups, secret, bytes, &self.image.hash).await?;
+        self.save(secret)
     }
 }
 
@@ -1377,6 +1400,7 @@ fn sweep_pending(directory: &std::path::Path) {
             .and_then(|at| at.elapsed().ok());
         match path.extension().and_then(|ext| ext.to_str()) {
             Some("cancel") if old.is_some_and(|age| age > Duration::from_secs(86400)) => {
+                let _ = std::fs::remove_file(path.with_extension("preview-bin"));
                 let _ = std::fs::remove_file(path.with_extension("json"));
                 let _ = std::fs::remove_file(path.with_extension("bin"));
                 let _ = std::fs::remove_file(path);
@@ -1664,17 +1688,44 @@ impl Queue {
         Some(job)
     }
 
-    pub fn retry(&mut self, key: &str, preferred: Option<&str>) {
-        if self.failed.remove(key)
-            && let Some(server) = preferred
+    pub(super) fn recover(&mut self, job: Job, queued: bool) -> UploadStage {
+        if queued {
+            return UploadStage::MessageQueued;
+        }
+        let stage = job.checkpoint();
+        self.jobs.insert(job.id.clone(), job);
+        stage
+    }
+    fn stage(&self, key: &str) -> UploadStage {
+        if self.failed.contains(key) {
+            return UploadStage::Retryable;
+        }
+        self.jobs
+            .get(key)
+            .map_or(UploadStage::Cancelled, Job::checkpoint)
+    }
+
+    pub fn retry(&mut self, key: &str, preferred: Option<&str>) -> bool {
+        if self.stage(key) != UploadStage::Retryable {
+            return false;
+        }
+        self.failed.remove(key);
+        if let Some(server) = preferred
             && let Some(job) = self.jobs.get_mut(key)
         {
             job.server = server.to_owned();
         }
+        true
     }
 
-    pub fn complete(&mut self, key: &str) {
-        self.tasks.remove(key);
+    pub fn active(&self, key: &str) -> bool {
+        self.tasks.contains_key(key) && self.jobs.contains_key(key)
+    }
+
+    pub fn complete(&mut self, job: Job) {
+        if self.tasks.remove(&job.id).is_some() && self.jobs.contains_key(&job.id) {
+            self.jobs.insert(job.id.clone(), job);
+        }
     }
 
     pub(super) fn pump(
@@ -1727,7 +1778,7 @@ impl Queue {
                     } else {
                         uploaded
                     };
-                    let _ = result.send((key, UploadEvent::Finished(uploaded.map(|()| job))));
+                    let _ = result.send((key, UploadEvent::Finished(job, uploaded)));
                 }),
             );
         }
@@ -2210,6 +2261,32 @@ mod tests {
             PNG
         );
         assert!(load_jobs_from(&directory, &other).is_empty());
+        let mut q = Queue::default();
+        let mut resumed = restored[0].clone();
+        assert_eq!(resumed.checkpoint(), UploadStage::Prepared);
+        let mut preview = resumed.image.clone();
+        preview.url = "https://example.com/preview".into();
+        resumed.image.preview = Some(Box::new(preview));
+        resumed.save_at(&path, &secret).unwrap();
+        assert_eq!(
+            load_jobs_from(&directory, &secret)[0].checkpoint(),
+            UploadStage::PreviewSaved
+        );
+        resumed.image.url = "https://example.com/image".into();
+        resumed.save_at(&path, &secret).unwrap();
+        assert_eq!(
+            load_jobs_from(&directory, &secret)[0].checkpoint(),
+            UploadStage::OriginalSaved
+        );
+        q.jobs.insert(job.id.clone(), resumed.clone());
+        q.failed.insert(job.id.clone());
+        assert_eq!(q.stage(&job.id), UploadStage::Retryable);
+        assert!(q.retry(&job.id, None));
+        assert!(!q.retry(&job.id, None));
+        assert_eq!(q.recover(resumed.clone(), true), UploadStage::MessageQueued);
+        q.jobs.remove(&job.id);
+        q.complete(resumed);
+        assert_eq!(q.stage(&job.id), UploadStage::Cancelled);
         let sealed = std::fs::read_to_string(&path).unwrap();
         assert!(!sealed.contains(&job.image.key));
         std::fs::write(path.with_extension("cancel"), b"").unwrap();
@@ -2275,9 +2352,11 @@ mod tests {
 
     #[test]
     fn equal_or_larger_previews_leave_only_the_original_in_the_job() {
+        #[cfg(feature = "ffi")]
         let _dirs = crate::identity::PROCESS_DIRS_IN_USE
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        let _root = crate::identity::test_config_dir();
         let secret = secp256k1::SecretKey::from_slice(&[31; 32]).unwrap();
         let owner = event::xonly_hex(&secret);
         let peer = event::xonly_hex(&secp256k1::SecretKey::from_slice(&[32; 32]).unwrap());

@@ -338,15 +338,22 @@ pub fn spawn_nostr(
             }
         }
         let (delivery_tx, mut delivery_rx) = unbounded_channel();
-        use super::dm_image::UploadEvent;
+        use super::dm_image::{UploadEvent, UploadStage};
         let (image_tx, mut image_rx) = unbounded_channel::<(String, UploadEvent)>();
         let mut images = super::dm_image::Queue::default();
         for job in tokio::task::spawn_blocking(move || super::dm_image::load_jobs(&secret))
             .await
             .unwrap_or_default()
         {
+            let queued = !job.image.url.is_empty()
+                && image_rumors(&job, &our_pubkey)
+                    .iter()
+                    .all(|r| outbox.has_wraps(message_id(&r.id)));
+            if images.recover(job.clone(), queued) == UploadStage::MessageQueued {
+                job.remove(&our_pubkey);
+                continue;
+            }
             show_image_job(&job, &our_pubkey, &mut state, &mut outbox);
-            images.jobs.insert(job.id.clone(), job);
         }
         take_pushed(&secret, &our_pubkey, &mut state, &mut settings).await;
         // A push to a process still running lands in the inbox too, and a tap
@@ -418,20 +425,22 @@ pub fn spawn_nostr(
                     }
                 }
                 Some((key, result)) = image_rx.recv() => {
-                    if !images.jobs.contains_key(&key) { continue; }
+                    if !images.active(&key) { continue; }
                     let result = match result {
                         UploadEvent::Preview(job) => {
                             dm_preview::publish(&job, PreviewPhase::Uploading, &secret, &routes, &mut senders);
                             images.jobs.insert(key, job);
                             continue;
                         }
-                        UploadEvent::Finished(result) => result,
+                        UploadEvent::Finished(job, result) => {
+                            images.complete(job);
+                            result
+                        }
                     };
-                    images.complete(&key);
                     let result = match result {
-                        Ok(job) => {
-                            images.jobs.insert(key.clone(), job.clone());
-                            queue_image_message(&job, &secret, &our_pubkey, &routes, &mut outbox, &mut state).await
+                        Ok(()) => {
+                            let job = &images.jobs[&key];
+                            queue_image_message(job, &secret, &our_pubkey, &routes, &mut outbox, &mut state).await
                         }
                         Err(error) => Err(error),
                     };
@@ -675,7 +684,7 @@ pub fn spawn_nostr(
                         if change.effect != Effect::Resubmit {
                             request_names(&pool, &state, &our_pubkey, &mut Vec::new());
                         } else if let Some(key) = images.key(message_id) {
-                            images.retry(&key, settings.peek().dm_blob_server.as_deref());
+                            if !images.retry(&key, settings.peek().dm_blob_server.as_deref()) { continue; }
                             if let Some(image) = state.write().dm_images.get_mut(&message_id) { image.retry_upload(); }
                         } else if let Some((key, draft)) = outbox.held(message_id).map(|(key, draft)| (key.to_owned(), draft.clone())) {
                             if draft.emoji.iter().any(|(_, url)| url.starts_with("data:")) {
@@ -1788,9 +1797,12 @@ async fn queue_image_message(
     if !outbox.fits(rumors.len(), 2) {
         return Err("Too many messages await delivery.".into());
     }
+    let wrapped = rumors
+        .iter()
+        .map(|rumor| nip17::wrap_both(secret, &job.peer, rumor, now()))
+        .collect::<Result<Vec<_>, _>>()?;
     let mut inserted = Vec::new();
-    for (index, rumor) in rumors.iter().enumerate() {
-        let (theirs, ours) = nip17::wrap_both(secret, &job.peer, rumor, now())?;
+    for (index, (rumor, (theirs, ours))) in rumors.iter().zip(wrapped).enumerate() {
         let id = message_id(&rumor.id);
         let peer = job.peer.clone();
         let due = routes.ready_at(&job.peer, std::time::Instant::now());
