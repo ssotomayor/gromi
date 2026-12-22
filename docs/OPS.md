@@ -406,7 +406,7 @@ devcontainer up --workspace-folder . --remove-existing-container   # after editi
 | Claude skills, hooks, memory, transcripts | bound from `~/.claude` | credentials are **not** — `claude /login` in the container |
 | `/effort` | fails with `EBUSY` | `~/.claude/settings.json` is a read-only *single-file* bind. `rename()` over a mountpoint is EBUSY whatever the mode, so `:rw` would not help — the `:ro` is what stops the agent disarming its own deny list and guard hook. Use `claude --effort <level>`, or `effortLevel` in `.claude/settings.local.json` |
 | `target/` | named volume | the host's is 50GB of Mach-O |
-| `dx` | pinned to `DIOXUS_CLI_VERSION` in `ci.yml` | bump both, plus the literal in `windows-release.yml` |
+| `dx` | pinned to `DIOXUS_CLI_VERSION` in `ci.yml` | bump both, plus `linux-client.yml`'s and the literal in `windows-release.yml` |
 | Client | compiles, never runs | no display for wry, no audio device, screen capture is Windows/macOS-only |
 | SFU | `LIVEKIT_BUNDLE_SKIP=1`, autospawn off | unset to build a server that embeds one |
 | Site | `cd site && npm run dev` on 3100, `npm run build && npm run preview` on 8787 | the only ports compose publishes to the host, loopback only; recreate the container after editing `.devcontainer/` |
@@ -415,7 +415,7 @@ devcontainer up --workspace-folder . --remove-existing-container   # after editi
 
 | Platform | Published assets |
 |---|---|
-| Linux x86_64 | Server only; AppImage releases paused. Client compilation/tests continue in CI. |
+| Linux x86_64 | Server only; AppImage releases paused (#730). Client compilation/tests continue in CI; `linux-client.yml` builds an AppImage on request — [Testing the Linux client](#testing-the-linux-client). |
 | Windows | Server, client installer and portable ZIP |
 | macOS ARM64 | Server and client DMG |
 | Android ARM64 | Client APK |
@@ -423,6 +423,30 @@ devcontainer up --workspace-folder . --remove-existing-container   # after editi
 Each asset keeps its minisign signature. Existing Linux installations remain usable; the server keeps receiving releases.
 
 `prepare-prerelease` reserves the run's tag at its exact commit before compilation. A queued run already superseded by another push skips publication; reruns reuse a matching tag. The publisher verifies the tag again after signing and rejects missing or changed tags. This avoids requesting extra workflow-write permissions when master advances during a build; failed builds can leave a tag without a release.
+
+## Testing the Linux client
+
+No release carries a Linux client yet (#730). `.github/workflows/linux-client.yml` builds `Gromi-linux-x86_64.AppImage` when asked: label a pull request `linux`, or run the workflow by hand on a branch. The build has no `GROMI_VERSION`, so it calls itself a local build and never updates.
+
+```bash
+gh run download <run id> -n Gromi-linux-x86_64     # or the run page's Artifacts
+chmod +x Gromi-linux-x86_64.AppImage
+./Gromi-linux-x86_64.AppImage --probe               # prints; opens no window
+./Gromi-linux-x86_64.AppImage
+```
+
+| To report | Where |
+|---|---|
+| What the machine offers: session, GPU driver, WebKitGTK, portal interfaces, Secret Service, tray host, PipeWire, default audio devices | `--probe` (`client/src/linux_probe.rs`) |
+| What the bundled WebKitGTK page can do (WebRTC, capture, encoded transforms) | the `webview:` line in `~/.config/gromi/logs/gromi.log`, written at every start |
+
+| If | Try |
+|---|---|
+| "AppImages require FUSE to run" | `--appimage-extract-and-run`, or install `fuse2` |
+| A blank or crashing window | `WEBKIT_DISABLE_DMABUF_RENDERER=1`, then `WEBKIT_DISABLE_COMPOSITING_MODE=1`; report which one helped |
+| No Secret Service on the session bus | `GROMI_VAULT=file` **before the first run** (trap 23) |
+
+Untested on a real desktop until #730's phase 2; the second table is what WebKitGTK usually needs, not what we measured.
 
 ## Android release APK
 

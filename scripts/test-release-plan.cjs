@@ -17,6 +17,7 @@ for (const [input, builds, images] of [
   ['rendezvous/src/lib.rs', ['server'], ['server', 'rendezvous']],
   ['push-relay/src/lib.rs', [], ['push-relay']],
   ['site/components/Downloads.tsx', [], []],
+  ['.github/workflows/linux-client.yml', [], []],
   ['docs/MAP.md', [], []],
   ['scripts/test-chat-scroll.cjs', [], []],
   ['client/tests/fixtures/optimized-profile.gif', [], []],
