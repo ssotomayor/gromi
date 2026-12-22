@@ -323,7 +323,7 @@ pub(crate) async fn probe(mode: &SessionMode) -> Reach {
                 Err(()) => {
                     if let Some((key, addrs)) = saved_route(mode)
                         && matches!(
-                            tokio::time::timeout(PROBE_TIMEOUT, probe_quic(&key, &addrs)).await,
+                            gromi_rt::time::timeout(PROBE_TIMEOUT, probe_quic(&key, &addrs)).await,
                             Ok(Ok(()))
                         )
                     {
