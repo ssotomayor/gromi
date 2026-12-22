@@ -34,7 +34,7 @@ function affected(file) {
   if (file.startsWith('server/')) return [...servers, ...desktop];
   if (file.startsWith('rendezvous/')) return [...servers, 'docker:rendezvous'];
   if (file.startsWith('push-relay/')) return ['docker:push-relay'];
-  if (file.startsWith('nostr/')) return [...clients, ...servers, 'docker:push-relay'];
+  if (/^(nostr|rt)\//.test(file)) return [...clients, ...servers, 'docker:push-relay'];
   if (/^(agent|bot-sdk|gateway-common|image-policy)\//.test(file)) return [...clients, ...servers];
   for (const [name, dockerfile] of Object.entries(images)) if (file === dockerfile) return ['docker:' + name];
   if (file === '.dockerignore') return Object.keys(images).map(name => 'docker:' + name);

@@ -7,7 +7,9 @@ publish = false
 
 [dependencies]
 gromi-protocol = { workspace = true }
-futures-util = { workspace = true }
+futures-util = { workspace = true, features = ["sink"] }
+gromi-rt = { workspace = true }
+tokio = { workspace = true, features = ["macros", "sync"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 secp256k1 = { workspace = true }
@@ -19,10 +21,10 @@ hmac = "0.12"
 base64 = "0.22"
 rand = "0.8"
 
-# Only `relay` opens sockets; a browser needs its own (#731).
-[target.'cfg(not(target_family = "wasm"))'.dependencies]
-tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "net"] }
-tokio-tungstenite = { workspace = true }
-
 [target.'cfg(target_family = "wasm")'.dependencies]
 getrandom = { version = "0.2", features = ["js"] }
+
+# The relay tests stand a relay up on a loopback socket.
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+tokio = { workspace = true, features = ["rt", "time", "net"] }
+tokio-tungstenite = { workspace = true }
