@@ -27,12 +27,12 @@ Work top to bottom. Paths are from `client/src/`. Commit after each task.
 - [x] Remove the old add row and the × delete buttons from the picker.
 
 ## 2. Formatting
-- [ ] Move the format bar inside the composer as its top row (3a/3b), with groups, tooltips with shortcuts, and the Markdown chip / markdown-off note.
-- [ ] Active state and toggling off (README rule 4). Add tests for the detection with nested and adjacent marks.
-- [ ] Markdown group: Heading, Quote, Code, Link, List (README rule 5), shown only where markdown is on.
-- [ ] Selection bar (3c, README rule 6).
-- [ ] New shortcuts (Open question 1).
-- [ ] Shorten the hint line.
+- [x] Move the format bar inside the composer as its top row (3a/3b), with groups, tooltips with shortcuts, and the Markdown chip / markdown-off note.
+- [x] Active state and toggling off (README rule 4). Add tests for the detection with nested and adjacent marks.
+- [x] Markdown group: Heading, Quote, Code, Link, List (README rule 5), shown only where markdown is on.
+- [x] Selection bar (3c, README rule 6).
+- [x] New shortcuts (Open question 1).
+- [x] Shorten the hint line.
 
 ## 3. Finish
 - [ ] Go through the Section 0 list: everything is still reachable and works.

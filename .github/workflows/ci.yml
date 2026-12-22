@@ -236,6 +236,7 @@ jobs:
           node --test scripts/test-translations.mjs
           node client/tests/chat_attachment_bridge.cjs
           node client/tests/chat_composer.cjs
+          node --test client/tests/composer_format.cjs
           node --test client/tests/text_menu.cjs
           node --test client/tests/sticker_grid.cjs
           node --test client/tests/backdrop_press.cjs

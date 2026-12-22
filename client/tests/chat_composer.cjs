@@ -3,13 +3,14 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync(`${__dirname}/../src/features/chat.rs`, 'utf8');
 const template = source.match(/const COMPOSER_JS: &str = r#"([\s\S]*?)"#;/)[1]
-  .replace('__ID__', 'composer').replace('__GEN__', 'test');
+  .replace('__ID__', 'composer').replace('__GEN__', 'test')
+  .replace('__FORMAT__', () => fs.readFileSync(`${__dirname}/../assets/composer-format.js`, 'utf8').trim());
 const text = value => ({ nodeType: 3, nodeValue: value });
 const element = (tagName, children = [], dataset = {}) => ({
   nodeType: 1, tagName, childNodes: children, dataset,
 });
 
-function fixture(kept = null, existing = []) {
+function fixture(kept = null, existing = [], touch = false) {
   const script = template.replace('__KEPT__', JSON.stringify(kept));
   const listeners = new Map();
   const messages = [];
@@ -44,7 +45,10 @@ function fixture(kept = null, existing = []) {
     removeAllRanges() {},
     addRange() {},
   };
-  const window = { getSelection: () => selection };
+  const window = {
+    getSelection: () => selection, matchMedia: () => ({ matches: touch }),
+    addEventListener() {}, removeEventListener() {},
+  };
   const document = {
     getElementById: id => id === 'composer' ? el : null,
     createTextNode: text,
@@ -56,7 +60,10 @@ function fixture(kept = null, existing = []) {
       if (listeners.get(name) === handler) listeners.delete(name);
     },
   };
-  const context = vm.createContext({ window, document, dioxus: {
+  const timers = [];
+  const context = vm.createContext({ window, document, navigator: { platform: 'MacIntel' },
+    setTimeout: (run, ms) => { assert.equal(ms, 150); return timers.push(run); },
+    clearTimeout: id => { timers[id - 1] = null; }, dioxus: {
     send: message => messages.push(JSON.parse(JSON.stringify(message))),
     recv: () => new Promise(() => {}),
   } });
@@ -65,6 +72,7 @@ function fixture(kept = null, existing = []) {
     el, messages, inserted, operations, commands, selection,
     api: window.__dxfComposers.composer,
     before: nodes => { before = nodes; },
+    settle: () => { for (const run of timers.splice(0)) if (run) run(); },
     event(name, properties = {}) {
       let prevented = false;
       const event = { target: el, preventDefault: () => { prevented = true; }, ...properties };
@@ -208,8 +216,11 @@ function fixture(kept = null, existing = []) {
   assert.equal(f.messages.length, 0, 'a caret is not a selection');
   f.selection.isCollapsed = false;
   f.event('selectionchange');
+  assert.equal(f.messages.length, 0, 'not while it is still moving');
+  f.settle();
   f.event('selectionchange');
-  assert.deepEqual(f.messages, [{ k: 'selection', on: true }], 'said once, when it starts');
+  f.settle();
+  assert.deepEqual(f.messages, [{ k: 'selection', on: true }], 'said once, when it settles');
   for (const [kind, mark] of [['b', '**'], ['i', '*'], ['u', '__'], ['s', '~~'], ['spoiler', '||']]) {
     f.inserted.length = 0;
     f.api.format(kind);
@@ -248,6 +259,47 @@ function fixture(kept = null, existing = []) {
   assert.equal(f.messages.length, 0);
   assert.equal(f.el.childNodes[0].nodeValue, 'typed since');
   assert.equal(fixture().messages.length, 0, 'nothing kept, nothing reported');
+}
+
+{
+  const f = fixture();
+  f.selection.isCollapsed = false;
+  f.event('selectionchange');
+  f.settle();
+  assert.equal(f.event('keydown', { key: 'Escape' }), true);
+  assert.deepEqual(f.messages.at(-1), { k: 'selection', on: false });
+  f.event('selectionchange');
+  f.settle();
+  assert.equal(f.messages.length, 2, 'dismissed until the selection is another one');
+  assert.equal(f.event('keydown', { key: 'Escape' }), false, 'nothing left here for Escape');
+}
+
+{
+  const f = fixture(null, [], true);
+  f.selection.isCollapsed = false;
+  f.event('selectionchange');
+  f.settle();
+  assert.equal(f.messages.length, 0, 'a finger keeps the system\'s own selection menu');
+}
+
+{
+  const f = fixture();
+  f.event('keydown', { key: 'X', metaKey: true, shiftKey: true });
+  f.event('keydown', { key: 'S', ctrlKey: true, shiftKey: true });
+  assert.deepEqual(f.inserted.map(n => n.nodeValue), ['~~', '~~', '||', '||']);
+  assert.equal(f.event('keydown', { key: 'F', metaKey: true, shiftKey: true }), true);
+  assert.deepEqual(f.messages.at(-1), { k: 'bar' });
+  assert.equal(f.event('keydown', { key: 'Escape' }), false);
+  f.el.dataset.bar = 'true';
+  assert.equal(f.event('keydown', { key: 'Escape' }), true, 'Escape closes the bar');
+  assert.deepEqual(f.messages.at(-1), { k: 'bar' });
+
+  f.inserted.length = 0;
+  assert.equal(f.event('keydown', { key: 'k', metaKey: true }), false, 'a link only shows where markdown is on');
+  f.el.dataset.markdown = 'true';
+  assert.equal(f.event('keydown', { key: 'k', ctrlKey: true }), false, 'on a Mac, Control+K deletes to the end of the line');
+  assert.equal(f.event('keydown', { key: 'k', metaKey: true }), true);
+  assert.deepEqual(f.inserted.map(n => n.nodeValue), [']()', '[']);
 }
 
 console.log('Chat composer tests passed');

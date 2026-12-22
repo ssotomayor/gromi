@@ -636,10 +636,6 @@ button:active:not(:disabled) { transform: scale(0.985); }
 .dxf-view-once-open:disabled { color: var(--text-muted); border-color: var(--border); cursor: default; }
 .dxf-view-once-toggle { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-dim); }
 .dxf-view-once-on { color: var(--accent-strong); border-color: var(--accent); background-color: var(--accent-soft); }
-.dxf-format-bar { display: flex; gap: 4px; margin-bottom: 6px; }
-.dxf-format-bar button { min-width: 28px; height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background-color: var(--panel2); color: var(--text-muted); font-size: 12px; line-height: 1; }
-.dxf-format-bar button:hover { color: var(--accent-strong); border-color: var(--accent); }
-.dxf-platform-mobile .dxf-format-bar button { min-width: 40px; height: 36px; font-size: 14px; }
 .dxf-md { white-space: normal; }
 .dxf-md > :first-child { margin-top: 0; }
 .dxf-md p { margin: 0.15em 0; }
