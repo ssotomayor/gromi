@@ -7,8 +7,6 @@ publish = false
 
 [dependencies]
 gromi-protocol = { workspace = true }
-tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "net"] }
-tokio-tungstenite = { workspace = true }
 futures-util = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -20,3 +18,11 @@ chacha20 = "0.9"
 hmac = "0.12"
 base64 = "0.22"
 rand = "0.8"
+
+# Only `relay` opens sockets; a browser needs its own (#731).
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "net"] }
+tokio-tungstenite = { workspace = true }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+getrandom = { version = "0.2", features = ["js"] }
