@@ -246,10 +246,13 @@ fn recipient_of(rumor: &Rumor) -> Option<String> {
 }
 
 pub fn dm_relay_list(secret: &SecretKey, relays: &[String], now: i64) -> Event {
-    let tags = relays
+    let mut tags: Vec<_> = relays
         .iter()
         .map(|r| vec!["relay".to_string(), r.clone()])
         .collect();
+    if cfg!(feature = "dm-preview-pilot") {
+        tags.push(vec![super::dm_preview::CAPABILITY.into()]);
+    }
     event::sign_with(secret, now, KIND_DM_RELAYS, tags, String::new())
 }
 

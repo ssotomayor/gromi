@@ -7,6 +7,37 @@ thumbnail is encrypted and uploaded as its own blob before the original. The
 original stays the highest-quality source, and a sender that supplies no
 thumbnail gets the older path.
 
+## Early DM previews (opt-in pilot)
+
+Build both clients with the Rust feature `dm-preview-pilot` for the trial.
+Standard builds, unknown peers and inbox lists without `gromi:dm-preview:1`
+keep the existing delivery sequence. Only the latest signed inbox list counts.
+Files, view-once pictures and pictures without a separate derivative skip the pilot.
+
+After saving the encrypted preview URL, the sender can send an expiring
+gift wrap containing a kind 24136 rumor. Its JSON carries the encrypted
+original's hash, the separate preview descriptor, phase and timestamp in
+milliseconds. The original key and caption stay with the final delivery.
+The receiver matches the authenticated peer, protocol version and both
+ciphertext hashes. A match links the resources but cannot prove visual similarity.
+
+Only the open, accepted conversation displays live hints (up to four).
+They expire after three minutes and never enter history or notifications.
+Sender retries update the upload state. A failed upload keeps the thumbnail
+until expiry. A receiver can separately retry downloading the thumbnail.
+Cancelling removes it. The normal image message is authoritative even
+when the hint is lost or expires. An open viewer follows that message in
+place. Closing the viewer ends the upgrade.
+
+Before enabling by default, compare a standard build with the pilot using
+two accounts, identical large JPEG and transparent PNG inputs, and an
+animated control. Repeat five times each with cold and warm caches on
+normal and throttled uplinks. Record selection to first visible thumbnail,
+upload completion, viewer latency, bytes, CPU, private commit and cache size.
+Require earlier display on slow uploads, unchanged final bytes and ordering,
+and no extra original downloads. Also test cancellation, offline recovery,
+mixed versions and closing the viewer during upload.
+
 | Area | Implementation |
 |---|---|
 | Shared engine | `image-policy/`; at most 640×480, never upscaled. JPEG quality 92; PNG keeps format and alpha. Input limits 10 MiB, 16 million pixels, 8192 per side, 128 MiB decoder allocation. Derivative up to 2 MiB |

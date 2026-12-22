@@ -164,6 +164,7 @@ fun chatWindow(w: FfiChatWindow) = ChatWindow(
     isDm = w.isDm,
     loading = w.loading,
     syncing = w.syncing,
+    previews = w.previews.map { com.gromi.app.model.IncomingPreview(it.id, it.label, it.ready, it.failed, it.completed) },
     rows = w.rows.map { messageRow(it, w.avatars) },
     hasOlder = w.hasOlder,
     loadingOlder = w.loadingOlder,

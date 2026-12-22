@@ -84,6 +84,7 @@ async-trait = { version = "=0.1.89", optional = true }
 
 [features]
 default = ["desktop"]
+dm-preview-pilot = []
 ui = ["dep:dioxus", "dep:dioxus-grid-layout", "dep:rfd", "dep:arboard", "dep:webview2-com-sys", "dep:webkit2gtk", "dep:objc2-web-kit"]
 desktop = ["ui", "dioxus/desktop", "dep:dioxus-desktop", "selfhost"]
 selfhost = ["dep:gromi-server"]

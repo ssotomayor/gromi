@@ -37,6 +37,7 @@ import com.gromi.app.media.PictureSource
 import com.gromi.app.model.CallOutcome
 import com.gromi.app.model.DmImage
 import com.gromi.app.model.DmImageStatus
+import com.gromi.app.model.IncomingPreview
 import com.gromi.app.model.MessageRow
 import com.gromi.app.theme.Gromi
 import com.gromi.app.ui.components.DxIcons
@@ -81,6 +82,37 @@ fun DmPicture(row: MessageRow, image: DmImage, actions: RowActions) {
     }
     image.pendingCaption?.let { Text(it, color = Gromi.colors.text.copy(alpha = 0.6f), fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
     image.name?.let { Text(it, color = Gromi.colors.textDim, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp).widthIn(max = 320.dp)) }
+}
+
+@Composable
+internal fun IncomingPreviews(items: List<IncomingPreview>, vm: ChatViewModel, viewer: ImageViewerModel) {
+    val active = items.filter { it.completed == null }
+    if (active.isEmpty()) return
+    Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (item in active) {
+            androidx.compose.runtime.key(item.id) {
+                DisposableEffect(item.id) {
+                    vm.watchDmImage(item.id, true)
+                    onDispose { vm.watchDmImage(item.id, false) }
+                }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    when {
+                        item.ready -> Picture(
+                            PictureSource.DmImage(item.id),
+                            t("attachment"),
+                            Modifier.size(64.dp).clickable { viewer.open(ViewerTarget.Dm(item.id, item.id, item.label)) },
+                            contentScale = ContentScale.Fit,
+                        )
+                        item.failed -> androidx.compose.material3.TextButton(onClick = { vm.retryPreview(item.id) }) {
+                            Text(t("Retry"))
+                        }
+                        else -> CircularProgressIndicator(Modifier.size(22.dp))
+                    }
+                    Text(t(item.label), color = Gromi.colors.textDim, fontSize = 11.sp)
+                }
+            }
+        }
+    }
 }
 
 private fun ratioOf(image: DmImage): Float? {

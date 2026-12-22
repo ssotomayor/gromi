@@ -946,6 +946,9 @@ pub fn ChatView() -> Element {
                         }
                         if let Some(channel_id) = selected_channel {
                             crate::features::bot_commands::CommandNotes { channel_id }
+                            if is_dm && cfg!(feature="dm-preview-pilot") {
+                                super::dm_images::IncomingPreviews {key:"{channel_id}",channel_id}
+                            }
                         }
                     }
                 }

@@ -2,6 +2,9 @@ package com.gromi.app.model
 
 import androidx.compose.runtime.Immutable
 
+@Immutable
+data class IncomingPreview(val id: String, val label: String, val ready: Boolean, val failed: Boolean, val completed: String?)
+
 /**
  * The open conversation, as `ChatView` reads it from `AppState`. [rows] are oldest first.
  * Everything that needs state the UI does not hold (names, permissions, emoji) is resolved by the core.
@@ -41,6 +44,7 @@ data class ChatWindow(
     val polls: Boolean = false,
     /** A DM while its relays replay: the thin bar over the messages shows. */
     val syncing: Boolean = false,
+    val previews: List<IncomingPreview> = emptyList(),
 ) {
     val files: Boolean get() = isDm || stickers
 }

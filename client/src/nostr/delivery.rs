@@ -14,7 +14,7 @@ pub enum Delivery {
 }
 
 #[derive(Default)]
-pub struct Routes(HashMap<String, (i64, String, Vec<String>)>);
+pub struct Routes(HashMap<String, (i64, String, Vec<String>)>, HashSet<String>);
 
 impl Routes {
     pub fn note(&mut self, event: &Event) {
@@ -30,11 +30,24 @@ impl Routes {
             urls.sort();
             urls.dedup();
             urls.truncate(8);
+            if event
+                .tags
+                .iter()
+                .any(|tag| tag.len() == 1 && tag[0] == super::dm_preview::CAPABILITY)
+            {
+                self.1.insert(event.pubkey.clone());
+            } else {
+                self.1.remove(&event.pubkey);
+            }
             self.0.insert(
                 event.pubkey.clone(),
                 (event.created_at, event.id.clone(), urls),
             );
         }
+    }
+
+    pub(super) fn supports_previews(&self, peer: &str) -> bool {
+        self.1.contains(peer)
     }
 
     pub fn targets(&self, peer: &str, fallback: &[String]) -> Vec<String> {
@@ -187,9 +200,9 @@ impl Senders {
         )
     }
 
-    /// Publish a call signal to every relay, retrying each once, for as long
+    /// Publish an expiring signal to every relay, retrying each once, for as long
     /// as the signal has not expired.
-    pub fn publish_call(
+    pub fn publish_transient(
         &mut self,
         event: Event,
         urls: Vec<String>,
@@ -577,7 +590,7 @@ mod tests {
         let mut senders = Senders::new();
         assert_eq!(
             senders
-                .publish_call(event, vec![fast, slow], chrono::Utc::now().timestamp() + 60)
+                .publish_transient(event, vec![fast, slow], chrono::Utc::now().timestamp() + 60)
                 .await,
             Delivery::Accepted
         );
@@ -614,7 +627,7 @@ mod tests {
         let mut senders = Senders::new();
         assert_eq!(
             senders
-                .publish_call(event, vec![url], chrono::Utc::now().timestamp() + 60)
+                .publish_transient(event, vec![url], chrono::Utc::now().timestamp() + 60)
                 .await,
             Delivery::Accepted
         );

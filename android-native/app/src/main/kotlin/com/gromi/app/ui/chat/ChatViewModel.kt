@@ -534,6 +534,7 @@ class ChatViewModel(
     fun retry(row: MessageRow) = core.retry(row.id)
     fun watchDmImage(messageId: String, watching: Boolean) = core.watchDmImage(messageId, watching)
     fun retryDmImage(row: MessageRow) = core.retryDmImage(row.id)
+    fun retryPreview(id: String) = core.retryDmImage(id)
     fun cancelDmImage(row: MessageRow) = core.cancelDmImage(row.id)
 
     /** The bytes go straight to [show]: once opened, the viewer holds the only copy. */

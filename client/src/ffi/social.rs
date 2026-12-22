@@ -172,6 +172,9 @@ impl Core {
                     return Ok(None);
                 };
                 let ready = image.ready().map(|(data, full)| (data.clone(), full));
+                if original && image.incoming.is_some() {
+                    return Ok(None);
+                }
                 let descriptor = (original
                     && ready.as_ref().is_none_or(|(_, full)| !full)
                     && crate::dm_image_view::allowed(&s, image.channel_id))

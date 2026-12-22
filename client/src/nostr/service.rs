@@ -281,6 +281,8 @@ pub fn spawn_nostr(
         let (profile_tx, mut profile_rx) = unbounded_channel::<profile::SyncedProfile>();
         let mut routes = super::delivery::Routes::default();
         let mut senders = super::delivery::Senders::new();
+        use super::dm_preview::{self, Phase as PreviewPhase};
+        let mut preview_tick = tokio::time::interval(std::time::Duration::from_secs(10));
         let mut outbox = Outbox::default();
         for (peer, theirs, ours) in super::delivery::load(&our_pubkey).await {
             if let Ok(rumor) = nip59::unwrap(&secret, &ours)
@@ -336,8 +338,8 @@ pub fn spawn_nostr(
             }
         }
         let (delivery_tx, mut delivery_rx) = unbounded_channel();
-        let (image_tx, mut image_rx) =
-            unbounded_channel::<(String, Result<super::dm_image::Job, String>)>();
+        use super::dm_image::UploadEvent;
+        let (image_tx, mut image_rx) = unbounded_channel::<(String, UploadEvent)>();
         let mut images = super::dm_image::Queue::default();
         for job in tokio::task::spawn_blocking(move || super::dm_image::load_jobs(&secret))
             .await
@@ -410,8 +412,21 @@ pub fn spawn_nostr(
             }
             images.pump(secret, &settings.peek().blob_servers, &image_tx);
             tokio::select! {
+                _ = preview_tick.tick(), if cfg!(feature="dm-preview-pilot") => {
+                    if state.peek().dm_images.values().any(|i|i.incoming.is_some()){
+                        dm_preview::expire(&mut state.write(),now());
+                    }
+                }
                 Some((key, result)) = image_rx.recv() => {
                     if !images.jobs.contains_key(&key) { continue; }
+                    let result = match result {
+                        UploadEvent::Preview(job) => {
+                            dm_preview::publish(&job, PreviewPhase::Uploading, &secret, &routes, &mut senders);
+                            images.jobs.insert(key, job);
+                            continue;
+                        }
+                        UploadEvent::Finished(result) => result,
+                    };
                     images.complete(&key);
                     let result = match result {
                         Ok(job) => {
@@ -427,6 +442,9 @@ pub fn spawn_nostr(
                             }
                         }
                         Err(error) => {
+                            if let Some(job)=images.jobs.get(&key){
+                                dm_preview::publish(job,PreviewPhase::Failed,&secret,&routes,&mut senders);
+                            }
                             images.failed.insert(key.clone());
                             if let Some(image) = state.write().dm_images.get_mut(&message_id(&key)) { image.upload_failed(error); }
                             advance(&mut state, &mut outbox, message_id(&key), Input::Refuse);
@@ -470,7 +488,10 @@ pub fn spawn_nostr(
                         }
                     }
                     Some(NostrCmd::CancelImage { message_id: id }) => {
-                        if let Some(key) = images.key(id) && let Some(job) = images.remove(&key, &our_pubkey) { release(&mut state, &mut outbox, &job.peer, &job.id); }
+                        if let Some(key) = images.key(id) && let Some(job) = images.remove(&key, &our_pubkey) {
+                            dm_preview::publish(&job,PreviewPhase::Cancelled,&secret,&routes,&mut senders);
+                            release(&mut state, &mut outbox, &job.peer, &job.id);
+                        }
                     }
                     Some(NostrCmd::Call(action)) => {
                         if calls.send(crate::features::dm_call_actor::Command::Action(action)).is_err() {
@@ -570,7 +591,10 @@ pub fn spawn_nostr(
                     }
                     Some(NostrCmd::Delete { channel_id, message_id: mid }) => {
                         if let Some(key) = images.key(mid) {
-                            if let Some(job) = images.remove(&key, &our_pubkey) { release(&mut state, &mut outbox, &job.peer, &job.id); }
+                            if let Some(job) = images.remove(&key, &our_pubkey) {
+                                dm_preview::publish(&job,PreviewPhase::Cancelled,&secret,&routes,&mut senders);
+                                release(&mut state, &mut outbox, &job.peer, &job.id);
+                            }
                             continue;
                         }
                         // Never sent, so nothing to retract; its `Send` finds the hold gone and drops.
@@ -791,7 +815,7 @@ pub fn spawn_nostr(
                             .and_then(|rumor| nip59::wrap_with_expiration(&secret, &peer, &rumor, now(), Some(super::calls::relay_expiration(signal.sent_at))));
                         match wrap {
                             Ok(wrap) => {
-                                let published = senders.publish_call(wrap, routes.targets(&peer, &relays), signal.sent_at + super::calls::TTL);
+                                let published = senders.publish_transient(wrap, routes.targets(&peer, &relays), signal.sent_at + super::calls::TTL);
                                 let calls = calls.clone();
                                 spawn(async move {
                                     let accepted = published.await == super::delivery::Delivery::Accepted;
@@ -993,6 +1017,12 @@ pub fn spawn_nostr(
                         nip59::KIND_GIFT_WRAP => {
                             let Ok(rumor) = nip59::unwrap(&secret, &event) else { continue; };
                             let older = subscription == SUB_DM_OLDER || subscription == SUB_DM_CATCH_UP;
+                            if rumor.kind == dm_preview::KIND {
+                                if cfg!(feature="dm-preview-pilot") && !older && replay.live(&state.peek().nostr_relays_up, &from) {
+                                    dm_preview::receive(&mut state.write(), &rumor, &our_pubkey, now());
+                                }
+                                continue;
+                            }
                             if rumor.kind == super::calls::KIND_CALL && older {
                                 continue;
                             }
@@ -1719,7 +1749,10 @@ fn note_image(rumor: &event::Rumor, message: &nip17::ChatMessage, state: &mut St
     if let Ok(descriptor) = super::dm_image::Descriptor::parse(rumor) {
         s.dm_images
             .entry(id)
-            .or_insert_with(|| super::dm_image::Image::received(channel, descriptor));
+            .or_insert_with(|| super::dm_image::Image::received(channel, descriptor.clone()));
+        if rumor.pubkey == message.peer {
+            super::dm_preview::finish(&mut s, channel, &descriptor, id);
+        }
     }
 }
 

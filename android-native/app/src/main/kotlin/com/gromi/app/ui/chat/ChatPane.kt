@@ -123,6 +123,7 @@ private fun Conversation(window: ChatWindow, vm: ChatViewModel, nav: ChatNav, mo
     val i18n = LocalI18n.current
     val viewer: ImageViewerModel = viewModel(factory = AppViewModel.Factory)
     LaunchedEffect(window.channelId) { vm.open(window.channelId) }
+    LaunchedEffect(window.previews, viewer.target) { viewer.followPreview(window.previews) }
     MarkReadWhileShown(window, vm)
 
     var overlay by remember { mutableStateOf<RowOverlay?>(null) }
@@ -253,6 +254,7 @@ private fun Conversation(window: ChatWindow, vm: ChatViewModel, nav: ChatNav, mo
                         tools.openPoll(window.channelId)
                     }
                 }
+                IncomingPreviews(window.previews, vm, viewer)
                 typingLabel(window.typing, i18n)?.let {
                     Row(
                         Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp).heightIn(min = 16.dp),

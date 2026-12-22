@@ -21,6 +21,7 @@ pub(crate) struct ImageView {
     pub data: Arc<String>,
     pub original: Option<Arc<String>>,
     pub target: Option<Original>,
+    pub pending: Option<Uuid>,
     pub status: Load,
     pub attempt: Uuid,
 }
@@ -36,6 +37,7 @@ impl ImageView {
             data,
             original: None,
             target,
+            pending: None,
             status,
             attempt: Uuid::new_v4(),
         }

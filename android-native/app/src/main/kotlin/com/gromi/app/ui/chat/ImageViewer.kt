@@ -72,7 +72,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun ImageViewer(model: ImageViewerModel) {
     val target = model.target ?: return
-    key(target) { ZoomViewer(target, model::close) }
+    key((target as? ViewerTarget.Dm)?.previewId ?: target) { ZoomViewer(target, model::close) }
 }
 
 /** The transform and the boxes it is clamped against, in px; read by the gesture loop as it runs. */
@@ -108,11 +108,13 @@ private fun ZoomViewer(target: ViewerTarget, onClose: () -> Unit) {
         is ViewerTarget.Dm -> PictureSource.DmImage(target.messageId)
         is ViewerTarget.Held -> PictureSource.Held(target.bytes)
     }
+    val initialSource = remember { source }
+    val pending = (target as? ViewerTarget.Dm)?.pending
     var progress by remember { mutableStateOf(ViewerProgress.start(upgrades)) }
     var natural by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     val box = remember { ZoomBox() }
-    LaunchedEffect(progress) {
-        if (progress.status == ViewerLoad.Loading) {
+    LaunchedEffect(progress, pending) {
+        if (pending == null && progress.status == ViewerLoad.Loading) {
             delay(ORIGINAL_TIMEOUT_MILLIS)
             progress = progress.failed(progress.attempt)
         }
@@ -152,10 +154,10 @@ private fun ZoomViewer(target: ViewerTarget, onClose: () -> Unit) {
                     .shadow(20.dp, RoundedCornerShape(6.dp))
                     .clip(RoundedCornerShape(6.dp)),
             ) {
-                Picture(source, t("attachment"), Modifier.fillMaxSize(), contentScale = ContentScale.Fit, fullSize = true) { state ->
+                Picture(initialSource, t("attachment"), Modifier.fillMaxSize(), contentScale = ContentScale.Fit, fullSize = true) { state ->
                     if (state is PictureState.Ready && state.width.isFinite() && state.height.isFinite()) natural = state.width to state.height
                 }
-                if (upgrades && progress.status != ViewerLoad.Failed) {
+                if (pending == null && upgrades && progress.status != ViewerLoad.Failed) {
                     val attempt = progress.attempt
                     Picture(
                         source,
@@ -176,7 +178,9 @@ private fun ZoomViewer(target: ViewerTarget, onClose: () -> Unit) {
             }
         }
         ZoomControls(box.zoom, Modifier.align(Alignment.TopEnd), onZoom = { box.set(it) }, onClose = close)
-        if (progress.status != ViewerLoad.Ready) {
+        if (pending != null) {
+            Text(t(pending), Modifier.align(Alignment.BottomCenter).padding(20.dp), color = Gromi.colors.text)
+        } else if (progress.status != ViewerLoad.Ready) {
             LoadStatus(progress.status, Modifier.align(Alignment.BottomCenter)) { progress = progress.retry() }
         }
     }

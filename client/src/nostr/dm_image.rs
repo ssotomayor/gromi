@@ -913,7 +913,10 @@ pub async fn receive(owner: &str, image: &Descriptor) -> Result<String, String> 
     Ok(thumb_url)
 }
 
-async fn receive_uploaded_preview(owner: &str, preview: &Descriptor) -> Result<String, String> {
+pub(crate) async fn receive_uploaded_preview(
+    owner: &str,
+    preview: &Descriptor,
+) -> Result<String, String> {
     static DOWNLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
     let _permit = DOWNLOADS
         .acquire()
@@ -1065,6 +1068,11 @@ pub struct Job {
     pub image: Descriptor,
 }
 
+pub(super) enum UploadEvent {
+    Preview(Job),
+    Finished(Result<Job, String>),
+}
+
 impl Job {
     fn path(&self, owner: &str) -> Result<PathBuf, String> {
         if uuid::Uuid::parse_str(&self.id).is_err() {
@@ -1106,35 +1114,34 @@ impl Job {
         }
     }
 
-    pub async fn upload(
-        &self,
+    async fn upload(
+        &mut self,
         secret: &secp256k1::SecretKey,
         backups: &[String],
-    ) -> Result<Self, String> {
-        let mut job = self.clone();
+        progress: &tokio::sync::mpsc::UnboundedSender<(String, UploadEvent)>,
+    ) -> Result<(), String> {
         let owner = event::xonly_hex(secret);
         let path = self.path(&owner)?;
-        if let Some(preview) = job.image.preview.as_deref_mut()
+        if let Some(preview) = self.image.preview.as_deref_mut()
             && preview.url.is_empty()
         {
             let preview_path = path.with_extension("preview-bin");
             let bytes = read_pending_blob(&preview_path, preview.size).await?;
-            let url =
+            preview.url =
                 upload_with_backups(&self.server, backups, secret, bytes, &preview.hash).await?;
-            job.image
-                .preview
-                .as_deref_mut()
-                .ok_or("Missing preview descriptor.")?
-                .url = url;
-            job.save(secret)?;
+            self.save(secret)?;
         }
-        if job.image.url.is_empty() {
-            let bytes = read_pending_blob(&path.with_extension("bin"), job.image.size).await?;
-            job.image.url =
-                upload_with_backups(&self.server, backups, secret, bytes, &job.image.hash).await?;
-            job.save(secret)?;
+        if self.image.url.is_empty() {
+            // The same FIFO as completion keeps a fast original from overtaking its preview.
+            if cfg!(feature = "dm-preview-pilot") && self.image.preview.is_some() {
+                let _ = progress.send((self.id.clone(), UploadEvent::Preview(self.clone())));
+            }
+            let bytes = read_pending_blob(&path.with_extension("bin"), self.image.size).await?;
+            self.image.url =
+                upload_with_backups(&self.server, backups, secret, bytes, &self.image.hash).await?;
+            self.save(secret)?;
         }
-        Ok(job)
+        Ok(())
     }
 }
 
@@ -1414,6 +1421,9 @@ pub enum Status {
 pub struct Image {
     pub channel_id: crate::protocol::Id,
     pub descriptor: Descriptor,
+    pub(crate) incoming: Option<super::dm_preview::Incoming>,
+    #[cfg(feature = "ffi")]
+    pub(crate) replaces_preview: Option<crate::protocol::Id>,
     status: Status,
     /// Ours only: the caption goes out after the picture, so until then it shows from here.
     caption: String,
@@ -1459,6 +1469,9 @@ impl Image {
             descriptor,
             status,
             caption: String::new(),
+            incoming: None,
+            #[cfg(feature = "ffi")]
+            replaces_preview: None,
             viewers: Default::default(),
         }
     }
@@ -1659,11 +1672,11 @@ impl Queue {
         self.tasks.remove(key);
     }
 
-    pub fn pump(
+    pub(super) fn pump(
         &mut self,
         secret: secp256k1::SecretKey,
         backups: &[String],
-        tx: &tokio::sync::mpsc::UnboundedSender<(String, Result<Job, String>)>,
+        tx: &tokio::sync::mpsc::UnboundedSender<(String, UploadEvent)>,
     ) {
         let mut jobs: Vec<_> = self.jobs.values().cloned().collect();
         jobs.sort_by_key(|job| (job.created_at, job.id.clone()));
@@ -1688,7 +1701,8 @@ impl Queue {
             self.tasks.insert(
                 key.clone(),
                 tokio::spawn(async move {
-                    let uploaded = job.upload(&secret, &backups).await;
+                    let mut job = job;
+                    let uploaded = job.upload(&secret, &backups, &result).await;
                     // Android may suspend DNS or sockets on Home. Keep the same job cancellable
                     // and retry only the encrypted upload, before any message reaches the relays.
                     #[cfg(target_os = "android")]
@@ -1704,11 +1718,11 @@ impl Queue {
                             Ok(true)
                         ) {
                         tokio::time::sleep(Duration::from_secs(1)).await;
-                        job.upload(&secret, &backups).await
+                        job.upload(&secret, &backups, &result).await
                     } else {
                         uploaded
                     };
-                    let _ = result.send((key, uploaded));
+                    let _ = result.send((key, UploadEvent::Finished(uploaded.map(|()| job))));
                 }),
             );
         }
