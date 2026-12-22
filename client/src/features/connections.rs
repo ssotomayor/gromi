@@ -373,6 +373,7 @@ fn ServerChat(
     provide_context(BrowsingChat(owner));
     let polls = use_signal(|| None::<Id>);
     provide_context(super::polls::PollTarget(polls));
+    super::stickers::use_sticker_maker();
     let visible = use_memo(move || owner.read().app_foreground);
     use_effect(move || {
         if visible() {
@@ -444,6 +445,7 @@ fn ServerChat(
         if ready && slot.read().is_some() {
             super::workspace::ErrorToast {}
             super::polls::PollDialog {}
+            super::stickers::NewStickerDialog {}
             super::chat::ImageViewer {}
             super::guilds::RulesPromptDialog {}
             super::chat::ChatView {}

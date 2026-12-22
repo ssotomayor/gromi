@@ -3037,7 +3037,7 @@ fn recent_picks(
 }
 
 /// Whether `name` answers a picker search: `:fi` and `fi` both find `fire`.
-fn emoji_matches(query: &str, name: &str) -> bool {
+pub(super) fn emoji_matches(query: &str, name: &str) -> bool {
     let query = query.trim().trim_matches(':').to_lowercase();
     query.is_empty() || name.to_lowercase().contains(&query)
 }
@@ -4142,7 +4142,7 @@ fn Composer(
 
                     if !is_dm && state.read().server_chat_tools {
                         if let Some(guild_id) = state.read().channels.iter().find(|channel| channel.id == channel_id).map(|channel| channel.guild_id) {
-                            super::chat_tools::StickerPicker {
+                            super::stickers::StickerPicker {
                                 channel_id,
                                 guild_id,
                                 open: show_stickers,

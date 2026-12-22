@@ -1,10 +1,8 @@
 use base64::Engine as _;
 use dioxus::prelude::*;
 
-use crate::protocol::{Attachment, ClientMessage, Id, Permission};
+use crate::protocol::{Attachment, Id};
 use crate::state::{use_app_state, use_gateway};
-
-use super::image_editor::{CropShape, ImageEditor};
 
 pub(super) use crate::compose::read_file;
 
@@ -218,177 +216,6 @@ pub(super) fn ChatTools(channel_id: Id, pins_asked: ReadSignal<u32>) -> Element 
     }
 }
 
-use crate::chat_image::data_url_len as data_url_bytes;
-
-#[component]
-pub(super) fn StickerPicker(
-    channel_id: Id,
-    guild_id: Id,
-    mut open: Signal<bool>,
-    on_open: EventHandler<()>,
-) -> Element {
-    let state = use_app_state();
-    let gateway = use_gateway();
-    let mut error = use_signal(|| None::<String>);
-    let mut sticker_name = use_signal(String::new);
-    let mut sticker_image = use_signal(|| None::<String>);
-    let mut cropping = use_signal(|| None::<String>);
-    let crop_id = use_hook(|| format!("dxf-sticker-crop-{}", uuid::Uuid::new_v4().simple()));
-    let manage = state.read().can(guild_id, Permission::ManageEmojis);
-    let fetch = gateway.clone();
-    let mut fetched = use_signal(|| None);
-    let readies = use_memo(move || state.read().readies);
-    use_effect(move || {
-        if open() {
-            let session = (guild_id, readies());
-            if *fetched.peek() != Some(session)
-                || !state.peek().guild_stickers.contains_key(&guild_id)
-            {
-                fetch.send(ClientMessage::FetchGuildStickers { guild_id });
-                fetched.set(Some(session));
-            }
-        }
-    });
-    let stickers = state
-        .read()
-        .guild_stickers
-        .get(&guild_id)
-        .cloned()
-        .unwrap_or_default();
-    let dismiss = super::dismiss::use_dismiss(open);
-    let max_sticker_bytes = state.read().file_policy().max_sticker_bytes as usize;
-    rsx! {
-        div { style: "display: contents;", "data-dismiss": "{dismiss}",
-            ToolButton { icon: super::icons::STICKER, title: crate::i18n::text("Stickers", &[]), active: open(), tip_side: "top",
-                on_click: move |_| {
-                    open.toggle();
-                    if open() { on_open.call(()); }
-                }
-            }
-        }
-        if open() {
-            div {
-                "data-dismiss": "{dismiss}",
-                class: "dxf-pop-in absolute bottom-full right-3 mb-2 z-30 flex flex-col bg-[var(--panel-solid)] border border-[var(--border)] rounded-xl shadow-lg text-xs text-[var(--text)]",
-                style: "width: min(30rem, calc(100% - 1.5rem)); max-height: 70vh;",
-                div { class: "h-10 px-3 flex items-center justify-between border-b border-[var(--border)] shrink-0",
-                    span { class: "text-[11px] uppercase tracking-wider text-[var(--text-dim)]", {crate::i18n::text("Stickers", &[])} }
-                    button {
-                        r#type: "button",
-                        class: "w-7 h-7 flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-white/[0.04] transition-colors",
-                        title: crate::i18n::text("Close", &[]),
-                        onclick: move |_| open.set(false),
-                        span { class: "block w-4 h-4", dangerous_inner_html: super::icons::CLOSE }
-                    }
-                }
-                div { class: "flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-3",
-                    if let Some(error) = error() { p { class: "text-[var(--danger)]", {crate::i18n::message(&(error).to_string())} } }
-                    if stickers.is_empty() {
-                        p { class: "py-4 text-center text-[var(--text-dim)]", {crate::i18n::text("No stickers yet.", &[])} }
-                    }
-                    div { class: "grid gap-2", style: "grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));",
-                        for sticker in stickers {
-                            div { key: "{sticker.id}", class: "relative",
-                                button {
-                                    r#type: "button",
-                                    style: "aspect-ratio: 1;",
-                                    class: "w-full flex items-center justify-center p-1.5 rounded-lg border border-[var(--border)] bg-[var(--panel2)] hover:border-[var(--accent)] transition-colors",
-                                    title: ":{sticker.shortcode}:",
-                                    onclick: { let g = gateway.clone(); let id = sticker.id; move |_| { g.send(ClientMessage::SendSticker { channel_id, sticker_id: id }); open.set(false); } },
-                                    if let Some(src) = state.read().media_src(&sticker.image).map(str::to_owned) {
-                                        img { src, alt: sticker.shortcode.clone(), class: "max-w-full max-h-full", style: "object-fit: contain;" }
-                                    } else {
-                                        span { class: "truncate text-[var(--text-dim)]", "{sticker.shortcode}" }
-                                    }
-                                }
-                                if manage {
-                                    button {
-                                        r#type: "button",
-                                        style: "top: 0.25rem; right: 0.25rem;",
-                                        class: "absolute w-5 h-5 flex items-center justify-center rounded bg-[var(--panel-solid)] border border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--danger)] transition-colors",
-                                        title: crate::i18n::text("Delete sticker", &[]),
-                                        onclick: { let g = gateway.clone(); let id = sticker.id; move |_| g.send(ClientMessage::DeleteGuildSticker { guild_id, sticker_id: id }) },
-                                        span { class: "block w-3 h-3", dangerous_inner_html: super::icons::CLOSE }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if manage {
-                        div { class: "flex items-center gap-2 border-t border-[var(--border)] pt-3",
-                            if let Some(src) = sticker_image() {
-                                img { src, class: "w-8 h-8 shrink-0 rounded", style: "object-fit: contain;" }
-                            }
-                            input { class: INPUT, placeholder: crate::i18n::text("New sticker name", &[]), maxlength: 32, value: sticker_name(),
-                            oninput: move |e| sticker_name.set(e.value()),
-                            onkeydown: move |e: KeyboardEvent| { if e.key() == Key::Enter { e.prevent_default(); } },
-                        }
-                            button { r#type: "button", class: SECONDARY, onclick: move |_| { spawn(async move {
-                                match crate::file_dialog::pick_file(&[(crate::i18n::label("Image"), crate::file_dialog::STORED_IMAGE_EXTENSIONS)]).await {
-                                Ok(Some(path)) => {
-                                    let limit = CropShape::Sticker.input_limit();
-                                    match tokio::task::spawn_blocking(move || crate::chat_image::attach_file(&path, limit)).await {
-                                        Ok(Ok(image)) => { cropping.set(Some(image)); error.set(None); }
-                                        Ok(Err(e)) => error.set(Some(e)), Err(e) => error.set(Some(e.to_string())),
-                                    }
-                                }
-                                Ok(None) => {},
-                                Err(message) => error.set(Some(message)),
-                                }
-                            }); }, {crate::i18n::text("Image…", &[])} }
-                            button { r#type: "button", class: "dxf-cta dxf-btn-sm shrink-0",
-                                disabled: sticker_image().is_none() || sticker_name().trim().is_empty(),
-                                onclick: { let g = gateway.clone(); move |_| {
-                                    if let Some(image) = sticker_image() {
-                                        g.send(ClientMessage::CreateGuildSticker { guild_id, name: sticker_name(), image });
-                                        sticker_image.set(None);
-                                        sticker_name.set(String::new());
-                                    }
-                                } }, {crate::i18n::text("Add", &[])} }
-                        }
-                    }
-                    // The top layer: this panel sits inside a grid panel, which traps a fixed overlay (trap 22).
-                    if let Some(src) = cropping() {
-                        div {
-                            id: "{crop_id}",
-                            "popover": "manual",
-                            "data-dismiss": "{dismiss}",
-                            style: "position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent;overflow:visible;",
-                            onmounted: {
-                                let id = serde_json::to_string(&crop_id).unwrap_or_default();
-                                move |_| { let _ = document::eval(&format!("document.getElementById({id})?.showPopover?.();")); }
-                            },
-                            ImageEditor {
-                                src: src.clone(),
-                                shape: CropShape::Sticker,
-                                on_cancel: move |_| cropping.set(None),
-                                on_original: (data_url_bytes(&src) <= max_sticker_bytes).then(|| {
-                                    let src = src.clone();
-                                    EventHandler::new(move |_| {
-                                        cropping.set(None);
-                                        sticker_image.set(Some(src.clone()));
-                                        error.set(None);
-                                    })
-                                }),
-                                on_apply: move |cropped: String| {
-                                    cropping.set(None);
-                                    if data_url_bytes(&cropped) > max_sticker_bytes {
-                                        let limit = (max_sticker_bytes / 1000).to_string();
-                                        error.set(Some(crate::i18n::text("That sticker is over this community's {0} KB limit. Zoom in or choose a smaller image.", &[limit])));
-                                    } else {
-                                        sticker_image.set(Some(cropped));
-                                        error.set(None);
-                                    }
-                                },
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 const INPUT: &str = "w-full min-w-0 bg-[var(--panel2)] border border-[var(--border)] focus:border-[var(--accent)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text)] outline-none transition-colors";
 const SECONDARY: &str = "shrink-0 rounded-lg px-3 py-1 text-xs text-[var(--text-muted)] border border-[var(--border)] hover:text-[var(--accent-strong)] hover:border-[var(--accent)] transition-colors";
 
@@ -489,7 +316,7 @@ pub(super) fn MembersToggle() -> Element {
 }
 
 #[component]
-fn ToolButton(
+pub(super) fn ToolButton(
     icon: &'static str,
     #[props(into)] title: String,
     active: bool,

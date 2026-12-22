@@ -8,15 +8,15 @@ Work top to bottom. Paths are from `client/src/`. Commit after each task.
 - [x] Check which shared components exist from earlier redesigns (dialog frame, buttons, menu, confirm) and reuse them.
 
 ## 1. Stickers
-- [ ] **Picker (1a):**
+- [x] **Picker (1a):**
   - header with New sticker for managers
   - search
   - 4-column grid with names
   - ⋯ menu with Copy name and Delete sticker (with confirm)
   - keyboard (README rule 3)
   - footer hints
-- [ ] **Empty state (1b)** for managers and for others.
-- [ ] **New sticker dialog (2a–2c):**
+- [x] **Empty state (1b)** for managers and for others.
+- [x] **New sticker dialog (2a–2c):**
   - drop area and choose
   - crop with today's `ImageEditor`, then the filled state with Crop and Change
   - name with counter
@@ -24,7 +24,7 @@ Work top to bottom. Paths are from `client/src/`. Commit after each task.
   - the too-big alert, which disables Add
   - In chat preview
   - Add creates the sticker and returns to the picker with it focused
-- [ ] Remove the old add row and the × delete buttons from the picker.
+- [x] Remove the old add row and the × delete buttons from the picker.
 
 ## 2. Formatting
 - [ ] Move the format bar inside the composer as its top row (3a/3b), with groups, tooltips with shortcuts, and the Markdown chip / markdown-off note.

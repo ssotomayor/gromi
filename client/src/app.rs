@@ -1315,6 +1315,7 @@ pub(crate) fn AppHead() -> Element {
         document::Style { {include_str!("../assets/accent-palette.css")} }
         document::Style { {include_str!("../assets/guild-hub.css")} }
         document::Style { {include_str!("../assets/text-menu.css")} }
+        document::Style { {include_str!("../assets/composer.css")} }
         document::Style { {include_str!("../assets/image-viewer.css")} }
         document::Style { {include_str!("../assets/voice-drag.css")} }
         document::Style { {include_str!("../assets/voice-invite.css")} }

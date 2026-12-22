@@ -532,6 +532,7 @@ pub fn WorkspaceView(
     });
     let poll_target = use_signal(|| None::<crate::protocol::Id>);
     use_context_provider(|| super::polls::PollTarget(poll_target));
+    super::stickers::use_sticker_maker();
     let events_target = use_signal(|| None::<crate::protocol::Id>);
     use_context_provider(|| super::events::EventsTarget(events_target));
 
@@ -654,6 +655,7 @@ pub fn WorkspaceView(
             }
             crate::features::activities::ActivityHost { picker: activities_open, mobile: is_mobile() }
             super::polls::PollDialog {}
+            super::stickers::NewStickerDialog {}
             super::events::EventsDialog {}
             crate::presence::PresenceService {}
             crate::features::leveling::XpLedgerService {}
