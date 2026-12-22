@@ -30,7 +30,7 @@ pub(crate) enum Request {
     Lost(String),
     /// A mention tap names a guild on another saved server.
     Switch {
-        server: KnownServer,
+        server: Box<KnownServer>,
         guild: Option<Id>,
     },
 }
@@ -357,7 +357,7 @@ impl Effects {
                 }
                 effects::MentionStep::Switch { server, guild } => {
                     let _ = self.requests.send(Request::Switch {
-                        server,
+                        server: Box::new(server),
                         guild: Some(guild),
                     });
                 }

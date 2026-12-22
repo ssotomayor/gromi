@@ -2352,7 +2352,6 @@ mod tests {
 
     #[test]
     fn equal_or_larger_previews_leave_only_the_original_in_the_job() {
-        #[cfg(feature = "ffi")]
         let _dirs = crate::identity::PROCESS_DIRS_IN_USE
             .lock()
             .unwrap_or_else(|e| e.into_inner());

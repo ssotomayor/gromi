@@ -1361,7 +1361,7 @@ impl Inner {
                         inner.go_home(reason).await;
                         Ok(())
                     }
-                    Request::Switch { server, guild } => inner.switch(server, guild, None).await,
+                    Request::Switch { server, guild } => inner.switch(*server, guild, None).await,
                 };
                 if let Err(error) = done {
                     tracing::warn!(%error, "session request failed");
