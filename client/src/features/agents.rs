@@ -228,6 +228,31 @@ fn AgentsBody() -> Element {
         editing.set(true);
         menu.set(None);
     };
+    // Back, Cancel and a save all end here: a new agent goes to the list, an edited one to its page.
+    let mut leave_editor = move || {
+        if matches!(&*selected.peek(), Some(Pick::Device(k) | Pick::Server(k)) if k.is_empty()) {
+            selected.set(None);
+        }
+        editing.set(false);
+        super::focus::focus_first(DIALOG);
+    };
+    // The name of the agent in the editor, empty for a new one; `None` while no editor is shown.
+    let in_editor = match selected() {
+        Some(Pick::Device(k) | Pick::Server(k)) if k.is_empty() => Some(String::new()),
+        Some(Pick::Device(k)) if editing() => {
+            list.iter().find(|e| e.pubkey == k).map(|e| e.name.clone())
+        }
+        Some(Pick::Server(k)) if editing() => on_server
+            .iter()
+            .find(|v| v.pubkey == k)
+            .map(|v| v.spec.name.clone()),
+        _ => None,
+    };
+    let title = match in_editor.as_deref() {
+        None => crate::i18n::text("Agents", &[]),
+        Some("") => crate::i18n::text("New agent", &[]),
+        Some(name) => name.to_string(),
+    };
     let row_current = move |pick: &Pick| selected().as_ref() == Some(pick);
     let server_faces: Vec<Face> = {
         let s = state.read();
@@ -254,91 +279,94 @@ fn AgentsBody() -> Element {
                 },
                 DialogHead {
                     title_id: "dxf-agents-title",
-                    title: crate::i18n::text("Agents", &[]),
+                    title,
                     sub: crate::i18n::text("AI members that answer when they're mentioned", &[]),
                     picture: rsx! { span { class: "dxf-ag-pic", img { src: gnome_src(Gnome::Bluebell), alt: "" } } },
+                    on_back: in_editor.is_some().then(|| EventHandler::new(move |()| leave_editor())),
                     on_close: move |_| state.write().agents_open = false,
                 }
                 div { class: "dxf-sheet-body dxf-ag-body",
-                    nav { class: "dxf-sheet-list dxf-ag-list", aria_label: crate::i18n::text("Your agents", &[]),
-                        div { class: "dxf-ag-groups",
-                            div { class: "dxf-ag-group",
-                                div { class: "dxf-ag-group-head",
-                                    {icon(super::icons::COMPUTER)}
-                                    {crate::i18n::text("On this device", &[])}
-                                }
-                                if list.is_empty() {
-                                    div { class: "dxf-ag-group-empty", {crate::i18n::text("Runs while Gromi is open.", &[])} }
-                                }
-                                for e in list.iter() {
-                                    button {
-                                        key: "d-{e.pubkey}",
-                                        class: "dxf-ag-row",
-                                        aria_current: "{row_current(&Pick::Device(e.pubkey.clone()))}",
-                                        onclick: {
-                                            let k = e.pubkey.clone();
-                                            move |_| {
-                                                selected.set(Some(Pick::Device(k.clone())));
-                                                editing.set(false);
-                                            }
-                                        },
-                                        Pic { face: device_face(e, &pictures), light: if e.enabled { light_of(&runs, &e.pubkey) } else { Light::Off } }
-                                        span { class: "dxf-ag-row-text",
-                                            span { class: "dxf-ag-row-name", "{e.name}" }
-                                            span { class: "dxf-ag-row-line", {device_line(e)} }
-                                            span { class: "dxf-kit-sr", {status_label(light_of(&runs, &e.pubkey), e.enabled)} }
-                                        }
-                                    }
-                                }
-                            }
-                            if operator() {
+                    if in_editor.is_none() {
+                        nav { class: "dxf-sheet-list dxf-ag-list", aria_label: crate::i18n::text("Your agents", &[]),
+                            div { class: "dxf-ag-groups",
                                 div { class: "dxf-ag-group",
-                                    div { class: "dxf-ag-group-head dxf-only",
-                                        {icon(super::icons::SERVER)}
-                                        {crate::i18n::text("On this server", &[])}
-                                        super::owner_badge::OnlyBadge { only: super::owner_badge::Only::ServerOwner }
+                                    div { class: "dxf-ag-group-head",
+                                        {icon(super::icons::COMPUTER)}
+                                        {crate::i18n::text("On this device", &[])}
                                     }
-                                    if on_server.is_empty() {
-                                        div { class: "dxf-ag-group-empty", {crate::i18n::text("Stays online when your app is closed.", &[])} }
+                                    if list.is_empty() {
+                                        div { class: "dxf-ag-group-empty", {crate::i18n::text("Runs while Gromi is open.", &[])} }
                                     }
-                                    for (v, face) in on_server.iter().zip(server_faces) {
+                                    for e in list.iter() {
                                         button {
-                                            key: "s-{v.pubkey}",
+                                            key: "d-{e.pubkey}",
                                             class: "dxf-ag-row",
-                                            aria_current: "{row_current(&Pick::Server(v.pubkey.clone()))}",
+                                            aria_current: "{row_current(&Pick::Device(e.pubkey.clone()))}",
                                             onclick: {
-                                                let k = v.pubkey.clone();
+                                                let k = e.pubkey.clone();
                                                 move |_| {
-                                                    selected.set(Some(Pick::Server(k.clone())));
+                                                    selected.set(Some(Pick::Device(k.clone())));
                                                     editing.set(false);
                                                 }
                                             },
-                                            Pic { face, light: if v.online { Light::On } else { Light::Busy } }
+                                            Pic { face: device_face(e, &pictures), light: if e.enabled { light_of(&runs, &e.pubkey) } else { Light::Off } }
                                             span { class: "dxf-ag-row-text",
-                                                span { class: "dxf-ag-row-name", "{v.spec.name}" }
-                                                span { class: "dxf-ag-row-line", {server_line(v)} }
-                                                span { class: "dxf-kit-sr", {status_label(if v.online { Light::On } else { Light::Busy }, true)} }
+                                                span { class: "dxf-ag-row-name", "{e.name}" }
+                                                span { class: "dxf-ag-row-line", {device_line(e)} }
+                                                span { class: "dxf-kit-sr", {status_label(light_of(&runs, &e.pubkey), e.enabled)} }
+                                            }
+                                        }
+                                    }
+                                }
+                                if operator() {
+                                    div { class: "dxf-ag-group",
+                                        div { class: "dxf-ag-group-head dxf-only",
+                                            {icon(super::icons::SERVER)}
+                                            {crate::i18n::text("On this server", &[])}
+                                            super::owner_badge::OnlyBadge { only: super::owner_badge::Only::ServerOwner }
+                                        }
+                                        if on_server.is_empty() {
+                                            div { class: "dxf-ag-group-empty", {crate::i18n::text("Stays online when your app is closed.", &[])} }
+                                        }
+                                        for (v, face) in on_server.iter().zip(server_faces) {
+                                            button {
+                                                key: "s-{v.pubkey}",
+                                                class: "dxf-ag-row",
+                                                aria_current: "{row_current(&Pick::Server(v.pubkey.clone()))}",
+                                                onclick: {
+                                                    let k = v.pubkey.clone();
+                                                    move |_| {
+                                                        selected.set(Some(Pick::Server(k.clone())));
+                                                        editing.set(false);
+                                                    }
+                                                },
+                                                Pic { face, light: if v.online { Light::On } else { Light::Busy } }
+                                                span { class: "dxf-ag-row-text",
+                                                    span { class: "dxf-ag-row-name", "{v.spec.name}" }
+                                                    span { class: "dxf-ag-row-line", {server_line(v)} }
+                                                    span { class: "dxf-kit-sr", {status_label(if v.online { Light::On } else { Light::Busy }, true)} }
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
-                        div { class: "dxf-ag-new",
-                            button {
-                                class: "dxf-cta dxf-btn-lg",
-                                aria_haspopup: operator().then_some("menu"),
-                                aria_expanded: operator().then(|| menu().is_some().to_string()),
-                                onmounted: move |e| anchor.set(Some(e.data())),
-                                onclick: move |_| {
-                                    if operator() {
-                                        super::shell::open_at(anchor, menu, false);
-                                    } else {
-                                        start(Pick::Device(String::new()));
-                                    }
-                                },
-                                {icon(super::icons::PLUS)}
-                                {crate::i18n::text("New agent", &[])}
+                            div { class: "dxf-ag-new",
+                                button {
+                                    class: "dxf-cta dxf-btn-lg",
+                                    aria_haspopup: operator().then_some("menu"),
+                                    aria_expanded: operator().then(|| menu().is_some().to_string()),
+                                    onmounted: move |e| anchor.set(Some(e.data())),
+                                    onclick: move |_| {
+                                        if operator() {
+                                            super::shell::open_at(anchor, menu, false);
+                                        } else {
+                                            start(Pick::Device(String::new()));
+                                        }
+                                    },
+                                    {icon(super::icons::PLUS)}
+                                    {crate::i18n::text("New agent", &[])}
+                                }
                             }
                         }
                     }
@@ -366,12 +394,9 @@ fn AgentsBody() -> Element {
                                                 is_new,
                                                 on_saved: move |k: String| {
                                                     selected.set(Some(Pick::Device(k)));
-                                                    editing.set(false);
+                                                    leave_editor();
                                                 },
-                                                on_cancel: move |_| {
-                                                    if is_new { selected.set(None) }
-                                                    editing.set(false);
-                                                },
+                                                on_cancel: move |_| leave_editor(),
                                             }
                                         } else {
                                             AgentPage {
@@ -395,14 +420,8 @@ fn AgentsBody() -> Element {
                                         ServerAgentEditor {
                                             key: "server-{k}",
                                             view: view.clone(),
-                                            on_done: move |_| {
-                                                if is_new { selected.set(None) }
-                                                editing.set(false);
-                                            },
-                                            on_cancel: move |_| {
-                                                if is_new { selected.set(None) }
-                                                editing.set(false);
-                                            },
+                                            on_done: move |_| leave_editor(),
+                                            on_cancel: move |_| leave_editor(),
                                         }
                                     } else if let (Some(view), Some(face)) = (view, face) {
                                         ServerAgentPage {

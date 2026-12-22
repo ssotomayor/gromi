@@ -31,7 +31,7 @@ These hold most of the tree. Grep the variant or the `fn` name instead.
 | `client/src/discord_import_flow.rs` | 1025 |
 | `client/src/update.rs` | 891 |
 | `client/src/ffi/project.rs` | 2741 |
-| `client/src/features/agents.rs` | 2393 |
+| `client/src/features/agents.rs` | 2412 |
 | `client/src/features/profiles.rs` | 1709 |
 
 Everything else: `wc -l` answers faster than a list here could stay true.

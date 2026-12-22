@@ -4,7 +4,8 @@
 .dxf-kit-dialog {
   position: relative;
   max-width: 92vw; max-height: 92vh;
-  display: flex; flex-direction: column; overflow: hidden;
+  /* `clip` too: a `hidden` box still scrolls when something in it takes focus. */
+  display: flex; flex-direction: column; overflow: hidden; overflow: clip;
   background-color: var(--kit-ground); color: var(--text);
   border: 1px solid var(--edge-strong); border-radius: 22px;
   box-shadow: 0 40px 100px rgb(0 0 0 / 0.45);
@@ -26,6 +27,7 @@
   width: 40px; height: 40px; flex: none; border-radius: 11px; border: 0; background: none;
   display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted); cursor: pointer;
 }
+.dxf-kit-back { margin-left: -8px; }
 .dxf-kit-icon-btn:hover { background-color: var(--edge); color: var(--text); }
 .dxf-kit-icon-btn:focus-visible,
 .dxf-kit-switch-row:focus-visible,

@@ -1,5 +1,10 @@
 /* The Agents dialog (features/agents.rs); its frame, sections and preview card are form_kit.css. */
-.dxf-ag-dialog { width: 1180px; height: 700px; }
+.dxf-ag-dialog { width: 88vw; height: 88vh; }
+/* A wide window widens the margins, not the lines of text. */
+.dxf-ag-dialog .dxf-kit-form > *, .dxf-ag-empty > *, .dxf-ag-page > * { width: 100%; max-width: 1040px; margin-inline: auto; }
+.dxf-ag-empty > :first-child { margin-top: auto; }
+.dxf-ag-empty > :last-child { margin-bottom: auto; }
+@media (min-width: 1001px) { .dxf-ag-dialog .dxf-kit-aside { width: clamp(300px, 26vw, 400px); } }
 .dxf-ag-muted { color: var(--text-muted); }
 .dxf-ag-row:focus-visible,
 .dxf-ag-swatch:focus-visible,

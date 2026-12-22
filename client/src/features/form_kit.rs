@@ -20,10 +20,20 @@ pub(crate) fn DialogHead(
     #[props(into)] title: String,
     #[props(into)] sub: String,
     picture: Element,
+    #[props(default)] on_back: Option<EventHandler<()>>,
     on_close: EventHandler<()>,
 ) -> Element {
     rsx! {
         div { class: "dxf-sheet-heading dxf-kit-head",
+            if let Some(back) = on_back {
+                button {
+                    r#type: "button",
+                    class: "dxf-kit-icon-btn dxf-kit-back",
+                    aria_label: crate::i18n::text("Back", &[]),
+                    onclick: move |_| back.call(()),
+                    {icon(super::icons::ARROW_LEFT)}
+                }
+            }
             {picture}
             div { class: "dxf-kit-head-text",
                 h2 { id: "{title_id}", class: "dxf-kit-display dxf-kit-title", "{title}" }

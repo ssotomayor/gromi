@@ -537,11 +537,11 @@ button:active:not(:disabled) { transform: scale(0.985); }
 @keyframes dxf-modal-in {
   0%   { opacity: 0; transform: scale(0.92) translateY(6px); }
   60%  { opacity: 1; transform: scale(1.02) translateY(0); }
-  /* `none`, not scale(1): a transform left by `both` makes the dialog the box
-     every `fixed` overlay inside it (the crop editor) is placed in. */
   100% { transform: none; }
 }
-.dxf-modal-in { animation: dxf-modal-in 0.22s cubic-bezier(0.34, 1.56, 0.64, 1) both; transform-origin: center; }
+/* `backwards`, not `both`: WebKit places a dialog's `fixed` menus and overlays in the dialog,
+   not the window, for as long as a transform animation fills, even one ending on `none`. */
+.dxf-modal-in { animation: dxf-modal-in 0.22s cubic-bezier(0.34, 1.56, 0.64, 1) backwards; transform-origin: center; }
 @keyframes dxf-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
 .dxf-backdrop-in { animation: dxf-backdrop-in 0.15s var(--ease) both; }
 
