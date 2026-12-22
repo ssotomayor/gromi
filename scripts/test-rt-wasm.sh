@@ -10,5 +10,7 @@ target_dir=$(cargo metadata --format-version 1 --no-deps | sed -E 's/.*"target_d
 echo_pid=$!
 trap 'kill "$echo_pid" 2>/dev/null || true' EXIT
 
+# Node keeps localStorage behind a flag and in a file; a page has it outright.
+NODE_OPTIONS="--experimental-webstorage --localstorage-file=$target_dir/rt-web-storage.db" \
 CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner \
   cargo test -p gromi-rt --target wasm32-unknown-unknown --test web

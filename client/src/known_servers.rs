@@ -158,7 +158,7 @@ fn path() -> PathBuf {
 }
 
 pub fn load() -> Vec<KnownServer> {
-    let mut list: Vec<KnownServer> = std::fs::read_to_string(path())
+    let mut list: Vec<KnownServer> = gromi_rt::fs::read_to_string(path())
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
@@ -191,11 +191,11 @@ fn move_addresses(list: &mut Vec<KnownServer>) -> bool {
 pub fn save(list: &[KnownServer]) {
     let path = path();
     if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+        let _ = gromi_rt::fs::create_dir_all(parent);
     }
     match serde_json::to_string_pretty(list) {
         Ok(text) => {
-            if let Err(e) = std::fs::write(&path, text) {
+            if let Err(e) = gromi_rt::fs::write(&path, text) {
                 tracing::warn!(error = %e, "could not save the server list");
             }
         }

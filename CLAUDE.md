@@ -33,7 +33,7 @@ another. Deferred work goes in a GitHub issue, never only in a commit message.
 | `protocol/` | `gromi-protocol` | Wire types. Single source of truth for `ClientMessage`/`ServerMessage`. |
 | `gateway-common/` | `gromi-gateway-common` | What the gateway and its clients share at runtime beyond wire types: the socket-loop watchdog, QUIC `Coordination`, a host's connection routes and rendezvous updates. Lets the client core leave the server out (#450). |
 | `nostr/` | `gromi-nostr` | NIP-01 events, NIP-44, NIP-59, `RelayPool`, app install notices. Knows nothing of the client, so other crates can reach relays. |
-| `rt/` | `gromi-rt` | The clock, timers, spawned tasks and a client WebSocket under one name, natively and in a browser (#731). Tokio and tungstenite on one side, the page's own on the other. |
+| `rt/` | `gromi-rt` | The clock, timers, spawned tasks, small files and a client WebSocket under one name, natively and in a browser (#731). Tokio, tungstenite and the file system on one side, the page's own on the other. |
 | `image-policy/` | `gromi-image-policy` | Shared bounded chat previews; preserves original files, animation, orientation, alpha and ICC. |
 | `server/` | `gromi-server` | axum gateway: WS protocol, state, SQLite, media blobs, LiveKit, export/import. |
 | `client/` | `gromi` | Dioxus 0.7 desktop app (wry), and the headless core the native app runs. Also the self-host path — embeds the server in-process, only under the `selfhost` feature (`desktop` has it, `ffi` never). |

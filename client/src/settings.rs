@@ -690,7 +690,7 @@ fn settings_path() -> std::path::PathBuf {
 
 pub fn load_or_default() -> ClientSettings {
     let path = settings_path();
-    let mut settings = match std::fs::read_to_string(&path) {
+    let mut settings = match gromi_rt::fs::read_to_string(&path) {
         Ok(content) => parse(&content).unwrap_or_else(|| {
             tracing::warn!(path = %path.display(), "settings file unreadable; starting from defaults");
             ClientSettings::default()
