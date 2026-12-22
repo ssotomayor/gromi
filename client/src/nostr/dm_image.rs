@@ -2031,12 +2031,8 @@ mod tests {
     }
 
     #[tokio::test]
-    // A core started meanwhile moves the cache this test wrote to under it.
-    #[allow(clippy::await_holding_lock)]
     async fn obsolete_thumbnail_is_regenerated_without_losing_encrypted_original() {
-        let _dirs = crate::identity::PROCESS_DIRS_IN_USE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let root = crate::identity::test_config_dir();
         let secret = secp256k1::SecretKey::new(&mut rand::thread_rng());
         let owner = event::xonly_hex(&secret);
         let (mut descriptor, ciphertext) = encrypt(PNG).unwrap();
@@ -2060,9 +2056,7 @@ mod tests {
         assert!(current.is_file());
         assert!(original.is_file());
         assert_eq!(load_original(&owner, &descriptor).await.unwrap(), PNG);
-        for path in [original, obsolete, current] {
-            tokio::fs::remove_file(path).await.unwrap();
-        }
+        tokio::fs::remove_dir_all(root).await.unwrap();
     }
 
     #[test]
@@ -2211,6 +2205,7 @@ mod tests {
 
     #[test]
     fn prepare_saves_job_and_populates_local_cache() {
+        let root = crate::identity::test_config_dir();
         let secret = secp256k1::SecretKey::from_slice(&[5; 32]).unwrap();
         let peer = secp256k1::SecretKey::from_slice(&[6; 32]).unwrap();
         let peer_hex = event::xonly_hex(&peer);
@@ -2248,18 +2243,12 @@ mod tests {
         assert!(thumb_url.starts_with("data:image/"));
 
         job.remove(&owner);
-        let _ = std::fs::remove_file(job.path(&owner).unwrap().with_extension("cancel"));
-        let _ = std::fs::remove_file(&cache_file);
-        let _ = std::fs::remove_file(&thumb_file);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test]
-    // A core started meanwhile moves the cache this test wrote to under it.
-    #[allow(clippy::await_holding_lock)]
     async fn prepared_sender_preview_is_independently_encrypted_and_loads_without_original() {
-        let _dirs = crate::identity::PROCESS_DIRS_IN_USE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let root = crate::identity::test_config_dir();
         let secret = secp256k1::SecretKey::from_slice(&[7; 32]).unwrap();
         let peer = secp256k1::SecretKey::from_slice(&[8; 32]).unwrap();
         let owner = event::xonly_hex(&secret);
@@ -2289,14 +2278,12 @@ mod tests {
         assert!(path.with_extension("preview-bin").is_file());
         assert_eq!(job.image.url, "");
         job.remove(&owner);
-        let _ = std::fs::remove_file(path.with_extension("cancel"));
-        let cache = cache_root(&owner).unwrap().join("cache");
-        let _ = std::fs::remove_file(cache.join(format!("{}.bin", job.image.hash)));
-        let _ = std::fs::remove_file(cache.join(format!("{}.bin", preview.hash)));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn a_view_once_picture_says_so_and_keeps_no_copy_or_preview() {
+        let root = crate::identity::test_config_dir();
         let secret = secp256k1::SecretKey::from_slice(&[11; 32]).unwrap();
         let peer = event::xonly_hex(&secp256k1::SecretKey::from_slice(&[12; 32]).unwrap());
         let owner = event::xonly_hex(&secret);
@@ -2361,7 +2348,7 @@ mod tests {
         );
 
         job.remove(&owner);
-        let _ = std::fs::remove_file(path.with_extension("cancel"));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

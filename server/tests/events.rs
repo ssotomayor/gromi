@@ -239,7 +239,7 @@ async fn a_started_run_is_announced_once_in_its_text_channel() {
         .await
         .unwrap();
 
-    state.announce_events().await;
+    tokio::join!(state.announce_events(), state.announce_events());
     state.announce_events().await;
     let mut notices = Vec::new();
     for text in texts {
@@ -264,4 +264,87 @@ async fn a_started_run_is_announced_once_in_its_text_channel() {
         "the guild posts it, not its creator"
     );
     assert_eq!(notices[0].author.username, guild.name);
+}
+
+#[tokio::test]
+async fn a_deleted_host_keeps_its_event_private_and_silent_until_reassigned() {
+    let state = fresh_state().await;
+    let owner = User {
+        pubkey: "11".repeat(32),
+        username: "Owner".into(),
+    };
+    let member = User {
+        pubkey: "22".repeat(32),
+        username: "Member".into(),
+    };
+    let (guild, channels, ..) = state.create_guild("Events", None, &owner).await.unwrap();
+    state.join_guild(guild.id, &member).await.unwrap();
+    let voice = channels
+        .iter()
+        .find(|c| c.kind == ChannelKind::Voice)
+        .unwrap()
+        .id;
+    state
+        .set_channel_access(
+            voice,
+            Some(ChannelAccess {
+                users: vec![owner.pubkey.clone()],
+                ..Default::default()
+            }),
+            &owner.pubkey,
+        )
+        .await
+        .unwrap();
+    let save = |event_id, channel_id| ClientMessage::SaveGuildEvent {
+        guild_id: guild.id,
+        event_id,
+        draft: draft("Private", channel_id, -5),
+    };
+    state
+        .handle_event_command(&owner, save(None, Some(voice)))
+        .await
+        .unwrap();
+    state.delete_channel(voice, &owner.pubkey).await.unwrap();
+    let fetch = || ClientMessage::FetchGuildEvents { guild_id: guild.id };
+    let Some(ServerMessage::GuildEvents { events, .. }) =
+        state.handle_event_command(&member, fetch()).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(events.is_empty());
+    state.announce_events().await;
+    let Some(ServerMessage::GuildEvents { events, .. }) =
+        state.handle_event_command(&owner, fetch()).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(events.len(), 1);
+    let text = channels
+        .iter()
+        .find(|c| c.kind == ChannelKind::Text)
+        .unwrap()
+        .id;
+    assert!(
+        state
+            .store
+            .history(text, 50, None, None)
+            .await
+            .unwrap()
+            .iter()
+            .all(|m| m.event_notice.is_none())
+    );
+    state
+        .handle_event_command(&owner, save(Some(events[0].id), Some(text)))
+        .await
+        .unwrap();
+    state.announce_events().await;
+    assert!(
+        state
+            .store
+            .history(text, 50, None, None)
+            .await
+            .unwrap()
+            .iter()
+            .any(|m| m.event_notice.is_some())
+    );
 }

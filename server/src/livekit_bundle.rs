@@ -19,13 +19,12 @@ const LIVEKIT_SIZE: &str = include_str!(concat!(env!("OUT_DIR"), "/livekit-serve
 
 const LIVEKIT_DIGEST: &str = include_str!(concat!(env!("OUT_DIR"), "/livekit-server.sha"));
 
-const LEGACY_BIN_STEM: &str = "livekit-server";
-#[cfg(target_os = "windows")]
+#[cfg(all(windows, test))]
 const LIVEKIT_BIN_STEM: &str = "Gromi-RTC";
 #[cfg(not(target_os = "windows"))]
-const LIVEKIT_BIN_STEM: &str = LEGACY_BIN_STEM;
+const LIVEKIT_BIN_STEM: &str = "livekit-server";
 
-#[cfg(target_os = "windows")]
+#[cfg(all(windows, test))]
 const LIVEKIT_BIN_EXT: &str = ".exe";
 #[cfg(not(target_os = "windows"))]
 const LIVEKIT_BIN_EXT: &str = "";
@@ -232,6 +231,7 @@ fn sweep_stale(dir: &Path, keep: &str) {
             let _ = fs::remove_file(entry.path().join("Gromi-RTC.exe"));
             let _ = fs::remove_dir(entry.path());
         }
+        #[cfg(not(windows))]
         if bundled_image_name(name) && name != keep && !name.ends_with(".pid") {
             let _ = fs::remove_file(entry.path());
         }
@@ -291,15 +291,13 @@ fn pid_file_name() -> String {
 }
 
 fn pid_file_name_for(port: u16) -> String {
-    // The record must survive the Windows helper rename so an older orphan can be reclaimed.
-    format!("{LEGACY_BIN_STEM}-{port}.pid")
+    format!("livekit-server-{port}.pid")
 }
 
+#[cfg(not(windows))]
 fn bundled_image_name(name: &str) -> bool {
-    [LIVEKIT_BIN_STEM, LEGACY_BIN_STEM].iter().any(|stem| {
-        name.strip_prefix(stem)
-            .is_some_and(|rest| rest.starts_with('-'))
-    })
+    name.strip_prefix(LIVEKIT_BIN_STEM)
+        .is_some_and(|rest| rest.starts_with('-'))
 }
 
 fn parse_pid_record(contents: &str) -> Option<(u32, &str)> {
@@ -307,13 +305,15 @@ fn parse_pid_record(contents: &str) -> Option<(u32, &str)> {
     let pid = lines.next()?.trim().parse::<u32>().ok()?;
     let image = lines.next()?.trim();
     #[cfg(windows)]
-    if Path::new(image).is_absolute()
-        && Path::new(image)
-            .file_name()
-            .is_some_and(|name| name == "Gromi-RTC.exe")
     {
-        return Some((pid, image));
+        let path = Path::new(image);
+        let bundle = path.parent()?.file_name()?.to_str()?;
+        (path.is_absolute()
+            && path.file_name()? == "Gromi-RTC.exe"
+            && bundle_directory_name(bundle))
+        .then_some((pid, image))
     }
+    #[cfg(not(windows))]
     bundled_image_name(image).then_some((pid, image))
 }
 
@@ -340,16 +340,13 @@ fn bundled_binary_path(dir: &Path) -> PathBuf {
 
 fn image_belongs_to(dir: &Path, image: &str) -> bool {
     #[cfg(windows)]
-    if Path::new(image).is_absolute() {
-        let Some(parent) = Path::new(image).parent() else {
-            return false;
-        };
-        return parent
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(bundle_directory_name)
-            && parent.parent().is_some_and(|root| same_path(root, dir));
+    {
+        Path::new(image)
+            .parent()
+            .and_then(Path::parent)
+            .is_some_and(|root| same_path(root, dir))
     }
+    #[cfg(not(windows))]
     image.ends_with(&format!("-{}{LIVEKIT_BIN_EXT}", directory_scope(dir)))
 }
 
@@ -364,6 +361,7 @@ fn same_path(left: &Path, right: &Path) -> bool {
     }
 }
 
+#[cfg(not(windows))]
 fn directory_scope(dir: &Path) -> String {
     hex::encode(Sha256::digest(dir.to_string_lossy().as_bytes()))[..16].to_string()
 }
@@ -442,13 +440,7 @@ fn process_matches(pid: u32, image: &str) -> bool {
         return false;
     }
     let actual = PathBuf::from(std::ffi::OsString::from_wide(&buffer[..length as usize]));
-    if Path::new(image).is_absolute() {
-        same_path(&actual, Path::new(image))
-    } else {
-        actual
-            .file_name()
-            .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(image))
-    }
+    Path::new(image).is_absolute() && same_path(&actual, Path::new(image))
 }
 
 #[cfg(not(windows))]
@@ -975,7 +967,7 @@ mod tests {
         private_dir(&dir).unwrap();
         let path = ensure_binary(
             &dir,
-            "Gromi-media-test.exe",
+            "Gromi-RTC.exe",
             LIVEKIT_BIN,
             LIVEKIT_SHA256,
             LIVEKIT_SIZE.trim().parse().unwrap(),
@@ -1345,6 +1337,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn a_pid_record_names_only_our_own_image() {
         let current_image = format!("{LIVEKIT_BIN_STEM}-deadbeef{LIVEKIT_BIN_EXT}");
         assert_eq!(
@@ -1371,19 +1364,18 @@ mod tests {
     }
 
     #[test]
-    fn renaming_the_helper_preserves_records_and_sweeps_both_names() {
-        let dir = scratch("helper-rename");
+    #[cfg(not(windows))]
+    fn sweeping_preserves_the_active_binary_and_pid_record() {
+        let dir = scratch("helper-sweep");
         private_dir(&dir).unwrap();
         let keep = format!("{LIVEKIT_BIN_STEM}-current{LIVEKIT_BIN_EXT}");
-        let old = format!("{LEGACY_BIN_STEM}-old{LIVEKIT_BIN_EXT}");
         let stale = format!("{LIVEKIT_BIN_STEM}-stale{LIVEKIT_BIN_EXT}");
         let record = pid_file_name();
-        for name in [&keep, &old, &stale, &record, "unrelated.exe"] {
+        for name in [&keep, &stale, &record, "unrelated.exe"] {
             fs::write(dir.join(name), b"fixture").unwrap();
         }
         sweep_stale(&dir, &keep);
         assert!(dir.join(keep).exists());
-        assert!(!dir.join(old).exists());
         assert!(!dir.join(stale).exists());
         assert!(dir.join(record).exists());
         assert!(dir.join("unrelated.exe").exists());
@@ -1404,10 +1396,7 @@ mod tests {
             .to_string_lossy()
             .into_owned();
 
-        assert!(
-            process_matches(me, &image),
-            "this test binary ({image}, pid {me}) should match itself"
-        );
+        assert_eq!(process_matches(me, &image), !cfg!(windows));
         assert!(
             !process_matches(me, "livekit-server-0000000000000000"),
             "a live pid running something else must not match"
@@ -1440,7 +1429,26 @@ mod tests {
         );
         assert!(image_belongs_to(&first, &image));
         assert!(!image_belongs_to(&second, &image));
-        assert!(parse_pid_record("42\nGromi-media-deadbeef.exe\n").is_some());
+        for invalid in [
+            "Gromi-RTC.exe",
+            "Gromi-RTC-test.exe",
+            "livekit-server-test.exe",
+            "rtc-0123456789abcdef\\Gromi-RTC.exe",
+        ] {
+            assert!(parse_pid_record(&format!("42\n{invalid}\n")).is_none());
+        }
+        assert!(
+            parse_pid_record(&format!("42\n{}\n", first.join("Gromi-RTC.exe").display())).is_none()
+        );
+        assert!(
+            parse_pid_record(&format!(
+                "42\n{}\n",
+                path.with_file_name("other.exe").display()
+            ))
+            .is_none()
+        );
+        let record = first.join(pid_file_name());
+        fs::write(&record, format!("42\n{image}\n")).unwrap();
         let old = first.join("rtc-0123456789abcdef");
         private_dir(&old).unwrap();
         fs::write(old.join("Gromi-RTC.exe"), b"old").unwrap();
@@ -1457,6 +1465,7 @@ mod tests {
                 .unwrap(),
         );
         assert!(path.exists());
+        assert!(record.exists());
         assert!(!old.exists());
         assert!(unrelated.exists());
         fs::remove_dir_all(root).unwrap();

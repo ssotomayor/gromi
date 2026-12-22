@@ -1419,6 +1419,14 @@ impl Store {
         m: &Message,
         poll: Option<&crate::poll::StoredPoll>,
     ) -> Result<()> {
+        Self::write_message(&self.pool, m, poll).await
+    }
+
+    async fn write_message<'e>(
+        executor: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
+        m: &Message,
+        poll: Option<&crate::poll::StoredPoll>,
+    ) -> Result<()> {
         sqlx::query(
             "INSERT INTO messages (id, channel_id, author_pubkey, author_username,
                                    content, image, reactions, reply_id,
@@ -1462,7 +1470,7 @@ impl Store {
                 .as_ref()
                 .map(|n| serde_json::to_string(n).expect("level-up notice serializes")),
         )
-        .execute(&self.pool)
+        .execute(executor)
         .await?;
         Ok(())
     }
@@ -1513,13 +1521,31 @@ impl Store {
         Ok(result.rows_affected() > 0)
     }
 
-    pub async fn set_event_announced(&self, event_id: Id, run_start_ms: i64) -> Result<bool> {
-        let result = sqlx::query("UPDATE guild_events SET announced_ms = ? WHERE id = ?")
+    pub(crate) async fn post_event_notice(
+        &self,
+        event: &crate::protocol::GuildEvent,
+        run_start_ms: i64,
+        message: &Message,
+    ) -> Result<bool> {
+        let mut tx = self.pool.begin().await?;
+        // The scheduler may have read the event before an edit or another tick.
+        let current: Option<String> = sqlx::query_scalar("UPDATE guild_events SET announced_ms = ? WHERE id = ? AND announced_ms < ? RETURNING event")
             .bind(run_start_ms)
-            .bind(event_id.to_string())
-            .execute(&self.pool)
+            .bind(event.id.to_string())
+            .bind(run_start_ms)
+            .fetch_optional(&mut *tx)
             .await?;
-        Ok(result.rows_affected() > 0)
+        if current
+            .and_then(|json| serde_json::from_str::<crate::protocol::GuildEvent>(&json).ok())
+            .as_ref()
+            != Some(event)
+        {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        Self::write_message(&mut *tx, message, None).await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     /// The poll and its message's author, for a vote or a close.
