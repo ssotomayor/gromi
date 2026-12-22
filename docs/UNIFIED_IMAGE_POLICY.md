@@ -5,7 +5,10 @@ progressive viewer. The sender makes a derivative with `image-policy/` and
 sends it with the original. In guilds the server stores both; in a DM the
 thumbnail is encrypted and uploaded as its own blob before the original. The
 original stays the highest-quality source, and a sender that supplies no
-thumbnail gets the older path.
+thumbnail gets the older path. For new DM uploads the sender omits a
+derivative when its encoded size equals or exceeds the original. The
+recipient then downloads the original once, generates the chat thumbnail
+locally and reuses the encrypted cache when opening the viewer.
 
 ## Early DM previews (opt-in pilot)
 
