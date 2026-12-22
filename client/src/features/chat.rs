@@ -748,7 +748,7 @@ pub fn ChatView() -> Element {
         }
         let Some(channel) = channel else { return };
         stall_timer.set(Some(spawn(async move {
-            tokio::time::sleep(HISTORY_PATIENCE).await;
+            gromi_rt::time::sleep(HISTORY_PATIENCE).await;
             stalled.set(Some(channel));
         })));
     });
@@ -1317,7 +1317,7 @@ fn PersonRow(message: Message, grouped: bool, on_jump: Option<EventHandler<()>>)
                 .saturating_sub(chrono::Utc::now().timestamp())
                 .clamp(0, super::voice_invite::INVITE_LIFETIME_SECS as i64)
                 as u64;
-            tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
+            gromi_rt::time::sleep(std::time::Duration::from_secs(delay)).await;
             if let Some(messages) = state.write().messages.get_mut(&expiry_channel) {
                 messages.retain(|m| {
                     m.id != expiry_id
@@ -3295,7 +3295,7 @@ fn EmojiPicker(
     let mut mounted = use_signal(|| 1_usize);
     use_future(move || async move {
         while mounted() < EMOJI_GROUPS.len() {
-            tokio::time::sleep(std::time::Duration::from_millis(16)).await;
+            gromi_rt::time::sleep(std::time::Duration::from_millis(16)).await;
             mounted += 1;
         }
     });
@@ -3647,7 +3647,7 @@ fn Composer(
     let mut sending = use_signal(|| None::<(usize, usize)>);
     let mut caret_token = use_signal(|| None::<String>);
     let mut selected = use_signal(|| 0_usize);
-    let mut last_typing = use_signal::<Option<std::time::Instant>>(|| None);
+    let mut last_typing = use_signal::<Option<gromi_rt::clock::Instant>>(|| None);
     let gateway = use_gateway();
     let gateway_submit = gateway.clone();
     let nostr_submit = use_context::<crate::nostr::service::NostrTx>();
@@ -3947,7 +3947,7 @@ fn Composer(
 
     let gateway_typing = gateway.clone();
     let notify_typing = move || {
-        let now = std::time::Instant::now();
+        let now = gromi_rt::clock::Instant::now();
         let send =
             crate::chat_view::typing_due(&state.peek(), channel_id, *last_typing.peek(), now);
         if send {

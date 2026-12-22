@@ -61,7 +61,7 @@ define_class!(
 
 impl Tap {
     fn handle_frame(&self, sample: &CMSampleBuffer) {
-        let started = std::time::Instant::now();
+        let started = gromi_rt::clock::Instant::now();
         let Some(buffer) = (unsafe { sample.image_buffer() }) else {
             return;
         };

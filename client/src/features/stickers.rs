@@ -653,7 +653,7 @@ fn NewSticker(guild_id: Id, on_close: EventHandler<Option<String>>) -> Element {
             image,
         });
         spawn(async move {
-            tokio::time::sleep(PATIENCE).await;
+            gromi_rt::time::sleep(PATIENCE).await;
             if waiting
                 .peek()
                 .as_ref()

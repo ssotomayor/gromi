@@ -95,7 +95,7 @@ impl ConnectionGuard {
                     s.transport = transport;
                     s.gateway_route = Some(route);
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                gromi_rt::time::sleep(std::time::Duration::from_secs(1)).await;
             }
         })
     }
@@ -226,7 +226,7 @@ mod tests {
         started.await.unwrap();
         task.abort();
         assert!(task.await.unwrap_err().is_cancelled());
-        tokio::time::timeout(std::time::Duration::from_secs(5), probe.closed())
+        gromi_rt::time::timeout(std::time::Duration::from_secs(5), probe.closed())
             .await
             .expect("cancelled dial must close its endpoint");
     }

@@ -16,7 +16,7 @@ async fn a_sound_finishing_in_its_first_hop_is_still_heard_locally() {
         tx.send(Arc::<[f32]>::from(vec![0.2; length])).unwrap();
         let source = NativeAudioSource::new(inert_apm_options(), SAMPLE_RATE, CHANNELS, 0);
         let task = tokio::spawn(soundboard_loop(rx, source, handle.clone(), "self".into()));
-        let audible = tokio::time::timeout(Duration::from_secs(1), async {
+        let audible = gromi_rt::time::timeout(Duration::from_secs(1), async {
             loop {
                 if handle
                     .tracks
@@ -27,7 +27,7 @@ async fn a_sound_finishing_in_its_first_hop_is_still_heard_locally() {
                 {
                     break;
                 }
-                tokio::time::sleep(Duration::from_millis(1)).await;
+                gromi_rt::time::sleep(Duration::from_millis(1)).await;
             }
         })
         .await
@@ -205,7 +205,7 @@ fn every_processed_hop(
         // past `MAX_AGE`; staleness is the device's concern, not the gate's.
         let frame = crate::audio_queue::Frame {
             samples,
-            captured: std::time::Instant::now() + std::time::Duration::from_secs(60),
+            captured: gromi_rt::clock::Instant::now() + std::time::Duration::from_secs(60),
             position: Some(crate::audio_queue::CapturePosition {
                 capture_id: 1,
                 first_sample: (index * FRAME_SAMPLES) as u64,

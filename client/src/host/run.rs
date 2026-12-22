@@ -52,7 +52,7 @@ impl Drop for HostHandle {
         }
         if let Some(quic) = self.quic.take() {
             self.runtime.spawn(async move {
-                tokio::time::sleep(QUIC_CLOSE_GRACE).await;
+                gromi_rt::time::sleep(QUIC_CLOSE_GRACE).await;
                 quic.shutdown().await;
             });
         }
@@ -133,7 +133,7 @@ pub async fn start_self_host(
         if coordination.is_coordinated()
             && let Some(ep) = quic_endpoint.as_ref()
         {
-            let _ = tokio::time::timeout(std::time::Duration::from_secs(5), ep.online()).await;
+            let _ = gromi_rt::time::timeout(std::time::Duration::from_secs(5), ep.online()).await;
         }
         (coordination, quic_endpoint)
     };
@@ -308,7 +308,7 @@ pub async fn start_self_host(
     let mut publish_error: Option<String> = None;
     let listed_public = publish.publish_public;
     if let Some(url) = rendezvous_url.as_deref() {
-        let registered = tokio::time::timeout(
+        let registered = gromi_rt::time::timeout(
             crate::rendezvous::REGISTER_TIMEOUT,
             crate::rendezvous::register(url, &publish, transport.as_ref(), &identity),
         )

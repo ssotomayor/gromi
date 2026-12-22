@@ -1601,7 +1601,7 @@ mod account_avatar_tests {
             owner,
         );
         dom.rebuild_checked();
-        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        gromi_rt::time::timeout(std::time::Duration::from_secs(2), async {
             loop {
                 dom.wait_for_work().await;
                 if dom.render_checked().edits.iter().any(|edit| matches!(edit,

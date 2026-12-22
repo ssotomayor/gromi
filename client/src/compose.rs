@@ -547,18 +547,18 @@ fn dm_uploads(s: &AppState) -> usize {
 /// A batch's next DM picture waits, two minutes at most, while uploads already going take
 /// every job slot: the service refuses a picture past `MAX_JOBS` rather than queueing it.
 pub(crate) async fn dm_upload_room(state: Store<AppState>) {
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(120);
+    let deadline = gromi_rt::time::Instant::now() + std::time::Duration::from_secs(120);
     while dm_uploads(&state.peek()) >= crate::nostr::dm_image::MAX_JOBS
-        && tokio::time::Instant::now() < deadline
+        && gromi_rt::time::Instant::now() < deadline
     {
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        gromi_rt::time::sleep(std::time::Duration::from_millis(500)).await;
     }
 }
 
 /// The server's word on the file sent as `request_id`, or `NO_UPLOAD_CONFIRMATION` after
 /// `FILE_PATIENCE`.
 pub(crate) async fn file_confirmed(state: Store<AppState>, request_id: Id) -> Result<(), String> {
-    let deadline = tokio::time::Instant::now() + FILE_PATIENCE;
+    let deadline = gromi_rt::time::Instant::now() + FILE_PATIENCE;
     loop {
         let answer = state
             .peek()
@@ -568,10 +568,10 @@ pub(crate) async fn file_confirmed(state: Store<AppState>, request_id: Id) -> Re
         if let Some((_, why)) = answer {
             return why.map_or(Ok(()), Err);
         }
-        if tokio::time::Instant::now() >= deadline {
+        if gromi_rt::time::Instant::now() >= deadline {
             return Err(NO_UPLOAD_CONFIRMATION.into());
         }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        gromi_rt::time::sleep(std::time::Duration::from_millis(100)).await;
     }
 }
 

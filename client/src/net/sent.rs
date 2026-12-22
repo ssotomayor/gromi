@@ -1,7 +1,8 @@
 //! What a session sent lately, so a rate limit can name what tripped it.
 
+use gromi_rt::clock::Instant;
 use std::collections::VecDeque;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The server counts over this long (`RATE_WINDOW` in its gateway).
 const WINDOW: Duration = Duration::from_secs(10);

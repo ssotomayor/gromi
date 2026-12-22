@@ -84,7 +84,7 @@ impl Inner {
             let mut changes = frames.clone();
             let heard = tokio::task::spawn_local(async move {
                 while changes.changed().await.is_ok() {
-                    tokio::time::sleep(QUIET).await;
+                    gromi_rt::time::sleep(QUIET).await;
                     changes.borrow_and_update();
                     listener.changed();
                 }
@@ -124,7 +124,7 @@ impl Inner {
             .send(crate::syscamera::PreviewCommand::Stop(done))
             .is_ok()
         {
-            let _ = tokio::time::timeout(Duration::from_secs(5), stopped).await;
+            let _ = gromi_rt::time::timeout(Duration::from_secs(5), stopped).await;
         }
         drop(preview);
         self.listener.changed();

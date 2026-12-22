@@ -1,6 +1,8 @@
 use crate::audio_queue::{AudioReceiver, AudioSender, Frame, SAMPLES};
 #[cfg(test)]
-use std::time::{Duration, Instant};
+use gromi_rt::clock::Instant;
+#[cfg(test)]
+use std::time::Duration;
 
 pub struct Reference {
     tx: AudioSender<i16>,

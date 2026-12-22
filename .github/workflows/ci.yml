@@ -82,6 +82,8 @@ jobs:
         run: python3 android-native/tools/test_tools.py
       - name: Release tag preparation regressions
         run: node --test scripts/test-release-tag.cjs
+      - name: Client clocks and timers go through gromi-rt
+        run: node --test scripts/test-client-clock.cjs
 
   test:
     name: fmt · clippy · test

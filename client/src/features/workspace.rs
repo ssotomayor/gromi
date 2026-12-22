@@ -493,7 +493,7 @@ pub fn WorkspaceView(
             });
             crate::session_effects::stop_media(&crate::features::voice::VoiceTx(voice_tx), webview)
                 .await;
-            if tokio::time::timeout(LEAVE_TIMEOUT, gateway_shutdown.close())
+            if gromi_rt::time::timeout(LEAVE_TIMEOUT, gateway_shutdown.close())
                 .await
                 .is_err()
             {
@@ -929,7 +929,7 @@ pub(crate) fn ErrorToast() -> Element {
     use_effect(move || {
         let Some(current) = message() else { return };
         spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+            gromi_rt::time::sleep(std::time::Duration::from_secs(6)).await;
             let mut s = state.write();
             if s.error_toast.as_deref() == Some(current.as_str()) {
                 s.error_toast = None;

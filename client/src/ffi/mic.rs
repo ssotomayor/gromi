@@ -169,7 +169,7 @@ impl Inner {
         let mut changes = panel.changes();
         let heard = tokio::task::spawn_local(async move {
             while changes.changed().await.is_ok() {
-                tokio::time::sleep(QUIET).await;
+                gromi_rt::time::sleep(QUIET).await;
                 changes.borrow_and_update();
                 listener.changed();
             }

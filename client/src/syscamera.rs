@@ -104,7 +104,7 @@ mod android {
             Arc::new(move || {
                 !queued.is_closed()
                     && queued.capacity() > 0
-                    && pacer.lock().accept(std::time::Instant::now())
+                    && pacer.lock().accept(gromi_rt::clock::Instant::now())
             }),
         );
         crate::android::start_camera_capture(
@@ -165,7 +165,7 @@ mod android {
             quality.fps,
         )
         .await?;
-        match tokio::time::timeout(Duration::from_secs(12), first_rx).await {
+        match gromi_rt::time::timeout(Duration::from_secs(12), first_rx).await {
             Ok(Ok(())) => Ok(capture),
             _ => Err("the camera produced no frames".into()),
         }
@@ -265,7 +265,7 @@ mod windows {
         source: Option<NativeVideoSource>,
         preview: Option<tokio::sync::mpsc::Sender<super::preview::PreviewBuffer>>,
         first: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
-        alive: Arc<Mutex<std::time::Instant>>,
+        alive: Arc<Mutex<gromi_rt::clock::Instant>>,
     }
 
     impl CameraSink for Sink {
@@ -297,7 +297,7 @@ mod windows {
                 });
             }
             if let Ok(mut alive) = self.alive.lock() {
-                *alive = std::time::Instant::now();
+                *alive = gromi_rt::clock::Instant::now();
             }
             if let Ok(mut first) = self.first.lock()
                 && let Some(tx) = first.take()
@@ -384,7 +384,7 @@ mod windows {
         let worker = std::thread::Builder::new()
             .name("camera-capture".into())
             .spawn(move || {
-                let alive = Arc::new(Mutex::new(std::time::Instant::now()));
+                let alive = Arc::new(Mutex::new(gromi_rt::clock::Instant::now()));
                 let opened = (|| {
                     let apartment = Apartment::new()?;
                     let devices = ffi::camera_devices();
@@ -468,7 +468,7 @@ mod windows {
                 .await
                 .map_err(|_| "camera produced no frames".to_string())
         };
-        match tokio::time::timeout(Duration::from_secs(12), result).await {
+        match gromi_rt::time::timeout(Duration::from_secs(12), result).await {
             Ok(Ok(())) => Ok(capture),
             result => {
                 capture.stop().await;
@@ -494,7 +494,7 @@ mod windows {
                 source: None,
                 preview: Some(tx),
                 first: Mutex::new(None),
-                alive: Arc::new(Mutex::new(std::time::Instant::now())),
+                alive: Arc::new(Mutex::new(gromi_rt::clock::Instant::now())),
             };
             let y = vec![81; 1280 * 720];
             let u = vec![90; 640 * 360];
@@ -522,7 +522,7 @@ mod windows {
             stopped.await.unwrap();
             drop(commands);
             assert!(
-                tokio::time::timeout(Duration::from_secs(2), frames.changed())
+                gromi_rt::time::timeout(Duration::from_secs(2), frames.changed())
                     .await
                     .unwrap()
                     .is_err()

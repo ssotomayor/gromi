@@ -72,7 +72,7 @@ pub fn AddGuildDialog(on_close: EventHandler<()>) -> Element {
         error.set(None);
         pending.set(Some(request));
         spawn(async move {
-            tokio::time::sleep(flow::PATIENCE).await;
+            gromi_rt::time::sleep(flow::PATIENCE).await;
             if pending.peek().as_ref().is_some_and(|p| p.serial == next) {
                 pending.set(None);
                 error.set(Some(flow::UNCONFIRMED.into()));
@@ -99,7 +99,7 @@ pub fn AddGuildDialog(on_close: EventHandler<()>) -> Element {
             catalog_loading.set(Some((next, revision)));
             error.set(None);
             spawn(async move {
-                tokio::time::sleep(flow::CATALOG_PATIENCE).await;
+                gromi_rt::time::sleep(flow::CATALOG_PATIENCE).await;
                 if *catalog_loading.peek() == Some((next, revision)) {
                     catalog_loading.set(None);
                     error.set(Some(flow::CATALOG_FAILED.into()));

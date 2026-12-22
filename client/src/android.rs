@@ -244,7 +244,7 @@ pub async fn prepare_camera() -> Result<(), String> {
         return Ok(());
     }
     let asked = host().ok_or(NO_APP)?.request_camera();
-    let granted = tokio::time::timeout(Duration::from_secs(60), asked)
+    let granted = gromi_rt::time::timeout(Duration::from_secs(60), asked)
         .await
         .map_err(|_| "Camera permission request timed out.".to_string())??;
     if granted {
@@ -262,7 +262,7 @@ pub async fn prepare_voice() -> Result<(), String> {
         return Ok(());
     }
     let asked = host().ok_or(NO_APP)?.request_microphone();
-    let granted = tokio::time::timeout(Duration::from_secs(60), asked)
+    let granted = gromi_rt::time::timeout(Duration::from_secs(60), asked)
         .await
         .map_err(|_| "Microphone permission request timed out.".to_string())??;
     if granted {
@@ -293,7 +293,7 @@ impl BackgroundCall {
             active: false,
         };
         let started =
-            tokio::time::timeout(Duration::from_secs(10), host.start_call_service(guard.slot))
+            gromi_rt::time::timeout(Duration::from_secs(10), host.start_call_service(guard.slot))
                 .await
                 .map_err(|_| "Android call foreground service timed out.".to_string())??;
         if !started {
@@ -402,7 +402,7 @@ pub async fn install_update(path: &std::path::Path, version: u64) -> Result<bool
     }
     let installing = host.install_update(path, version);
     let _cancel = Cancel(host);
-    tokio::time::timeout(Duration::from_secs(15 * 60), installing)
+    gromi_rt::time::timeout(Duration::from_secs(15 * 60), installing)
         .await
         .map_err(|_| "Android installer did not respond. You can try again.".to_owned())?
 }
@@ -504,7 +504,7 @@ const CAMERA_TIMED_OUT: &str = "The camera did not start in time.";
 const SCREEN_REFUSED: &str = "Screen sharing was refused.";
 
 async fn answered_within<T>(limit: Duration, answer: Later<T>, late: &str) -> Result<T, String> {
-    tokio::time::timeout(limit, answer)
+    gromi_rt::time::timeout(limit, answer)
         .await
         .map_err(|_| late.to_string())?
 }

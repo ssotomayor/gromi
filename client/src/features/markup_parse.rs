@@ -471,7 +471,7 @@ mod tests {
     #[test]
     fn a_hostile_message_is_parsed_quickly_and_shallowly() {
         let wall = "*_".repeat(1000);
-        let started = std::time::Instant::now();
+        let started = gromi_rt::clock::Instant::now();
         inline(&wall);
         assert!(started.elapsed() < std::time::Duration::from_secs(1));
 

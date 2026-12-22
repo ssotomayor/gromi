@@ -112,7 +112,7 @@ pub fn use_updates() -> Updates {
                         Ok(Ok(super::Applied::Opened)) => state.write().phase = Phase::Opened,
                         Ok(Ok(_)) => {
                             state.write().phase = Phase::Finished;
-                            tokio::time::sleep(Duration::from_millis(900)).await;
+                            gromi_rt::time::sleep(Duration::from_millis(900)).await;
                             std::process::exit(0);
                         }
                         Ok(Err(error)) => state.write().phase = Phase::Failed(error),

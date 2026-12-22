@@ -279,7 +279,7 @@ fn ConnectedServer(
                             .collect();
                         spawn(async move {
                             let shutdown = futures_util::future::join_all(pending.iter().map(|g| g.close()));
-                            let _ = tokio::time::timeout(crate::session_effects::LEAVE_TIMEOUT, shutdown).await;
+                            let _ = gromi_rt::time::timeout(crate::session_effects::LEAVE_TIMEOUT, shutdown).await;
                             on_disconnect.call(reason);
                         });
                     } else {
@@ -483,9 +483,10 @@ mod tests {
     }
 
     async fn until(dom: &mut VirtualDom, done: impl Fn() -> bool) {
-        tokio::time::timeout(Duration::from_secs(20), async {
+        gromi_rt::time::timeout(Duration::from_secs(20), async {
             while !dom.in_scope(ScopeId::ROOT, &done) {
-                let _ = tokio::time::timeout(Duration::from_millis(20), dom.wait_for_work()).await;
+                let _ =
+                    gromi_rt::time::timeout(Duration::from_millis(20), dom.wait_for_work()).await;
                 dom.render_checked();
             }
         })

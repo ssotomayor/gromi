@@ -1,8 +1,8 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use gromi_rt::time::Instant;
 use tokio::sync::{mpsc, watch};
-use tokio::time::Instant;
 
 static GENERATION: AtomicU64 = AtomicU64::new(1);
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(45);
@@ -187,7 +187,7 @@ async fn run_with_timeout(
             }
             _ = async {
                 match deadline {
-                    Some(at) => tokio::time::sleep_until(at).await,
+                    Some(at) => gromi_rt::time::sleep_until(at).await,
                     None => std::future::pending().await,
                 }
             } => {
@@ -431,7 +431,7 @@ mod tests {
             Duration::from_millis(150),
         ));
         let first = generation(action_receiver.recv().await);
-        let next = tokio::time::timeout(Duration::from_secs(2), action_receiver.recv())
+        let next = gromi_rt::time::timeout(Duration::from_secs(2), action_receiver.recv())
             .await
             .unwrap();
         let second = generation(next);
@@ -449,7 +449,7 @@ mod tests {
             })
             .unwrap();
         assert!(
-            tokio::time::timeout(Duration::from_millis(300), action_receiver.recv())
+            gromi_rt::time::timeout(Duration::from_millis(300), action_receiver.recv())
                 .await
                 .is_err()
         );
@@ -476,7 +476,7 @@ mod tests {
                 status: Status::Retry,
             })
             .unwrap();
-        match tokio::time::timeout(Duration::from_secs(3), action_receiver.recv())
+        match gromi_rt::time::timeout(Duration::from_secs(3), action_receiver.recv())
             .await
             .unwrap()
             .unwrap()
@@ -522,7 +522,7 @@ mod tests {
             Some(Action::Disconnect)
         ));
         assert!(
-            tokio::time::timeout(Duration::from_millis(1600), action_receiver.recv())
+            gromi_rt::time::timeout(Duration::from_millis(1600), action_receiver.recv())
                 .await
                 .is_err()
         );

@@ -349,7 +349,7 @@ mod tests {
         dom.render_checked();
         state.write().app_foreground = false;
         dom.render_checked();
-        tokio::time::sleep(crate::push::attention::DEBOUNCE * 2).await;
+        gromi_rt::time::sleep(crate::push::attention::DEBOUNCE * 2).await;
         dom.render_checked();
         assert!(drain(&mut messages).is_empty());
     }
@@ -365,7 +365,7 @@ mod tests {
             s.app_foreground = false;
         }
         dom.render_checked();
-        tokio::time::sleep(crate::push::attention::DEBOUNCE * 2).await;
+        gromi_rt::time::sleep(crate::push::attention::DEBOUNCE * 2).await;
         dom.render_checked();
         assert!(
             drain(&mut messages).is_empty(),
@@ -378,7 +378,7 @@ mod tests {
             s.app_foreground = true;
         }
         dom.render_checked();
-        tokio::time::sleep(crate::push::attention::DEBOUNCE * 2).await;
+        gromi_rt::time::sleep(crate::push::attention::DEBOUNCE * 2).await;
         dom.render_checked();
         assert_eq!(
             drain(&mut messages),
@@ -400,7 +400,7 @@ mod tests {
         dom.render_checked();
         state.write().app_foreground = true;
         dom.render_checked();
-        tokio::time::sleep(crate::push::attention::DEBOUNCE * 2).await;
+        gromi_rt::time::sleep(crate::push::attention::DEBOUNCE * 2).await;
         dom.render_checked();
         assert_eq!(drain(&mut messages), Vec::<String>::new());
 

@@ -1,5 +1,6 @@
+use gromi_rt::clock::Instant;
 use std::sync::mpsc as std_mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedSender;
 use windows::Win32::Foundation::{
@@ -523,8 +524,9 @@ fn explain(hr: HRESULT) -> String {
 
 #[cfg(test)]
 mod tests {
+    use gromi_rt::clock::Instant;
     use std::process::{Command, Stdio};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use tokio::sync::mpsc::unbounded_channel;
     use windows::Win32::Foundation::{
@@ -656,7 +658,7 @@ mod tests {
         let (mut frames, mut samples, mut peak) = (0usize, 0usize, 0.0f32);
         let deadline = Instant::now() + Duration::from_secs(8);
         while Instant::now() < deadline {
-            match tokio::time::timeout(Duration::from_millis(500), rx.recv()).await {
+            match gromi_rt::time::timeout(Duration::from_millis(500), rx.recv()).await {
                 Ok(Some(frame)) => {
                     frames += 1;
                     samples += frame.samples.len();

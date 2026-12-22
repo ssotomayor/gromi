@@ -82,7 +82,7 @@ fn ZoomViewer(id: Uuid, src: crate::image_assets::ImageSource) -> Element {
         }
         timed.set(Some(view.attempt));
         spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            gromi_rt::time::sleep(std::time::Duration::from_secs(30)).await;
             if let Some(current) = state.write().image_viewer.as_mut().filter(|v| v.id == id) {
                 current.finish(view.attempt, false);
             }

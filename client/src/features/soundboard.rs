@@ -1,8 +1,8 @@
 //! Mounted at the workspace root, not in the voice panel: that panel sits in a
 //! grid item, and a raised one traps `position: fixed` children (trap 22).
 
+use gromi_rt::clock::Instant;
 use std::sync::Arc;
-use std::time::Instant;
 
 use dioxus::prelude::*;
 
@@ -283,7 +283,7 @@ pub fn SoundChip(pubkey: String) -> Element {
             let Some((_, at)) = recent() else { return };
             let pk = pk.clone();
             spawn(async move {
-                tokio::time::sleep_until(tokio::time::Instant::from_std(at + CHIP_SHOWN_FOR)).await;
+                gromi_rt::time::sleep_until(gromi_rt::time::from_clock(at + CHIP_SHOWN_FOR)).await;
                 let mut s = state.write();
                 if s.recent_sounds.get(&pk).is_some_and(|(_, t)| *t == at) {
                     s.recent_sounds.remove(&pk);
@@ -423,7 +423,7 @@ pub fn SoundSettings(guild_id: Id) -> Element {
             spawn(async move {
                 for (i, (key, message)) in keys.into_iter().zip(sends).enumerate() {
                     if i > 0 {
-                        tokio::time::sleep(UPLOAD_SPACING).await;
+                        gromi_rt::time::sleep(UPLOAD_SPACING).await;
                     }
                     gw.send(message);
                     pending.write().retain(|p| p.key != key);

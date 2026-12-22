@@ -322,7 +322,7 @@ async fn discord_get<T: serde::de::DeserializeOwned>(
                 .and_then(|v| v.to_str().ok())
                 .and_then(|v| v.parse::<f64>().ok())
                 .unwrap_or(1.0);
-            tokio::time::sleep(Duration::from_secs_f64(wait.min(10.0))).await;
+            gromi_rt::time::sleep(Duration::from_secs_f64(wait.min(10.0))).await;
             continue;
         }
         return match status.as_u16() {
@@ -533,7 +533,7 @@ fn session_lost(s: &AppState, readies: u64) -> bool {
 
 /// `false` once the session the import started on is gone.
 async fn pause(state: Store<AppState>, readies: u64) -> bool {
-    tokio::time::sleep(WRITE_GAP).await;
+    gromi_rt::time::sleep(WRITE_GAP).await;
     !session_lost(&state.peek(), readies)
 }
 
@@ -543,15 +543,15 @@ async fn wait_for<T>(
     readies: u64,
     mut probe: impl FnMut(&AppState) -> Option<T>,
 ) -> Option<T> {
-    let deadline = tokio::time::Instant::now() + WAIT_FOR_SERVER;
+    let deadline = gromi_rt::time::Instant::now() + WAIT_FOR_SERVER;
     loop {
         if let Some(found) = probe(&state.read()) {
             return Some(found);
         }
-        if tokio::time::Instant::now() >= deadline || session_lost(&state.peek(), readies) {
+        if gromi_rt::time::Instant::now() >= deadline || session_lost(&state.peek(), readies) {
             return None;
         }
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        gromi_rt::time::sleep(Duration::from_millis(150)).await;
     }
 }
 
@@ -755,7 +755,7 @@ pub async fn run_import(
     }
 
     // Let the last answers land before counting what actually exists.
-    tokio::time::sleep(Duration::from_millis(1200)).await;
+    gromi_rt::time::sleep(Duration::from_millis(1200)).await;
     if session_lost(&state.peek(), readies) {
         return lost(progress);
     }

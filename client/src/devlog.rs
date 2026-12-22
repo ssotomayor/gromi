@@ -34,8 +34,8 @@ pub fn write_line(msg: &str) {
         eprintln!("[devlog] writing to {}", dir.display());
     });
 
-    let t = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let t = gromi_rt::clock::SystemTime::now()
+        .duration_since(gromi_rt::clock::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
 

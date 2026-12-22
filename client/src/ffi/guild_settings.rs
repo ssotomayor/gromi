@@ -632,7 +632,7 @@ impl Core {
             tokio::task::spawn_local(async move {
                 for (i, (key, message)) in keys.into_iter().zip(sends).enumerate() {
                     if i > 0 {
-                        tokio::time::sleep(crate::sound_admin::UPLOAD_SPACING).await;
+                        gromi_rt::time::sleep(crate::sound_admin::UPLOAD_SPACING).await;
                     }
                     gateway.send(message);
                     let Some(inner) = weak.upgrade() else { return };

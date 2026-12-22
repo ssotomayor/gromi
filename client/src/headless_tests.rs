@@ -88,7 +88,7 @@ impl Session {
                     .expect("the store's change counter outlives the session");
             }
         };
-        match tokio::time::timeout(PATIENCE, wait).await {
+        match gromi_rt::time::timeout(PATIENCE, wait).await {
             Ok(value) => value,
             Err(_) => {
                 let s = state.read();
@@ -119,7 +119,7 @@ impl Session {
     }
 
     async fn close(self) {
-        tokio::time::timeout(PATIENCE, self.shutdown.close())
+        gromi_rt::time::timeout(PATIENCE, self.shutdown.close())
             .await
             .expect("the gateway task did not end after shutdown");
         assert!(
@@ -188,7 +188,7 @@ fn a_server_message_applied_by_the_gateway_bumps_the_change_counter() {
         let before = *session.changes.borrow_and_update();
         let content = format!("counted {}", uuid::Uuid::new_v4());
         say(&session.gateway, channel, &content);
-        tokio::time::timeout(PATIENCE, session.changes.changed())
+        gromi_rt::time::timeout(PATIENCE, session.changes.changed())
             .await
             .expect("no write reached the store after a message was sent")
             .unwrap();

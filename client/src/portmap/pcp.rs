@@ -14,7 +14,7 @@ pub struct Client {
 struct Mapping {
     nonce: [u8; 12],
     external: SocketAddr,
-    renew_at: tokio::time::Instant,
+    renew_at: gromi_rt::time::Instant,
 }
 
 impl Client {
@@ -57,7 +57,7 @@ impl Client {
                     }
                 }
             };
-            if let Ok(result) = tokio::time::timeout(wait, reply).await {
+            if let Ok(result) = gromi_rt::time::timeout(wait, reply).await {
                 let external = result?;
                 if lifetime == 0 {
                     mappings.remove(&(protocol, port));
@@ -70,7 +70,7 @@ impl Client {
                         Mapping {
                             nonce,
                             external,
-                            renew_at: tokio::time::Instant::now() + lifetime / 2,
+                            renew_at: gromi_rt::time::Instant::now() + lifetime / 2,
                         },
                     );
                 }
@@ -87,7 +87,7 @@ impl Client {
             .values()
             .map(|m| {
                 m.renew_at
-                    .saturating_duration_since(tokio::time::Instant::now())
+                    .saturating_duration_since(gromi_rt::time::Instant::now())
             })
             .min()
             .unwrap_or(Duration::from_secs(1800))
@@ -207,7 +207,7 @@ mod tests {
             router.send_to(&stale, peer).await.unwrap();
             router.send_to(&response(&current), peer).await.unwrap();
         });
-        let result = tokio::time::timeout(Duration::from_secs(2), async {
+        let result = gromi_rt::time::timeout(Duration::from_secs(2), async {
             client.map(6, 7880, 3600).await.unwrap();
             client.map(17, 9001, 3600).await
         })

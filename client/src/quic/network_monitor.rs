@@ -45,12 +45,12 @@ mod tests {
         });
         changes.send_replace(1);
         changes.send_replace(2);
-        tokio::time::timeout(std::time::Duration::from_secs(1), notify.notified())
+        gromi_rt::time::timeout(std::time::Duration::from_secs(1), notify.notified())
             .await
             .expect("native task does not require a VirtualDom poll");
         assert_eq!(refreshed.load(Ordering::SeqCst), 1);
         changes.send_replace(3);
-        tokio::time::timeout(std::time::Duration::from_secs(1), notify.notified())
+        gromi_rt::time::timeout(std::time::Duration::from_secs(1), notify.notified())
             .await
             .expect("subsequent route changes refresh again");
         assert_eq!(refreshed.load(Ordering::SeqCst), 2);
@@ -68,11 +68,11 @@ mod tests {
             }
         });
         changes.send_replace(1);
-        tokio::time::timeout(std::time::Duration::from_secs(1), started.notified())
+        gromi_rt::time::timeout(std::time::Duration::from_secs(1), started.notified())
             .await
             .expect("refresh started");
         drop(monitor);
-        tokio::time::timeout(std::time::Duration::from_secs(1), changes.closed())
+        gromi_rt::time::timeout(std::time::Duration::from_secs(1), changes.closed())
             .await
             .expect("the worker releases its endpoint and subscription");
     }

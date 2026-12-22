@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use tokio::time::Instant;
+use gromi_rt::time::Instant;
 
 /// Alt-tabbing can briefly change focus twice.
 pub const DEBOUNCE: Duration = Duration::from_secs(1);
@@ -217,7 +217,7 @@ pub(crate) async fn run_lease(
         };
         let sleep = async move {
             match wake {
-                Some(at) => tokio::time::sleep_until(at).await,
+                Some(at) => gromi_rt::time::sleep_until(at).await,
                 None => std::future::pending().await,
             }
         };

@@ -152,7 +152,7 @@ mod tests {
             .parse()
             .unwrap();
         tunnel.close().await;
-        let refused = tokio::time::timeout(
+        let refused = gromi_rt::time::timeout(
             std::time::Duration::from_secs(5),
             tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port)),
         )

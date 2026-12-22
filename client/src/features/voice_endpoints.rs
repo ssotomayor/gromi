@@ -28,32 +28,32 @@ where
 {
     let mut attempts = FuturesUnordered::new();
     let mut next = 0;
-    let mut launch_at = tokio::time::Instant::now();
+    let mut launch_at = gromi_rt::time::Instant::now();
     let deadline = launch_at + PROBE_BUDGET;
     loop {
         if next < addresses.len()
             && attempts.len() < 2
-            && (attempts.is_empty() || tokio::time::Instant::now() >= launch_at)
+            && (attempts.is_empty() || gromi_rt::time::Instant::now() >= launch_at)
         {
             let index = next;
             let future = probe(addresses[index]);
             attempts
-                .push(async move { (index, tokio::time::timeout(PROBE_TIMEOUT, future).await) });
+                .push(async move { (index, gromi_rt::time::timeout(PROBE_TIMEOUT, future).await) });
             next += 1;
-            launch_at = tokio::time::Instant::now() + ATTEMPT_DELAY;
+            launch_at = gromi_rt::time::Instant::now() + ATTEMPT_DELAY;
         }
         if attempts.is_empty() {
             return None;
         }
         tokio::select! {
-            _ = tokio::time::sleep_until(deadline) => return None,
+            _ = gromi_rt::time::sleep_until(deadline) => return None,
             result = attempts.next() => {
                 let (index, result) = result?;
                 if matches!(result, Ok(Ok(()))) {
                     return Some(index);
                 }
             }
-            _ = tokio::time::sleep_until(launch_at), if next < addresses.len() && attempts.len() < 2 => {}
+            _ = gromi_rt::time::sleep_until(launch_at), if next < addresses.len() && attempts.len() < 2 => {}
         }
     }
 }
@@ -151,7 +151,7 @@ where
     let mut failures = Vec::new();
     for url in urls {
         eprintln!("[voice] trying endpoint {url}");
-        let started = std::time::Instant::now();
+        let started = gromi_rt::clock::Instant::now();
         let mut result = connect(url.clone()).await;
         // The local SFU can answer RoomService before its first RTC handshake succeeds.
         if direct_address(&url).is_some_and(|addr| addr.ip().is_loopback())
@@ -160,7 +160,7 @@ where
                 .is_err_and(|e| e.contains("handshake error: 500 "))
         {
             tracing::warn!(%url, "local SFU rejected initial RTC handshake, retrying once");
-            tokio::time::sleep(ATTEMPT_DELAY).await;
+            gromi_rt::time::sleep(ATTEMPT_DELAY).await;
             result = connect(url.clone()).await;
         }
         match result {
@@ -223,7 +223,7 @@ mod tests {
             }
         }
         let cancelled = Arc::new(AtomicUsize::new(0));
-        let started = tokio::time::Instant::now();
+        let started = gromi_rt::time::Instant::now();
         let selected = first_reachable(
             &[
                 "[::1]:7880".parse().unwrap(),
@@ -249,7 +249,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_immediate_network_failure_does_not_wait_for_the_stagger() {
-        let started = tokio::time::Instant::now();
+        let started = gromi_rt::time::Instant::now();
         let selected = first_reachable(
             &[
                 "[::1]:7880".parse().unwrap(),
@@ -270,7 +270,7 @@ mod tests {
 
     #[tokio::test]
     async fn probes_have_a_total_deadline() {
-        let started = tokio::time::Instant::now();
+        let started = gromi_rt::time::Instant::now();
         let addresses = vec!["127.0.0.1:7880".parse().unwrap(); 8];
         assert_eq!(
             first_reachable(&addresses, |_| std::future::pending::<Result<(), String>>()).await,

@@ -378,7 +378,7 @@ pub fn CodeLookup(
         let all = rendezvous();
         spawn(async move {
             if pause {
-                tokio::time::sleep(LOOKUP_PAUSE).await;
+                gromi_rt::time::sleep(LOOKUP_PAUSE).await;
                 if generation() != asked {
                     return;
                 }

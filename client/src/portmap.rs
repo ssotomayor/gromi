@@ -217,7 +217,7 @@ where
         if attempt == 1 || answered.is_empty() {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        gromi_rt::time::sleep(Duration::from_millis(300)).await;
         let retries: Vec<_> = answered
             .into_iter()
             .map(|method| {
@@ -384,7 +384,7 @@ fn keep_alive(
         tokio::pin!(rx);
         loop {
             tokio::select! {
-                _ = tokio::time::sleep(router.renew_after().await) => {
+                _ = gromi_rt::time::sleep(router.renew_after().await) => {
                     for &(proto, internal, external) in &all {
                         match router.add(proto, local_ip, internal).await {
                             Ok(granted) if granted != external => tracing::warn!(
@@ -438,7 +438,7 @@ async fn probe_hairpin(local: SocketAddr, public: SocketAddr, timeout: Duration)
         let (outgoing, incoming) = tokio::try_join!(outgoing, incoming)?;
         Ok::<_, std::io::Error>(outgoing && incoming)
     };
-    match tokio::time::timeout(timeout, probe).await {
+    match gromi_rt::time::timeout(timeout, probe).await {
         Ok(Ok(result)) => result,
         Ok(Err(error)) => {
             tracing::warn!(%local, %public, %error, "media hairpin probe failed");
@@ -520,7 +520,7 @@ impl Router {
 
     async fn public_ip(&mut self, media_tcp: u16) -> Result<IpAddr, String> {
         match self {
-            Router::Igd(g) => tokio::time::timeout(DISCOVERY_TIMEOUT, g.get_external_ip())
+            Router::Igd(g) => gromi_rt::time::timeout(DISCOVERY_TIMEOUT, g.get_external_ip())
                 .await
                 .map_err(|_| "UPnP public-address request timed out".to_string())?
                 .map_err(|e| e.to_string()),
@@ -551,7 +551,7 @@ impl Router {
         port: u16,
     ) -> Result<u16, String> {
         match self {
-            Router::Igd(g) => tokio::time::timeout(
+            Router::Igd(g) => gromi_rt::time::timeout(
                 DISCOVERY_TIMEOUT,
                 g.add_port(
                     protocol,
@@ -594,7 +594,7 @@ impl Router {
     ) -> Result<(), String> {
         match self {
             Router::Igd(g) => {
-                tokio::time::timeout(DISCOVERY_TIMEOUT, g.remove_port(protocol, external_port))
+                gromi_rt::time::timeout(DISCOVERY_TIMEOUT, g.remove_port(protocol, external_port))
                     .await
                     .map_err(|_| "UPnP port-removal request timed out".to_string())?
                     .map_err(|e| e.to_string())
@@ -630,7 +630,7 @@ fn natpmp_proto(protocol: PortMappingProtocol) -> natpmp::Protocol {
 async fn natpmp_response(
     n: &natpmp::NatpmpAsync<tokio::net::UdpSocket>,
 ) -> Result<natpmp::Response, String> {
-    match tokio::time::timeout(DISCOVERY_TIMEOUT, n.read_response_or_retry()).await {
+    match gromi_rt::time::timeout(DISCOVERY_TIMEOUT, n.read_response_or_retry()).await {
         Ok(r) => r.map_err(|e| e.to_string()),
         Err(_) => Err("no reply from the router".into()),
     }
@@ -863,7 +863,7 @@ mod tests {
     async fn a_wrong_public_endpoint_times_out_and_releases_the_probe_listener() {
         let local = unused_local_address().await;
         let other = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let result = tokio::time::timeout(
+        let result = gromi_rt::time::timeout(
             Duration::from_secs(1),
             probe_hairpin(
                 local,

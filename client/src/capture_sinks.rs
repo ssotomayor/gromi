@@ -105,7 +105,7 @@ pub(crate) fn deliver_frame(
     let Some(sink) = capture_sink(slot as u32) else {
         return;
     };
-    let copy_started = std::time::Instant::now();
+    let copy_started = gromi_rt::clock::Instant::now();
     let frame = read_frame(
         &mut env,
         y,
@@ -177,8 +177,8 @@ fn read_frame(
     let timestamp_us = if timestamp_ns > 0 {
         timestamp_ns / 1000
     } else {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        gromi_rt::clock::SystemTime::now()
+            .duration_since(gromi_rt::clock::UNIX_EPOCH)
             .map(|elapsed| elapsed.as_micros() as i64)
             .unwrap_or(0)
     };

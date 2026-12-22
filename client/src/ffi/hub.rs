@@ -157,7 +157,7 @@ impl Core {
             drop(slot);
             let weak = Rc::downgrade(&inner);
             tokio::task::spawn_local(async move {
-                tokio::time::sleep(flow::CATALOG_PATIENCE).await;
+                gromi_rt::time::sleep(flow::CATALOG_PATIENCE).await;
                 let Some(inner) = weak.upgrade() else { return };
                 let mut slot = inner.hub.borrow_mut();
                 if let Some(hub) = slot
@@ -204,7 +204,7 @@ impl Inner {
         drop(slot);
         let weak = Rc::downgrade(self);
         tokio::task::spawn_local(async move {
-            tokio::time::sleep(flow::PATIENCE).await;
+            gromi_rt::time::sleep(flow::PATIENCE).await;
             let Some(inner) = weak.upgrade() else { return };
             let mut slot = inner.hub.borrow_mut();
             if let Some(hub) = slot

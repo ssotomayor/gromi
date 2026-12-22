@@ -55,7 +55,7 @@ pub(super) fn ChatTools(channel_id: Id, pins_asked: ReadSignal<u32>) -> Element 
         request.set(Some(id));
         search_gateway.send(crate::message_search::request(channel_id, id, page, query));
         spawn(async move {
-            tokio::time::sleep(crate::message_search::PATIENCE).await;
+            gromi_rt::time::sleep(crate::message_search::PATIENCE).await;
             let finished = crate::message_search::results(&state.read(), channel_id, id).is_some();
             if request() == Some(id) && !finished {
                 request.set(None);
@@ -349,7 +349,7 @@ pub(super) fn FileAttachment(attachment: Attachment) -> Element {
     let mut now = use_signal(|| chrono::Utc::now().timestamp_millis());
     use_future(move || async move {
         loop {
-            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            gromi_rt::time::sleep(std::time::Duration::from_secs(30)).await;
             now.set(chrono::Utc::now().timestamp_millis());
         }
     });
@@ -413,7 +413,7 @@ pub(super) fn FileAttachment(attachment: Attachment) -> Element {
                             if attachment.expires_ms.is_some_and(|ms| ms <= chrono::Utc::now().timestamp_millis()) { return Err("File expired".into()); }
                             data = state.read().media_src(&attachment.media).map(str::to_owned);
                             if data.is_some() { break; }
-                            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                            gromi_rt::time::sleep(std::time::Duration::from_millis(200)).await;
                         }
                         let data = data.ok_or("The file is unavailable or expired.")?;
                         let payload = data.strip_prefix("data:application/octet-stream;base64,").ok_or("Invalid file data")?;
@@ -480,7 +480,7 @@ pub(super) fn SaveImage(target: super::image_view::Original, name: Option<String
                                 for _ in 0..100 {
                                     data = state.read().media_src_shared(&address);
                                     if data.is_some() { break; }
-                                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                                    gromi_rt::time::sleep(std::time::Duration::from_millis(200)).await;
                                 }
                                 data.ok_or("The file is unavailable or expired.")?
                             }

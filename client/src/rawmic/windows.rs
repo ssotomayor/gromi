@@ -586,9 +586,10 @@ fn explain(hr: HRESULT) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gromi_rt::clock::Instant;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use parking_lot::Mutex;
     use tokio::sync::mpsc::unbounded_channel;

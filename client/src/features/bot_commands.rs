@@ -28,7 +28,7 @@ fn confirm_sent(sent: CommandSent, command: String) {
     let CommandSent(mut signal) = sent;
     signal.set(Some(command.clone()));
     spawn(async move {
-        tokio::time::sleep(SENT_FOR).await;
+        gromi_rt::time::sleep(SENT_FOR).await;
         if signal.peek().as_deref() == Some(command.as_str()) {
             signal.set(None);
         }

@@ -7,8 +7,8 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use gromi_rt::time::Instant;
 use tokio::sync::watch;
-use tokio::time::Instant;
 
 use crate::identity::Identity;
 use crate::push::registration::{self, Category, PushState, RelayClient, RelayError};
@@ -380,7 +380,7 @@ pub async fn run(
         };
         let sleep = async move {
             match wake {
-                Some(at) => tokio::time::sleep_until(at).await,
+                Some(at) => gromi_rt::time::sleep_until(at).await,
                 None => std::future::pending().await,
             }
         };
@@ -390,7 +390,7 @@ pub async fn run(
             changed = relays.changed() => if changed.is_err() { return },
             _ = sleep => {}
         }
-        tokio::time::sleep(SETTLE).await;
+        gromi_rt::time::sleep(SETTLE).await;
     }
 }
 

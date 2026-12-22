@@ -71,7 +71,7 @@ async fn next_of<T>(bot: &mut Bot, mut want: impl FnMut(ServerMessage) -> Option
             }
         }
     };
-    tokio::time::timeout(PATIENCE, wait)
+    gromi_rt::time::timeout(PATIENCE, wait)
         .await
         .expect("the app timed out")
 }

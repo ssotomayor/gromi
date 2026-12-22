@@ -497,7 +497,7 @@ pub(crate) fn distribute(
             let identity = identity.clone();
             crate::service_task::spawn(async move {
                 if !alone {
-                    tokio::time::sleep(KEY_WAIT).await;
+                    gromi_rt::time::sleep(KEY_WAIT).await;
                 }
                 let now = state.peek();
                 if now.media_key.held_for(channel).is_some()

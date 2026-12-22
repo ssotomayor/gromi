@@ -685,7 +685,7 @@ fn PopoutTile(props: PopoutTileProps) -> Element {
         let window = window.clone();
         async move {
             loop {
-                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                gromi_rt::time::sleep(std::time::Duration::from_secs(1)).await;
                 let visible = !window.window.is_minimized() && window.window.is_visible();
                 let _ =
                     document::eval(&format!("window.dxScreen?.setViewerVisibility({visible});"));

@@ -96,7 +96,7 @@ pub(crate) fn is_event_id(id: &str) -> bool {
 
 #[cfg(any(target_os = "android", feature = "ffi"))]
 pub(crate) fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    gromi_rt::clock::SystemTime::now()
+        .duration_since(gromi_rt::clock::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs() as i64)
 }

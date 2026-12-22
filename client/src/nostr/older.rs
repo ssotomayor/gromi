@@ -1,8 +1,9 @@
 //! Paging back through DM history. A relay can be asked for gift wraps to us
 //! only by time, never by conversation, so each page goes back across all of them.
 
+use gromi_rt::clock::Instant;
 use std::collections::{BTreeSet, HashSet};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::protocol::Id;
 

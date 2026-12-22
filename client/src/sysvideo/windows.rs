@@ -1,6 +1,7 @@
+use gromi_rt::clock::Instant;
 #[cfg(test)]
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use livekit::webrtc::video_frame::{I420Buffer, VideoBuffer};
 use windows_capture::capture::{CaptureControl, Context, GraphicsCaptureApiHandler};
@@ -501,7 +502,7 @@ mod tests {
             true,
         )
         .expect("capture own window");
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        gromi_rt::time::sleep(Duration::from_secs(2)).await;
         assert!(failures.try_recv().is_err());
         assert!(frames.load(Ordering::Relaxed) > 0);
         drop(capture);
@@ -726,7 +727,7 @@ mod tests {
                 true,
             )
             .expect("start capture");
-            tokio::time::sleep(Duration::from_secs(3)).await;
+            gromi_rt::time::sleep(Duration::from_secs(3)).await;
             assert!(failures.try_recv().is_err(), "capture failed");
             assert!(
                 count.load(Ordering::Relaxed) > 0,
@@ -744,9 +745,9 @@ mod tests {
                 sample.largest_gap_us as f64 / 1000.0
             );
             drop(capture);
-            tokio::time::sleep(Duration::from_millis(500)).await;
+            gromi_rt::time::sleep(Duration::from_millis(500)).await;
             let stopped = count.load(Ordering::Relaxed);
-            tokio::time::sleep(Duration::from_millis(300)).await;
+            gromi_rt::time::sleep(Duration::from_millis(300)).await;
             assert_eq!(
                 count.load(Ordering::Relaxed),
                 stopped,

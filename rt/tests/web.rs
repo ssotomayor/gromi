@@ -6,7 +6,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use gromi_rt::time::{self, Elapsed, Instant};
+use gromi_rt::clock::{SystemTime, UNIX_EPOCH};
+use gromi_rt::time::{self, Instant, MissedTickBehavior};
 use gromi_rt::ws::{self, Message};
 use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -23,24 +24,44 @@ async fn a_sleep_waits_and_a_timeout_returns_the_output_or_elapses() {
         Ok(7)
     );
     let never = std::future::pending::<()>();
-    assert_eq!(
-        time::timeout(Duration::from_millis(10), never).await,
-        Err(Elapsed)
+    assert!(
+        time::timeout(Duration::from_millis(10), never)
+            .await
+            .is_err()
     );
-    assert!(time::SystemTime::now() > time::UNIX_EPOCH);
+    let soon = Instant::now() + Duration::from_millis(10);
+    assert!(
+        time::timeout_at(soon, std::future::pending::<()>())
+            .await
+            .is_err()
+    );
+    assert!(SystemTime::now() > UNIX_EPOCH);
 }
 
 #[wasm_bindgen_test]
-async fn an_interval_ticks_at_once_and_skips_what_it_missed() {
+async fn an_interval_ticks_at_once_then_bursts_or_skips_what_it_missed() {
+    let period = Duration::from_millis(40);
     let start = Instant::now();
-    let mut ticks = time::interval(Duration::from_millis(40));
-    ticks.tick().await;
-    assert!(start.elapsed() < Duration::from_millis(30));
+    let mut burst = time::interval(period);
+    let mut skip = time::interval(period);
+    skip.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    let burst_first = burst.tick().await;
+    let skip_first = skip.tick().await;
+    assert!(burst_first.duration_since(start) < period);
+
     time::sleep(Duration::from_millis(140)).await;
-    ticks.tick().await;
-    let late = start.elapsed();
-    ticks.tick().await;
-    assert!(start.elapsed() - late >= Duration::from_millis(30));
+    for missed in 1..=3 {
+        assert_eq!(burst.tick().await, burst_first + period * missed);
+    }
+    assert!(burst_first + period * 3 <= Instant::now());
+
+    skip.tick().await;
+    let caught_up = Instant::now();
+    let next = skip.tick().await;
+    assert!(next > caught_up);
+    let since_first = next.duration_since(skip_first);
+    assert!(since_first >= period * 4, "{since_first:?}");
+    assert_eq!(since_first.as_nanos() % period.as_nanos(), 0);
 }
 
 #[wasm_bindgen_test]

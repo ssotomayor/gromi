@@ -22,12 +22,12 @@ pub fn enabled() -> bool {
 pub async fn wait_for_key(
     mut poll: impl FnMut() -> Result<Option<crate::mediakey::Held>, String>,
 ) -> Result<crate::mediakey::Held, String> {
-    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+    gromi_rt::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
             if let Some(key) = poll()? {
                 return Ok(key);
             }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            gromi_rt::time::sleep(std::time::Duration::from_millis(50)).await;
         }
     })
     .await

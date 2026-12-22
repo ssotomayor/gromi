@@ -7,11 +7,11 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use gromi_rt::time::Instant;
 use livekit::prelude::*;
 use livekit::track::{TrackDimension, TrackKind, VideoQuality};
 use livekit::webrtc::video_stream::native::NativeVideoStream;
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::time::Instant;
 
 use super::health::{Health, inbound_health};
 use super::policy::{
@@ -135,8 +135,8 @@ pub(super) async fn run(
     let mut drawn = sinks.changes();
     let mut attempt: Option<Attempt> = None;
     let mut room_events: Option<mpsc::UnboundedReceiver<RoomEvent>> = None;
-    let mut tick = tokio::time::interval(TICK);
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut tick = gromi_rt::time::interval(TICK);
+    tick.set_missed_tick_behavior(gromi_rt::time::MissedTickBehavior::Delay);
     driver.follow(&targets);
     loop {
         let wake = driver.next_wake();
@@ -179,7 +179,7 @@ pub(super) async fn run(
                 driver.refresh();
             }
             _ = tick.tick() => driver.tick().await,
-            _ = tokio::time::sleep_until(wake.unwrap_or_else(Instant::now)), if wake.is_some() => {
+            _ = gromi_rt::time::sleep_until(wake.unwrap_or_else(Instant::now)), if wake.is_some() => {
                 driver.timers();
             }
             done = stop.recv() => {
@@ -998,7 +998,7 @@ async fn join(
 }
 
 async fn close_room(room: &Room) {
-    match tokio::time::timeout(crate::features::voice::ROOM_CLOSE_TIMEOUT, room.close()).await {
+    match gromi_rt::time::timeout(crate::features::voice::ROOM_CLOSE_TIMEOUT, room.close()).await {
         Ok(Ok(())) => {}
         Ok(Err(e)) => eprintln!("[screen] viewer room close failed: {e}"),
         Err(_) => eprintln!("[screen] viewer room close timed out"),

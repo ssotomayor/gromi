@@ -50,8 +50,8 @@ pub(crate) fn say_goodbye(patience: Duration) {
     if OPEN.load(Ordering::SeqCst) == 0 {
         return;
     }
-    let deadline = std::time::Instant::now() + patience;
-    while OPEN.load(Ordering::SeqCst) > 0 && std::time::Instant::now() < deadline {
+    let deadline = gromi_rt::clock::Instant::now() + patience;
+    while OPEN.load(Ordering::SeqCst) > 0 && gromi_rt::clock::Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
     // The close frame is queued by now; the QUIC driver still has to put it on the wire.
@@ -96,9 +96,9 @@ async fn process_ending(ending: &mut watch::Receiver<bool>) {
     }
 }
 
-async fn until(deadline: Option<tokio::time::Instant>) {
+async fn until(deadline: Option<gromi_rt::time::Instant>) {
     match deadline {
-        Some(deadline) => tokio::time::sleep_until(deadline).await,
+        Some(deadline) => gromi_rt::time::sleep_until(deadline).await,
         None => std::future::pending().await,
     }
 }
@@ -129,14 +129,14 @@ where
     let task = tokio::spawn(async move {
         super::gateway_diagnostic(format_args!("native transport started"));
         let result: Result<(), String> = async {
-            let mut heartbeat = tokio::time::interval(interval);
-            heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut heartbeat = gromi_rt::time::interval(interval);
+            heartbeat.set_missed_tick_behavior(gromi_rt::time::MissedTickBehavior::Delay);
             let timeout = crate::protocol::GATEWAY_HEARTBEAT_TIMEOUT;
             let mut received = clock();
             // The server hangs up on our silence, not on its own, and on a clock that never slept.
             let mut spoke = clock();
             let slept = |spoke| super::wake::overdue(clock, spoke, timeout);
-            let mut probe = None::<(tokio::time::Instant, [u8; 8])>;
+            let mut probe = None::<(gromi_rt::time::Instant, [u8; 8])>;
             let mut asked = 0_u64;
             let _open = open;
             loop {
@@ -144,7 +144,7 @@ where
                     _ = inbound.closed() => return Ok(()),
                     _ = process_ending(&mut ending) => {
                         let close = sink.send(Message::Close(None));
-                        if !matches!(tokio::time::timeout(GOODBYE, close).await, Ok(Ok(()))) {
+                        if !matches!(gromi_rt::time::timeout(GOODBYE, close).await, Ok(Ok(()))) {
                             tracing::debug!("gateway closed before the process could say so");
                         }
                         return Ok(());
@@ -160,7 +160,7 @@ where
                             let question = asked.to_be_bytes();
                             super::gateway_send(&mut sink, &mut reader, Message::Ping(question.to_vec()), "resume probe").await?;
                             spoke = clock();
-                            probe = Some((tokio::time::Instant::now() + RESUME_PROBE, question));
+                            probe = Some((gromi_rt::time::Instant::now() + RESUME_PROBE, question));
                         }
                     }
                     _ = until(probe.map(|(deadline, _)| deadline)) => return Err(UNANSWERED.into()),
@@ -344,7 +344,7 @@ mod tests {
         assert!(server.next().await.unwrap().unwrap().is_ping());
         NOW.set(crate::protocol::GATEWAY_HEARTBEAT_TIMEOUT);
         resume.send_replace(1);
-        let error = tokio::time::timeout(Duration::from_secs(1), stopped_with(&mut ui))
+        let error = gromi_rt::time::timeout(Duration::from_secs(1), stopped_with(&mut ui))
             .await
             .expect("a slept-through deadline needs no probe to be believed");
         assert!(error.contains(SLEPT), "{error}");
@@ -359,7 +359,7 @@ mod tests {
         NOW.set(crate::protocol::GATEWAY_HEARTBEAT_TIMEOUT);
         server.send(Message::Ping(Vec::new())).await.unwrap();
         server.send(Message::Text("old news".into())).await.unwrap();
-        let error = tokio::time::timeout(Duration::from_secs(1), stopped_with(&mut ui))
+        let error = gromi_rt::time::timeout(Duration::from_secs(1), stopped_with(&mut ui))
             .await
             .expect("the sleep is noticed with no resume signal at all");
         assert!(error.contains(SLEPT), "{error}");
@@ -377,7 +377,7 @@ mod tests {
             reason: "host shutting down".into(),
         };
         server.send(Message::Close(Some(reason))).await.unwrap();
-        let frame = tokio::time::timeout(Duration::from_secs(1), ui.next())
+        let frame = gromi_rt::time::timeout(Duration::from_secs(1), ui.next())
             .await
             .unwrap();
         assert!(
@@ -395,7 +395,7 @@ mod tests {
         resume.send_replace(1);
         assert!(server.next().await.unwrap().unwrap().is_ping());
         server.flush().await.unwrap();
-        tokio::time::sleep(RESUME_PROBE * 3).await;
+        gromi_rt::time::sleep(RESUME_PROBE * 3).await;
         assert!(!transport.0.is_finished(), "an answered probe is forgotten");
     }
 
@@ -405,7 +405,7 @@ mod tests {
         let (sink, reader) = client.split();
         let (mut ui, _transport, resume) = resumable(sink, reader);
         assert!(server.next().await.unwrap().unwrap().is_ping());
-        let asked = tokio::time::Instant::now();
+        let asked = gromi_rt::time::Instant::now();
         resume.send_replace(1);
         // Reading the probe sends the pong still owed for the first heartbeat, and
         // leaves the probe's own unsent: an old answer must not pass for a new one.
@@ -427,7 +427,7 @@ mod tests {
         assert!(server.next().await.unwrap().unwrap().is_ping());
         server.flush().await.unwrap();
         let goodbye = tokio::task::spawn_blocking(|| say_goodbye(Duration::from_secs(2)));
-        tokio::time::timeout(Duration::from_secs(2), async {
+        gromi_rt::time::timeout(Duration::from_secs(2), async {
             loop {
                 if let Message::Close(_) = server.next().await.unwrap().unwrap() {
                     break;
@@ -466,7 +466,7 @@ mod tests {
         server.send(Message::Ping(vec![42])).await.unwrap();
         let mut probes = 0;
         let mut pong = false;
-        tokio::time::timeout(Duration::from_secs(1), async {
+        gromi_rt::time::timeout(Duration::from_secs(1), async {
             while probes < 4 || !pong {
                 match server.next().await.unwrap().unwrap() {
                     Message::Ping(payload) => {
@@ -512,7 +512,7 @@ mod tests {
             matches!(ui.next().await.unwrap().unwrap(), Message::Close(Some(frame)) if frame.reason == "host shutting down")
         );
         drop(transport);
-        tokio::time::timeout(
+        gromi_rt::time::timeout(
             Duration::from_secs(1),
             writer.send(Message::Text("late".into())),
         )
@@ -542,7 +542,7 @@ mod tests {
         let sink = futures_util::sink::drain::<Message>();
         let reader = futures_util::stream::iter([Ok(frame.clone()), Ok(next.clone())]);
         let (_writer, mut ui, _transport) = start_quiet(sink, reader);
-        tokio::time::timeout(Duration::from_secs(5), async {
+        gromi_rt::time::timeout(Duration::from_secs(5), async {
             assert_eq!(
                 ui.next()
                     .await
@@ -566,7 +566,7 @@ mod tests {
             Ok(Message::Text("overflow".into())),
         ]);
         let (_writer, mut ui, mut transport) = start_quiet(sink, reader);
-        tokio::time::timeout(Duration::from_secs(5), &mut transport.0)
+        gromi_rt::time::timeout(Duration::from_secs(5), &mut transport.0)
             .await
             .unwrap()
             .unwrap();
@@ -588,7 +588,7 @@ mod tests {
         let reader =
             futures_util::stream::iter([Ok(Message::Binary(vec![0; MAX_FRAME_BYTES + 1]))]);
         let (_writer, mut ui, _transport) = start_quiet(sink, reader);
-        let error = tokio::time::timeout(Duration::from_secs(1), ui.next())
+        let error = gromi_rt::time::timeout(Duration::from_secs(1), ui.next())
             .await
             .unwrap()
             .unwrap()
@@ -602,7 +602,7 @@ mod tests {
         let (sink, reader) = client.split();
         let (_writer, _ui, transport) = start_quiet(sink, reader);
         drop(transport);
-        tokio::time::timeout(Duration::from_secs(1), async {
+        gromi_rt::time::timeout(Duration::from_secs(1), async {
             while let Some(Ok(_)) = server.next().await {}
         })
         .await
@@ -620,12 +620,12 @@ mod tests {
             }
             std::future::pending::<()>().await;
         });
-        tokio::time::timeout(Duration::from_secs(1), &mut transport.0)
+        gromi_rt::time::timeout(Duration::from_secs(1), &mut transport.0)
             .await
             .unwrap()
             .unwrap();
         let mut count = 0;
-        tokio::time::timeout(Duration::from_secs(1), async {
+        gromi_rt::time::timeout(Duration::from_secs(1), async {
             while let Some(frame) = ui.next().await {
                 match frame {
                     Ok(_) => count += 1,

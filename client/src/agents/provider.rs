@@ -37,7 +37,7 @@ impl Harness for Chat {
                         Ok(pipe) => break pipe,
                         Err(e) if e.raw_os_error() == Some(231) && retries > 0 => {
                             retries -= 1;
-                            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                            gromi_rt::time::sleep(std::time::Duration::from_millis(50)).await;
                         }
                         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                             return Err(HarnessError::Network(instructions()));
@@ -46,7 +46,7 @@ impl Harness for Chat {
                     }
                 };
                 let body = gromi_agent::openai_body(config, &prompt).to_string();
-                let response = tokio::time::timeout(
+                let response = gromi_rt::time::timeout(
                     std::time::Duration::from_secs(195),
                     exchange(&mut pipe, &body),
                 )

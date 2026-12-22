@@ -326,7 +326,7 @@ mod tests {
         .with_root_context(state);
         assert_eq!(hoist_warnings(|| popup.rebuild_checked()), 0);
         state.write().voice.force_mute(true, false);
-        tokio::time::timeout(std::time::Duration::from_secs(1), popup.wait_for_work())
+        gromi_rt::time::timeout(std::time::Duration::from_secs(1), popup.wait_for_work())
             .await
             .unwrap();
         assert_eq!(

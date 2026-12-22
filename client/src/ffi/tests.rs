@@ -1,8 +1,9 @@
 //! Drives `Core` as Kotlin will: from another thread, through the exported calls only.
 
+use gromi_rt::clock::Instant;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::platform::passphrase_from;
 use super::*;
@@ -791,7 +792,7 @@ impl Peer {
                     let _ = changes.changed().await;
                 }
             };
-            tokio::time::timeout(PATIENCE, wait)
+            gromi_rt::time::timeout(PATIENCE, wait)
                 .await
                 .unwrap_or_else(|_| panic!("the peer timed out waiting for {what}"))
         })

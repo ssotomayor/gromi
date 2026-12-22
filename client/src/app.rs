@@ -1072,7 +1072,7 @@ pub fn App() -> Element {
         };
         session.set(Some(SessionParams { mode, identity }));
         spawn(async move {
-            tokio::time::sleep(session::RESUME_SETTLE).await;
+            gromi_rt::time::sleep(session::RESUME_SETTLE).await;
             if session.peek().is_some() {
                 let _ = session::set_live(true);
             }
