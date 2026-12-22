@@ -91,7 +91,7 @@ struct Stored {
 }
 
 fn load(path: &Path, owner: &str, key: &str) -> Result<Stored, String> {
-    let sealed = match std::fs::read_to_string(path) {
+    let sealed = match gromi_rt::fs::read_to_string(path) {
         Ok(sealed) => sealed,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Ok(Stored {

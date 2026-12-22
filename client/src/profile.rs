@@ -152,7 +152,7 @@ pub(crate) fn load_in(root: &std::path::Path, pubkey: &str) -> Option<LocalProfi
 }
 
 fn load_at(path: &std::path::Path) -> Option<LocalProfile> {
-    let content = std::fs::read_to_string(path).ok()?;
+    let content = gromi_rt::fs::read_to_string(path).ok()?;
     let stored: Stored = serde_json::from_str(&content).ok()?;
     if stored.version != FILE_VERSION {
         return None;
@@ -235,14 +235,14 @@ pub fn migrate_legacy(pubkey: &str) -> Result<(), String> {
 fn migrate_at(root: &std::path::Path, pubkey: &str) -> Result<(), String> {
     let legacy = root.join("profile.json");
     let destination = profile_path(root, pubkey).ok_or("invalid profile owner")?;
-    if !legacy.exists() {
+    if !gromi_rt::fs::exists(&legacy) {
         return Ok(());
     }
-    if !destination.exists() {
+    if !gromi_rt::fs::exists(&destination) {
         let profile = load_at(&legacy).ok_or("could not read legacy profile")?;
         save_at(root, pubkey, &profile)?;
     }
-    std::fs::rename(legacy, root.join("profile.migrated.json"))
+    gromi_rt::fs::rename(legacy, root.join("profile.migrated.json"))
         .map_err(|e| format!("archive legacy profile: {e}"))
 }
 

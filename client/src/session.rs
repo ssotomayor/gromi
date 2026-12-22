@@ -92,23 +92,23 @@ pub fn save(session: &SavedSession) -> Result<(), String> {
     let parent = path
         .parent()
         .ok_or_else(|| "session path has no parent".to_string())?;
-    std::fs::create_dir_all(parent).map_err(|e| format!("create config dir: {e}"))?;
+    gromi_rt::fs::create_dir_all(parent).map_err(|e| format!("create config dir: {e}"))?;
     let stored = Stored {
         version: FILE_VERSION,
         session: session.clone(),
     };
     let content =
         serde_json::to_string_pretty(&stored).map_err(|e| format!("serialize session: {e}"))?;
-    std::fs::write(&path, content).map_err(|e| format!("write session: {e}"))?;
+    gromi_rt::fs::write(&path, content).map_err(|e| format!("write session: {e}"))?;
     Ok(())
 }
 
 pub fn load() -> Result<Option<SavedSession>, String> {
     let path = session_path();
-    if !path.exists() {
+    if !gromi_rt::fs::exists(&path) {
         return Ok(None);
     }
-    let content = std::fs::read_to_string(&path).map_err(|e| format!("read session: {e}"))?;
+    let content = gromi_rt::fs::read_to_string(&path).map_err(|e| format!("read session: {e}"))?;
     let stored: Stored =
         serde_json::from_str(&content).map_err(|e| format!("parse session: {e}"))?;
     if stored.version != FILE_VERSION {
@@ -123,8 +123,8 @@ pub fn load() -> Result<Option<SavedSession>, String> {
 
 pub fn clear() -> Result<(), String> {
     let path = session_path();
-    if path.exists() {
-        std::fs::remove_file(&path).map_err(|e| format!("remove session: {e}"))?;
+    if gromi_rt::fs::exists(&path) {
+        gromi_rt::fs::remove_file(&path).map_err(|e| format!("remove session: {e}"))?;
     }
     Ok(())
 }

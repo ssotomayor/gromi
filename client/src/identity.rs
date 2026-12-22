@@ -562,32 +562,11 @@ pub(crate) fn write_private_bytes(path: &Path, content: &[u8]) -> Result<(), Str
     let parent = path
         .parent()
         .ok_or_else(|| "identity path has no parent".to_string())?;
-    std::fs::create_dir_all(parent).map_err(|e| format!("create config dir: {e}"))?;
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or_else(|| "identity path has no file name".to_string())?;
-    let tmp = parent.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4()));
-    {
-        use std::io::Write;
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut file = opts
-            .open(&tmp)
-            .map_err(|e| format!("write identity: {e}"))?;
-        file.write_all(content)
-            .and_then(|()| file.sync_all())
-            .map_err(|e| format!("write identity: {e}"))?;
+    gromi_rt::fs::create_dir_all(parent).map_err(|e| format!("create config dir: {e}"))?;
+    if path.file_name().and_then(|n| n.to_str()).is_none() {
+        return Err("identity path has no file name".to_string());
     }
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("write identity: {e}")
-    })
+    gromi_rt::fs::write_private(path, content).map_err(|e| format!("write identity: {e}"))
 }
 
 /// A phrase that does not derive the key it sits beside is a backup that

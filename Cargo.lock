@@ -3779,12 +3779,14 @@ dependencies = [
 name = "gromi-rt"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "futures-channel",
  "futures-util",
  "gloo-timers",
  "js-sys",
  "tokio",
  "tokio-tungstenite 0.24.0",
+ "uuid",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wasm-bindgen-test",

@@ -223,13 +223,13 @@ fn write(left: &LeftOff, key: &[u8; 32]) -> Result<(), String> {
         sealed: nip44::encrypt(key, &plain)?,
     };
     let content = serde_json::to_string(&stored).map_err(|e| format!("serialize: {e}"))?;
-    std::fs::write(path(), content).map_err(|e| format!("write: {e}"))
+    gromi_rt::fs::write(path(), content).map_err(|e| format!("write: {e}"))
 }
 
 pub(crate) fn clear() {
     let path = path();
-    if path.exists()
-        && let Err(error) = std::fs::remove_file(&path)
+    if gromi_rt::fs::exists(&path)
+        && let Err(error) = gromi_rt::fs::remove_file(&path)
     {
         tracing::warn!(%error, "could not remove what the last run left off");
     }
@@ -237,7 +237,7 @@ pub(crate) fn clear() {
 
 /// Consumed by the start that reads it: a draft sent since must not come back later.
 fn take(account: &str, key: &[u8; 32]) -> Option<LeftOff> {
-    let content = std::fs::read_to_string(path()).ok()?;
+    let content = gromi_rt::fs::read_to_string(path()).ok()?;
     clear();
     let stored: Stored = serde_json::from_str(&content).ok()?;
     if stored.version != FILE_VERSION {

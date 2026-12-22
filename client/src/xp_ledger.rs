@@ -91,7 +91,7 @@ pub fn load(owner: &str) -> Ledger {
     let Ok(path) = ledger_path(owner) else {
         return Ledger::default();
     };
-    let Ok(content) = std::fs::read_to_string(&path) else {
+    let Ok(content) = gromi_rt::fs::read_to_string(&path) else {
         return Ledger::default();
     };
     match serde_json::from_str::<Stored>(&content) {

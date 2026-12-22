@@ -116,3 +116,62 @@ async fn a_refused_connection_is_an_error() {
     let attempt = time::timeout(Duration::from_secs(5), ws::connect("ws://127.0.0.1:9")).await;
     assert!(matches!(attempt, Ok(Err(_))));
 }
+
+#[wasm_bindgen_test]
+fn a_file_is_a_page_storage_entry_under_its_path() {
+    use gromi_rt::fs;
+    use std::io::ErrorKind;
+    use std::path::Path;
+
+    let dir = Path::new("/gromi-test/config");
+    fs::remove_dir_all(dir).unwrap();
+    let settings = dir.join("settings.json");
+    assert!(!fs::exists(&settings));
+    assert_eq!(
+        fs::read_to_string(&settings).unwrap_err().kind(),
+        ErrorKind::NotFound
+    );
+    assert_eq!(
+        fs::remove_file(&settings).unwrap_err().kind(),
+        ErrorKind::NotFound
+    );
+
+    fs::create_dir_all(dir).unwrap();
+    fs::write(&settings, r#"{"theme":"día"}"#).unwrap();
+    fs::write_private(&settings, r#"{"theme":"noche"}"#).unwrap();
+    assert_eq!(
+        fs::read_to_string(&settings).unwrap(),
+        r#"{"theme":"noche"}"#
+    );
+    assert!(fs::exists(&settings) && fs::exists(dir));
+
+    let bytes = [0u8, 159, 146, 150, 255];
+    let sealed = dir.join("bookmarks").join("owner.sealed");
+    fs::write(&sealed, bytes).unwrap();
+    assert_eq!(fs::read(&sealed).unwrap(), bytes);
+    assert_eq!(
+        fs::read_to_string(&sealed).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+
+    let moved = dir.join("settings.migrated.json");
+    fs::rename(&settings, &moved).unwrap();
+    assert!(!fs::exists(&settings) && fs::exists(&moved));
+    assert_eq!(
+        fs::rename(&settings, &moved).unwrap_err().kind(),
+        ErrorKind::NotFound
+    );
+
+    let blob = vec![b'a'; fs::MAX_FILE_BYTES + 1];
+    assert_eq!(
+        fs::write(dir.join("blob"), blob).unwrap_err().kind(),
+        ErrorKind::FileTooLarge
+    );
+
+    let neighbour = Path::new("/gromi-test/config-other/keep");
+    fs::write(neighbour, "kept").unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert!(!fs::exists(dir) && !fs::exists(&moved) && !fs::exists(&sealed));
+    assert_eq!(fs::read_to_string(neighbour).unwrap(), "kept");
+    fs::remove_file(neighbour).unwrap();
+}
