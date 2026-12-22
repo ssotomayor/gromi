@@ -3,8 +3,8 @@ use std::sync::Arc;
 use gromi_gateway_common::watchdog::{ArmWatch, op_of, watchdog};
 
 use futures_util::{SinkExt, StreamExt};
+use gromi_rt::ws::{self, Message as WsMessage};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-use tokio_tungstenite::tungstenite::Message as WsMessage;
 use url::Url;
 
 #[cfg(any(target_os = "android", test))]
@@ -442,9 +442,6 @@ async fn resolve_host(
         .ok()
 }
 
-type Ws =
-    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
-
 /// Long enough for a hole punch through a relay; a LAN answer takes a moment.
 const QUIC_ATTEMPT: std::time::Duration = std::time::Duration::from_secs(15);
 
@@ -458,7 +455,7 @@ async fn dial_quic(key: &str, addrs: &[String]) -> Result<(Socket, bool), String
         .collect();
     let coordination = crate::quic::coordination_from(&addrs);
     let (io, guard) = crate::quic::dial(endpoint_id, &addrs, &coordination).await?;
-    let (ws, _) = tokio_tungstenite::client_async(QUIC_HANDSHAKE_URL, io)
+    let ws = ws::client(QUIC_HANDSHAKE_URL, io)
         .await
         .map_err(|e| format!("websocket over quic: {e}"))?;
     let relayed = guard.relayed();
@@ -641,7 +638,7 @@ async fn connect_gateway(dial: &Dial) -> Result<(Socket, Transport, String), Str
             origin,
             transport,
         } => {
-            let (ws, _) = tokio::time::timeout(QUIC_ATTEMPT, tokio_tungstenite::connect_async(url))
+            let ws = tokio::time::timeout(QUIC_ATTEMPT, ws::connect(url))
                 .await
                 .map_err(|_| "gateway connection timed out".to_string())?
                 .map_err(|e| format!("connect failed: {e}"))?;
@@ -686,9 +683,9 @@ fn apply_host_update(s: &mut AppState, update: gromi_gateway_common::host::HostU
 }
 
 enum Socket {
-    Tcp(Box<Ws>),
+    Tcp(Box<ws::Socket>),
     Quic(
-        Box<tokio_tungstenite::WebSocketStream<crate::quic::GatewayIo>>,
+        Box<ws::Socket<crate::quic::GatewayIo>>,
         crate::quic::ConnectionGuard,
     ),
 }
@@ -713,14 +710,18 @@ impl Drop for SessionWatchdog {
 }
 
 async fn run_session<S>(
-    ws_stream: tokio_tungstenite::WebSocketStream<S>,
+    ws_stream: S,
     params: SessionParams,
     origin: String,
     mut state: Store<AppState>,
     links: Links<'_>,
 ) -> Result<(), String>
 where
-    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+    S: futures_util::Stream<Item = Result<WsMessage, ws::Error>>
+        + futures_util::Sink<WsMessage, Error = ws::Error>
+        + Unpin
+        + Send
+        + 'static,
 {
     let Links {
         link,
@@ -844,7 +845,7 @@ where
                 close_gateway_socket(&mut ws_tx, &mut ws_rx).await;
                 break;
             }
-            _ = heartbeat.tick(), if !cfg!(target_os = "android") => {
+            _ = heartbeat.tick(), if ws::PINGS && !cfg!(target_os = "android") => {
                 if last_received.elapsed() >= crate::protocol::GATEWAY_HEARTBEAT_TIMEOUT {
                     return Err("the host stopped answering heartbeat probes".into());
                 }
@@ -955,8 +956,7 @@ where
 
 async fn gateway_ready<R>(rx: &mut R) -> Result<ServerMessage, String>
 where
-    R: futures_util::Stream<Item = Result<WsMessage, tokio_tungstenite::tungstenite::Error>>
-        + Unpin,
+    R: futures_util::Stream<Item = Result<WsMessage, ws::Error>> + Unpin,
 {
     tokio::time::timeout(crate::protocol::GATEWAY_HEARTBEAT_TIMEOUT, async {
         while let Some(frame) = rx.next().await {
@@ -989,8 +989,7 @@ async fn close_gateway_socket<T, R>(tx: &mut T, rx: &mut R)
 where
     T: futures_util::Sink<WsMessage> + Unpin,
     T::Error: std::fmt::Display,
-    R: futures_util::Stream<Item = Result<WsMessage, tokio_tungstenite::tungstenite::Error>>
-        + Unpin,
+    R: futures_util::Stream<Item = Result<WsMessage, ws::Error>> + Unpin,
 {
     let close = async {
         if let Err(error) = tx.send(WsMessage::Close(None)).await {
@@ -1108,8 +1107,12 @@ mod graceful_shutdown_tests {
     #[tokio::test]
     async fn gateway_admission_preserves_the_rejection_before_peer_shutdown() {
         let (client, server) = tokio::io::duplex(4096);
-        let mut client = WebSocketStream::from_raw_socket(client, Role::Client, None).await;
-        let mut server = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
+        let mut client = gromi_rt::ws::Socket::from(
+            WebSocketStream::from_raw_socket(client, Role::Client, None).await,
+        );
+        let mut server = gromi_rt::ws::Socket::from(
+            WebSocketStream::from_raw_socket(server, Role::Server, None).await,
+        );
         let refusal = ServerMessage::Error {
             message: "identify rejected: wrong origin".into(),
         };
@@ -1153,8 +1156,8 @@ mod graceful_shutdown_tests {
         };
         let frames = [
             WsMessage::Text(serde_json::to_string(&refusal).unwrap()),
-            WsMessage::Close(Some(tokio_tungstenite::tungstenite::protocol::CloseFrame {
-                code: tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode::Policy,
+            WsMessage::Close(Some(gromi_rt::ws::CloseFrame {
+                code: 1008,
                 reason: "server restarting".into(),
             })),
         ];
@@ -1214,9 +1217,11 @@ mod graceful_shutdown_tests {
     /// Accepts one session, admits it, then drops it.
     async fn admit_once_then_drop(listener: tokio::net::TcpListener) {
         let (socket, _) = listener.accept().await.expect("accept");
-        let mut ws = tokio_tungstenite::accept_async(socket)
-            .await
-            .expect("upgrade");
+        let mut ws = ws::Socket::from(
+            tokio_tungstenite::accept_async(socket)
+                .await
+                .expect("upgrade"),
+        );
         let hello = ServerMessage::Hello {
             nonce: "nonce".into(),
             gromi: true,
@@ -1316,8 +1321,12 @@ mod graceful_shutdown_tests {
     #[tokio::test]
     async fn closing_gateway_sends_a_close_frame_and_waits_for_the_peer() {
         let (client, server) = tokio::io::duplex(4096);
-        let client = WebSocketStream::from_raw_socket(client, Role::Client, None).await;
-        let mut server = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
+        let client = gromi_rt::ws::Socket::from(
+            WebSocketStream::from_raw_socket(client, Role::Client, None).await,
+        );
+        let mut server = gromi_rt::ws::Socket::from(
+            WebSocketStream::from_raw_socket(server, Role::Server, None).await,
+        );
         let (mut tx, mut rx) = client.split();
         let peer = async {
             assert!(matches!(
@@ -1336,7 +1345,9 @@ mod graceful_shutdown_tests {
     #[tokio::test]
     async fn an_unresponsive_gateway_cannot_block_exit_forever() {
         let (client, _server) = tokio::io::duplex(4096);
-        let client = WebSocketStream::from_raw_socket(client, Role::Client, None).await;
+        let client = gromi_rt::ws::Socket::from(
+            WebSocketStream::from_raw_socket(client, Role::Client, None).await,
+        );
         let (mut tx, mut rx) = client.split();
         tokio::time::timeout(
             std::time::Duration::from_secs(3),
@@ -1356,8 +1367,7 @@ async fn gateway_send<S, R>(
 where
     S: futures_util::Sink<WsMessage> + Unpin,
     S::Error: std::fmt::Display,
-    R: futures_util::Stream<Item = Result<WsMessage, tokio_tungstenite::tungstenite::Error>>
-        + Unpin,
+    R: futures_util::Stream<Item = Result<WsMessage, ws::Error>> + Unpin,
 {
     let bytes = frame.len();
     let started = std::time::Instant::now();

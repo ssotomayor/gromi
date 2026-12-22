@@ -48,6 +48,7 @@ base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 gromi-image-policy = { path = "../image-policy" }
 gromi-nostr = { path = "../nostr" }
+gromi-rt = { workspace = true }
 
 rubato = "=5.0.1"
 symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "ogg", "vorbis", "wav", "pcm", "all-meta"] }

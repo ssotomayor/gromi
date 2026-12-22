@@ -749,7 +749,7 @@ async fn serve_with_health(
                     }
                 }
                 Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Binary(_))) => {}
-                Some(Ok(Message::Close)) => return "relay closed the connection".into(),
+                Some(Ok(Message::Close(_))) => return "relay closed the connection".into(),
                 Some(Err(e)) => return e.to_string(),
                 None => return "stream ended".into(),
                 }

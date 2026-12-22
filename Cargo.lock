@@ -3556,6 +3556,7 @@ dependencies = [
  "gromi-protocol",
  "gromi-push-relay",
  "gromi-rendezvous",
+ "gromi-rt",
  "gromi-server",
  "hex",
  "hmac",

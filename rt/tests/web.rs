@@ -83,7 +83,10 @@ async fn a_socket_carries_text_and_bytes_and_reports_the_close() {
     );
     socket.send(Message::Ping(vec![1])).await.unwrap();
     socket.send(Message::Text("close".into())).await.unwrap();
-    assert_eq!(socket.next().await, Some(Ok(Message::Close)));
+    assert!(matches!(
+        socket.next().await,
+        Some(Ok(Message::Close(Some(_))))
+    ));
     assert_eq!(socket.next().await, None);
 }
 

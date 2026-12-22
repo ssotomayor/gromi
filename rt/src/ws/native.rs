@@ -4,16 +4,34 @@ use std::task::{Context, Poll};
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use tokio_tungstenite::tungstenite;
 
-use super::{Error, Message};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio_tungstenite::WebSocketStream;
 
-type Inner =
-    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+use super::{CloseFrame, Error, Message};
 
-pub struct Socket(Inner);
+type Tcp = tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>;
+
+/// Over TCP from `connect`, or over any byte stream the caller already holds (`client`).
+pub struct Socket<S = Tcp>(WebSocketStream<S>);
 
 pub async fn connect(url: &str) -> Result<Socket, Error> {
     let (stream, _) = tokio_tungstenite::connect_async(url).await?;
     Ok(Socket(stream))
+}
+
+/// The client handshake for `url` over `io`: a QUIC stream, or one end of a test's duplex.
+pub async fn client<S>(url: &str, io: S) -> Result<Socket<S>, Error>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let (stream, _) = tokio_tungstenite::client_async(url, io).await?;
+    Ok(Socket(stream))
+}
+
+impl<S> From<WebSocketStream<S>> for Socket<S> {
+    fn from(stream: WebSocketStream<S>) -> Self {
+        Socket(stream)
+    }
 }
 
 impl From<tungstenite::Error> for Error {
@@ -22,7 +40,7 @@ impl From<tungstenite::Error> for Error {
     }
 }
 
-impl Stream for Socket {
+impl<S: AsyncRead + AsyncWrite + Unpin> Stream for Socket<S> {
     type Item = Result<Message, Error>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
@@ -37,14 +55,19 @@ impl Stream for Socket {
                 tungstenite::Message::Binary(bytes) => Message::Binary(bytes),
                 tungstenite::Message::Ping(bytes) => Message::Ping(bytes),
                 tungstenite::Message::Pong(bytes) => Message::Pong(bytes),
-                tungstenite::Message::Close(_) => Message::Close,
+                tungstenite::Message::Close(frame) => {
+                    Message::Close(frame.map(|frame| CloseFrame {
+                        code: frame.code.into(),
+                        reason: frame.reason.into_owned(),
+                    }))
+                }
                 tungstenite::Message::Frame(_) => continue,
             })));
         }
     }
 }
 
-impl Sink<Message> for Socket {
+impl<S: AsyncRead + AsyncWrite + Unpin> Sink<Message> for Socket<S> {
     type Error = Error;
 
     fn poll_ready(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
@@ -57,7 +80,12 @@ impl Sink<Message> for Socket {
             Message::Binary(bytes) => tungstenite::Message::Binary(bytes),
             Message::Ping(bytes) => tungstenite::Message::Ping(bytes),
             Message::Pong(bytes) => tungstenite::Message::Pong(bytes),
-            Message::Close => tungstenite::Message::Close(None),
+            Message::Close(frame) => {
+                tungstenite::Message::Close(frame.map(|frame| tungstenite::protocol::CloseFrame {
+                    code: frame.code.into(),
+                    reason: frame.reason.into(),
+                }))
+            }
         };
         self.0.start_send_unpin(message).map_err(Error::from)
     }

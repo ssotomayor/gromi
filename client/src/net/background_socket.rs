@@ -4,8 +4,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
+use gromi_rt::ws::{Error, Message};
 use tokio::sync::{Semaphore, mpsc, oneshot, watch};
-use tokio_tungstenite::tungstenite::{Error, Message};
 
 type Writer = Pin<Box<dyn Sink<Message, Error = Error> + Send>>;
 type Reader = Pin<Box<dyn Stream<Item = Result<Message, Error>> + Send>>;
@@ -263,7 +263,7 @@ where
 }
 
 fn io_error(error: impl Into<String>) -> Error {
-    Error::Io(std::io::Error::other(error.into()))
+    Error::new(format!("IO error: {}", error.into()))
 }
 
 #[cfg(test)]
@@ -372,8 +372,8 @@ mod tests {
         let (mut ui, _transport, _resume) = resumable(sink, reader);
         assert!(server.next().await.unwrap().unwrap().is_ping());
         NOW.set(crate::protocol::GATEWAY_HEARTBEAT_TIMEOUT);
-        let reason = tokio_tungstenite::tungstenite::protocol::CloseFrame {
-            code: tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode::Away,
+        let reason = gromi_rt::ws::CloseFrame {
+            code: 1001,
             reason: "host shutting down".into(),
         };
         server.send(Message::Close(Some(reason))).await.unwrap();
@@ -440,12 +440,16 @@ mod tests {
     }
 
     async fn sockets() -> (
-        WebSocketStream<tokio::io::DuplexStream>,
-        WebSocketStream<tokio::io::DuplexStream>,
+        gromi_rt::ws::Socket<tokio::io::DuplexStream>,
+        gromi_rt::ws::Socket<tokio::io::DuplexStream>,
     ) {
         let (client, server) = tokio::io::duplex(4096);
-        let client = WebSocketStream::from_raw_socket(client, Role::Client, None).await;
-        let server = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
+        let client = gromi_rt::ws::Socket::from(
+            WebSocketStream::from_raw_socket(client, Role::Client, None).await,
+        );
+        let server = gromi_rt::ws::Socket::from(
+            WebSocketStream::from_raw_socket(server, Role::Server, None).await,
+        );
         (client, server)
     }
 
@@ -498,13 +502,10 @@ mod tests {
             }
         }
         server
-            .send(Message::Close(Some(
-                tokio_tungstenite::tungstenite::protocol::CloseFrame {
-                    code:
-                        tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode::Normal,
-                    reason: "host shutting down".into(),
-                },
-            )))
+            .send(Message::Close(Some(gromi_rt::ws::CloseFrame {
+                code: 1000,
+                reason: "host shutting down".into(),
+            })))
             .await
             .unwrap();
         assert!(
