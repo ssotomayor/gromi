@@ -1,4 +1,4 @@
-#[cfg(target_os = "windows")]
+#[cfg(all(target_os = "windows", feature = "desktop"))]
 mod webview_tests {
     use std::sync::mpsc::channel;
     use std::time::{Duration, Instant};
