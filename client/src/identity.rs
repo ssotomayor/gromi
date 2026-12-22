@@ -715,7 +715,7 @@ pub(crate) fn process_dirs() -> Option<Dirs> {
 }
 
 /// Held by a test that reads the platform's folders while a core may set the process's.
-#[cfg(all(test, feature = "ffi"))]
+#[cfg(test)]
 pub(crate) static PROCESS_DIRS_IN_USE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn overridden() -> Option<Dirs> {
