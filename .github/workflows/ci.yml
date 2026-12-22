@@ -107,6 +107,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: linux
@@ -117,6 +118,9 @@ jobs:
 
       - name: Clippy (server crates)
         run: cargo clippy -p gromi-protocol -p gromi-nostr -p gromi-gateway-common -p gromi-server -p gromi-bot -p gromi-agent -p gromi-rendezvous -p gromi-push-relay -p uniffi-bindgen --all-targets -- -D warnings
+
+      - name: Clippy (what a browser client shares, wasm)
+        run: cargo clippy -p gromi-protocol -p gromi-nostr -p gromi-image-policy -p gromi-gateway-common --target wasm32-unknown-unknown -- -D warnings
 
       - name: Tests (protocol + nostr + server + bot SDK + rendezvous + push relay)
         run: cargo test -p gromi-protocol -p gromi-nostr -p gromi-gateway-common -p gromi-server -p gromi-bot -p gromi-agent -p gromi-rendezvous -p gromi-push-relay

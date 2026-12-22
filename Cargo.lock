@@ -3681,6 +3681,7 @@ dependencies = [
  "base64 0.22.1",
  "chacha20 0.9.1",
  "futures-util",
+ "getrandom 0.2.17",
  "gromi-protocol",
  "hex",
  "hkdf",
