@@ -107,6 +107,8 @@ mod keyvault;
 mod known_servers;
 mod left_off;
 mod leveling;
+#[cfg(all(target_os = "linux", feature = "ui"))]
+mod linux_probe;
 #[cfg(test)]
 #[path = "../../vendor/livekit/src/rtc_engine/start_bitrate.rs"]
 mod livekit_start_bitrate_tests;
@@ -425,6 +427,11 @@ pub fn run() {
                 std::process::exit(1);
             }
         }
+    }
+    #[cfg(target_os = "linux")]
+    if std::env::args().any(|arg| arg == linux_probe::FLAG) {
+        linux_probe::print();
+        return;
     }
     register_ports();
     init_logging();
