@@ -1237,9 +1237,14 @@ pub(super) fn prepare(secret: &secp256k1::SecretKey, input: PrepareImage) -> Res
                 return Err("Image previews must be static JPEG or PNG files.".into());
             }
             gromi_image_policy::validate_preview(&raw)?;
-            let (descriptor, ciphertext) = encrypt(&preview)?;
-            image.preview = Some(Box::new(descriptor));
-            Some(ciphertext)
+            // Both blobs carry a 16-byte tag. Without savings the receiver can reuse the original.
+            if raw.len() + 16 < bytes.len() {
+                let (descriptor, ciphertext) = encrypt(&preview)?;
+                image.preview = Some(Box::new(descriptor));
+                Some(ciphertext)
+            } else {
+                None
+            }
         } else {
             None
         };
@@ -2267,6 +2272,54 @@ mod tests {
         let _ = std::fs::remove_file(&thumb_file);
     }
 
+    fn larger_png() -> String {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgba8(64, 64)
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        crate::chat_image::from_bytes_with_limit(bytes.get_ref(), MAX_BYTES).unwrap()
+    }
+
+    #[test]
+    fn equal_or_larger_previews_leave_only_the_original_in_the_job() {
+        let _dirs = crate::identity::PROCESS_DIRS_IN_USE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let secret = secp256k1::SecretKey::from_slice(&[31; 32]).unwrap();
+        let owner = event::xonly_hex(&secret);
+        let peer = event::xonly_hex(&secp256k1::SecretKey::from_slice(&[32; 32]).unwrap());
+        for preview in [PNG.to_owned(), larger_png()] {
+            let job = prepare(
+                &secret,
+                PrepareImage {
+                    peer: peer.clone(),
+                    server: "https://example.com".into(),
+                    data: PNG.into(),
+                    file_name: None,
+                    preview_data_url: Some(preview),
+                    text: String::new(),
+                    emoji: Vec::new(),
+                    reply_to: None,
+                    view_once: false,
+                },
+            )
+            .unwrap();
+            let path = job.path(&owner).unwrap();
+            assert!(job.image.preview.is_none());
+            assert!(!path.with_extension("preview-bin").exists());
+            let original = std::fs::read(path.with_extension("bin")).unwrap();
+            assert_eq!(job.image.decrypt(&original).unwrap(), PNG);
+            job.remove(&owner);
+            let _ = std::fs::remove_file(path.with_extension("cancel"));
+            let _ = std::fs::remove_file(
+                cache_root(&owner)
+                    .unwrap()
+                    .join("cache")
+                    .join(format!("{}.bin", job.image.hash)),
+            );
+        }
+    }
+
     #[tokio::test]
     // A core started meanwhile moves the cache this test wrote to under it.
     #[allow(clippy::await_holding_lock)]
@@ -2282,7 +2335,7 @@ mod tests {
             PrepareImage {
                 peer: event::xonly_hex(&peer),
                 server: "https://nostr.download".into(),
-                data: PNG.into(),
+                data: larger_png(),
                 file_name: None,
                 preview_data_url: Some(PNG.into()),
                 text: String::new(),
