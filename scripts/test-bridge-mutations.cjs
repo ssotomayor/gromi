@@ -39,14 +39,19 @@ const mutations = [
     to: "if (false) out += '\\n';",
   },
   {
-    name: 'format-wraps-anything-asked', test: composer,
-    from: 'if (!el || !FORMATS[kind]) return;',
-    to: 'if (!el) return;',
+    name: 'markdown-formats-offered-everywhere', test: composer,
+    from: "const markdown = (el) => el.dataset.markdown === 'true';",
+    to: 'const markdown = () => true;',
   },
   {
     name: 'selection-reported-on-every-change', test: composer,
-    from: 'if (now === selecting || !alive) return;',
+    from: 'if (selecting || !alive) { place(); return; }',
     to: 'if (!alive) return;',
+  },
+  {
+    name: 'dismissed-selection-bar-comes-back', test: composer,
+    from: 'if (stretch(el, r) === dismissed) return;',
+    to: 'void dismissed;',
   },
   {
     name: 'kept-draft-overwrites-typing', test: composer,

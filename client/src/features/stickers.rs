@@ -129,7 +129,8 @@ fn StickerPanel(
     let mut menu_open = use_signal(|| false);
     let mut deleting = use_signal(|| None::<(Id, String)>);
     let menu_dismiss = super::dismiss::use_dismiss(menu_open);
-    let land = use_hook(|| landing.peek().clone());
+    // Taken once: the grid mounts again whenever a search that found nothing is cleared.
+    let mut land = use_signal(|| landing.peek().clone());
     use_effect(move || {
         if landing.peek().is_some() {
             landing.set(None);
@@ -236,9 +237,9 @@ fn StickerPanel(
                         aria_controls: "{grid}",
                         value: "{query}",
                         onmounted: {
-                            let search_first = land.is_none();
                             move |e: MountedEvent| {
                                 let field = e.data();
+                                let search_first = land.peek().is_none();
                                 async move {
                                     if search_first { let _ = field.set_focus(true).await; }
                                 }
@@ -272,8 +273,11 @@ fn StickerPanel(
                                 role: "listbox",
                                 aria_label: crate::i18n::text("Stickers", &[]),
                                 onmounted: {
-                                    let (grid, land) = (grid.clone(), land.clone());
-                                    move |_| if let Some(name) = &land { focus_tile(&grid, name) }
+                                    let grid = grid.clone();
+                                    move |_| {
+                                        let made = land.write().take();
+                                        if let Some(name) = made { focus_tile(&grid, &name) }
+                                    }
                                 },
                                 onkeydown: {
                                     let grid = grid.clone();
@@ -590,6 +594,9 @@ fn NewSticker(guild_id: Id, on_close: EventHandler<Option<String>>) -> Element {
     let drop_picture = move |e: DragEvent| {
         e.prevent_default();
         over.set(false);
+        if waiting.peek().is_some() {
+            return;
+        }
         let Some(file) = e.files().into_iter().next() else {
             return;
         };
@@ -711,12 +718,13 @@ fn NewSticker(guild_id: Id, on_close: EventHandler<Option<String>>) -> Element {
                         picture: rsx! {},
                         on_close: move |_| on_close.call(None),
                     }
-                    div { class: "dxf-stk-body",
+                    div {
+                        class: "dxf-stk-body",
+                        ondragover: move |e: DragEvent| { e.prevent_default(); over.set(true); },
+                        ondragleave: move |_| over.set(false),
+                        ondrop: drop_picture,
                         div {
                             class: "dxf-stk-left",
-                            ondragover: move |e: DragEvent| { e.prevent_default(); over.set(true); },
-                            ondragleave: move |_| over.set(false),
-                            ondrop: drop_picture,
                             if let (Some(src), Some(weight)) = (picture(), weight) {
                                 div {
                                     class: "dxf-stk-frame dxf-stk-checks",

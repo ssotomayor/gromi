@@ -35,9 +35,17 @@ Work top to bottom. Paths are from `client/src/`. Commit after each task.
 - [x] Shorten the hint line.
 
 ## 3. Finish
-- [ ] Go through the Section 0 list: everything is still reachable and works.
-- [ ] New strings have ES, PT, ZH and JA.
+- [x] Go through the Section 0 list: everything is still reachable and works.
+- [x] New strings have ES, PT, ZH and JA.
 - [ ] Check it in Burrow and Meadow, in a narrow chat panel, with the largest text size, and with keyboard only.
+  - Not looked at: the build container has no browser or display. Done there: contrast of the new colours computed for both themes; sizes follow `--ui-scale`; the keyboard paths and the bar's edits are covered by `client/tests/{sticker_grid,composer_format,chat_composer}.cjs`.
+
+### Decisions
+- Shortcuts: none of the new ones clashes with an app shortcut, so all are in. ⌘K works only where markdown is on, and on a Mac Control+K keeps deleting to the end of the line.
+- The selection bar shows Link only where markdown is on (rule 5 over frame 3c).
+- "Or type \*\*bold\*\*…" moved from the hint line to the T button's tooltip.
+- Code over several lines that start with a list or quote mark takes the first line's mark into the block.
+- Sticker KB are 1000 bytes, as in the server's limit; the size rounds up and the limit down.
 
 ## Section 0 list (fill in)
 
