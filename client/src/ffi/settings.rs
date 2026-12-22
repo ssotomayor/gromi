@@ -590,7 +590,7 @@ impl Inner {
                 tokio::task::yield_now().await;
             }
         };
-        let _ = tokio::time::timeout(Duration::from_secs(5), gone).await;
+        let _ = gromi_rt::time::timeout(Duration::from_secs(5), gone).await;
     }
 }
 

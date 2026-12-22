@@ -30,15 +30,15 @@ pub(crate) fn active_output(report: &[livekit::webrtc::stats::RtcStats]) -> Opti
 pub(crate) struct OutputProgress {
     last: Option<(u32, u64)>,
     accepted: Option<u64>,
-    waiting_since: Option<std::time::Instant>,
-    sampled_at: Option<std::time::Instant>,
+    waiting_since: Option<gromi_rt::clock::Instant>,
+    sampled_at: Option<gromi_rt::clock::Instant>,
 }
 
 #[cfg(any(target_os = "windows", test))]
 impl OutputProgress {
     pub(crate) fn stalled(
         &mut self,
-        now: std::time::Instant,
+        now: gromi_rt::clock::Instant,
         sending: bool,
         accepted: u64,
         output: Option<(u32, u64)>,
@@ -170,7 +170,7 @@ mod tests {
         ];
         assert_eq!(active_output(&samples), None);
         let mut progress = OutputProgress::default();
-        let now = std::time::Instant::now();
+        let now = gromi_rt::clock::Instant::now();
         for seconds in 0..20 {
             let output = active_output(&samples);
             assert!(!progress.stalled(
@@ -184,7 +184,7 @@ mod tests {
 
     #[test]
     fn a_paused_primary_does_not_hide_progress_on_another_layer() {
-        let now = std::time::Instant::now();
+        let now = gromi_rt::clock::Instant::now();
         let mut progress = OutputProgress::default();
         for seconds in 0..10 {
             let samples = [
@@ -208,7 +208,8 @@ mod tests {
 
     #[test]
     fn stalled_active_output_still_stops_after_five_seconds_of_accepted_frames() {
-        use std::time::{Duration, Instant};
+        use gromi_rt::clock::Instant;
+        use std::time::Duration;
         let mut progress = OutputProgress::default();
         let now = Instant::now();
         for seconds in 0..=6 {
@@ -226,7 +227,8 @@ mod tests {
 
     #[test]
     fn live_frames_idle_sources_track_replacement_and_counter_resets_reset_the_deadline() {
-        use std::time::{Duration, Instant};
+        use gromi_rt::clock::Instant;
+        use std::time::Duration;
         let mut progress = OutputProgress::default();
         let now = Instant::now();
         for second in 0..10 {
@@ -247,7 +249,8 @@ mod tests {
 
     #[test]
     fn a_sampling_gap_gets_a_fresh_deadline_on_resume() {
-        use std::time::{Duration, Instant};
+        use gromi_rt::clock::Instant;
+        use std::time::Duration;
         let mut progress = OutputProgress::default();
         let now = Instant::now();
         assert!(!progress.stalled(now, true, 0, Some((1, 0))));
@@ -258,7 +261,8 @@ mod tests {
 
     #[test]
     fn rejected_input_disconnection_and_missing_output_do_not_prove_an_encoder_stall() {
-        use std::time::{Duration, Instant};
+        use gromi_rt::clock::Instant;
+        use std::time::Duration;
         for mode in 0..3 {
             let now = Instant::now();
             let mut progress = OutputProgress::default();
@@ -275,11 +279,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_native_source_without_video_sinks_does_not_establish_encoder_demand() {
+        use gromi_rt::clock::Instant;
         use livekit::webrtc::{
             video_frame::{I420Buffer, VideoFrame, VideoRotation},
             video_source::{VideoResolution, native::NativeVideoSource},
         };
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
 
         let source = NativeVideoSource::new(
             VideoResolution {
@@ -311,7 +316,8 @@ mod tests {
 
     #[test]
     fn resuming_accepted_input_gets_a_new_deadline() {
-        use std::time::{Duration, Instant};
+        use gromi_rt::clock::Instant;
+        use std::time::Duration;
         let now = Instant::now();
         let mut progress = OutputProgress::default();
         for second in 0..20 {

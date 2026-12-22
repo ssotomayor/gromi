@@ -181,7 +181,7 @@ impl Session {
             stopped
         });
         effects::stop_media(&self.voice, stopped).await;
-        if tokio::time::timeout(effects::LEAVE_TIMEOUT, self.shutdown.close())
+        if gromi_rt::time::timeout(effects::LEAVE_TIMEOUT, self.shutdown.close())
             .await
             .is_err()
         {
@@ -204,7 +204,7 @@ impl Session {
                 tokio::task::yield_now().await;
             }
         };
-        let _ = tokio::time::timeout(STOP_PATIENCE, gone).await;
+        let _ = gromi_rt::time::timeout(STOP_PATIENCE, gone).await;
         Left {
             back,
             tasks: service_task::running_owned(owner),

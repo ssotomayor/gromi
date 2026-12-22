@@ -137,8 +137,8 @@ pub(crate) fn text_message(channel_id: Id, content: String, reply_to: Option<Id>
 pub(crate) fn typing_due(
     s: &AppState,
     channel_id: Id,
-    last: Option<std::time::Instant>,
-    now: std::time::Instant,
+    last: Option<gromi_rt::clock::Instant>,
+    now: gromi_rt::clock::Instant,
 ) -> bool {
     if s.dm_of(channel_id).is_some() {
         return false;
@@ -390,7 +390,7 @@ mod tests {
             channel_id: dm,
             other_pubkey: "ab".repeat(32),
         });
-        let now = std::time::Instant::now();
+        let now = gromi_rt::clock::Instant::now();
         assert!(typing_due(&s, guild_channel, None, now));
         assert!(!typing_due(&s, dm, None, now));
         let recent = now - std::time::Duration::from_secs(1);

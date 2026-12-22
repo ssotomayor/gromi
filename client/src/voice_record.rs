@@ -1,6 +1,7 @@
 //! Records each stage of a call's audio, with the figures beside it, so a level
 //! swing can be placed before or after the network. Off until Diagnostics starts it.
 
+use gromi_rt::clock::Instant;
 use parking_lot::{Mutex, RwLock};
 use std::collections::HashMap;
 use std::fs::File;
@@ -9,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 mod playback;
 pub use playback::Playback;

@@ -271,8 +271,8 @@ pub fn spawn_nostr(
         let mut marks_checked = false;
         let mut marks_publisher = read_marks::Publisher::default();
         let mut marks_held_at = i64::MIN;
-        let mut marks_tick = tokio::time::interval(std::time::Duration::from_secs(15));
-        marks_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut marks_tick = gromi_rt::time::interval(std::time::Duration::from_secs(15));
+        marks_tick.set_missed_tick_behavior(gromi_rt::time::MissedTickBehavior::Skip);
         // The newest profile the relays hold or we sent them: what a relay's
         // copy must beat to be adopted, and whose pictures need no re-upload.
         let mut synced: Option<profile::SyncedProfile> = None;
@@ -282,7 +282,7 @@ pub fn spawn_nostr(
         let mut routes = super::delivery::Routes::default();
         let mut senders = super::delivery::Senders::new();
         use super::dm_preview::{self, Phase as PreviewPhase};
-        let mut preview_tick = tokio::time::interval(std::time::Duration::from_secs(10));
+        let mut preview_tick = gromi_rt::time::interval(std::time::Duration::from_secs(10));
         let mut outbox = Outbox::default();
         for (peer, theirs, ours) in super::delivery::load(&our_pubkey).await {
             if let Ok(rumor) = nip59::unwrap(&secret, &ours)
@@ -333,7 +333,7 @@ pub fn spawn_nostr(
                 }
                 let waits = !state.peek().dm_images.contains_key(&id);
                 let wraps = Wraps { peer, theirs, ours };
-                outbox.recover(id, wraps, system, waits, std::time::Instant::now());
+                outbox.recover(id, wraps, system, waits, gromi_rt::clock::Instant::now());
                 show(&mut state, &outbox, id);
             }
         }
@@ -359,15 +359,15 @@ pub fn spawn_nostr(
         // A push to a process still running lands in the inbox too, and a tap
         // resumes this service rather than starting it.
         let mut resumes = crate::net::wake::Resumes::subscribe();
-        let mut delivery_tick = tokio::time::interval(std::time::Duration::from_millis(100));
-        delivery_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut delivery_tick = gromi_rt::time::interval(std::time::Duration::from_millis(100));
+        delivery_tick.set_missed_tick_behavior(gromi_rt::time::MissedTickBehavior::Skip);
 
         let mut mute_changes = nip51::Changes::default();
         let mut replay = Replay::default();
         let mut catch_up = super::older::CatchUp::default();
         let catch_up_since = now() - CATCH_UP_SPAN;
-        let started = std::time::Instant::now();
-        let mut first_wait = Box::pin(tokio::time::sleep(REPLAY_PATIENCE));
+        let started = gromi_rt::clock::Instant::now();
+        let mut first_wait = Box::pin(gromi_rt::time::sleep(REPLAY_PATIENCE));
 
         loop {
             // Apply local blocks immediately, but merge the relay's private tags before signing.
@@ -387,7 +387,7 @@ pub fn spawn_nostr(
             }
             if !catch_up.begun() {
                 let up = state.peek().nostr_relays_up.clone();
-                if replay.settled(&up) && catch_up.begin(&up, std::time::Instant::now()) {
+                if replay.settled(&up) && catch_up.begin(&up, gromi_rt::clock::Instant::now()) {
                     pool.fetch_older(
                         SUB_DM_CATCH_UP,
                         catch_up_filters(&our_pubkey, catch_up_since),
@@ -554,7 +554,7 @@ pub fn spawn_nostr(
                         match nip17::wrap_both(&secret, &peer, &rumor, ts) {
                             Ok((theirs, ours)) => {
                                 let id = message_id(&rumor.id);
-                                let due = routes.ready_at(&peer, std::time::Instant::now());
+                                let due = routes.ready_at(&peer, gromi_rt::clock::Instant::now());
                                 outbox.queue(id, Wraps { peer, theirs, ours }, Kind::System { attempts: 0 }, due, true);
                                 show(&mut state, &outbox, id);
                                 if let Err(error) = super::delivery::persist(&our_pubkey, &outbox).await {
@@ -585,7 +585,7 @@ pub fn spawn_nostr(
                                     if emoji.is_empty() { state.write().dm_emoji.remove(&mid); }
                                     else { state.write().dm_emoji.insert(mid, emoji); }
                                     let id = message_id(&rumor.id);
-                                    let due = routes.ready_at(&peer, std::time::Instant::now());
+                                    let due = routes.ready_at(&peer, gromi_rt::clock::Instant::now());
                                     outbox.queue(id, Wraps { peer, theirs, ours }, Kind::System { attempts: 0 }, due, true);
                                     show(&mut state, &outbox, id);
                                     if let Err(error) = super::delivery::persist(&our_pubkey, &outbox).await {
@@ -644,7 +644,7 @@ pub fn spawn_nostr(
                                     crate::settings::save(&next);
 
                                     let id = message_id(&rumor.id);
-                                    let due = routes.ready_at(&peer, std::time::Instant::now());
+                                    let due = routes.ready_at(&peer, gromi_rt::clock::Instant::now());
                                     outbox.queue(id, Wraps { peer, theirs, ours }, Kind::System { attempts: 0 }, due, true);
                                     show(&mut state, &outbox, id);
                                     if let Err(error) = super::delivery::persist(&our_pubkey, &outbox).await {
@@ -674,7 +674,7 @@ pub fn spawn_nostr(
                             let s = state.peek();
                             (s.messages.get(&channel_id).map_or(0, Vec::len), s.nostr_relays_up.clone())
                         };
-                        if history.start(channel_id, held, &up, std::time::Instant::now()) {
+                        if history.start(channel_id, held, &up, gromi_rt::clock::Instant::now()) {
                             pool.fetch_older(SUB_DM_OLDER, older_filters(&our_pubkey), SUB_DM);
                         }
                         show_history(&history, &mut state);
@@ -782,7 +782,7 @@ pub fn spawn_nostr(
                         if state.read().global_xp.get(&our_pubkey) != Some(&total) {
                             state.write().global_xp.insert(our_pubkey.clone(), total);
                         }
-                        if let Some(total) = xp_publisher.offer(total, std::time::Instant::now()) {
+                        if let Some(total) = xp_publisher.offer(total, gromi_rt::clock::Instant::now()) {
                             pool.publish(xp::xp_event(&secret, &total, now()));
                         }
                     }
@@ -802,7 +802,7 @@ pub fn spawn_nostr(
                         });
                         match result {
                             Ok((id, wraps)) => {
-                                outbox.queue(id, wraps, Kind::System { attempts: 0 }, std::time::Instant::now(), true);
+                                outbox.queue(id, wraps, Kind::System { attempts: 0 }, gromi_rt::clock::Instant::now(), true);
                                 if let Err(error) = super::delivery::persist(&our_pubkey, &outbox).await {
                                     outbox.withdraw(id);
                                     state.write().error_toast = Some(format!("Could not save call history: {error}"));
@@ -813,7 +813,7 @@ pub fn spawn_nostr(
                         }
                     }
                 }
-                _ = tokio::time::sleep(std::time::Duration::from_secs(
+                _ = gromi_rt::time::sleep(std::time::Duration::from_secs(
                     super::call_history::next_expiry(&state.peek()).map(|at| at.saturating_sub(now()).max(0) as u64).unwrap_or(3600)
                 )), if super::call_history::next_expiry(&state.peek()).is_some() => {
                     super::call_history::expire(&mut state.write(), &our_pubkey, now());
@@ -846,7 +846,7 @@ pub fn spawn_nostr(
                     }
                 }
                 _ = delivery_tick.tick(), if outbox.queued() => {
-                    for (id, wraps) in outbox.dispatch(std::time::Instant::now()) {
+                    for (id, wraps) in outbox.dispatch(gromi_rt::clock::Instant::now()) {
                         show(&mut state, &outbox, id);
                         let delivery = senders.publish_dm(wraps.theirs, routes.targets(&wraps.peer, &relays));
                         let result_tx = delivery_tx.clone();
@@ -881,41 +881,41 @@ pub fn spawn_nostr(
                 () = resumes.next() => {
                     take_pushed(&secret, &our_pubkey, &mut state, &mut settings).await;
                 }
-                _ = tokio::time::sleep_until(
-                    tokio::time::Instant::from_std(replay.next_due().unwrap_or_else(std::time::Instant::now))
+                _ = gromi_rt::time::sleep_until(
+                    gromi_rt::time::from_clock(replay.next_due().unwrap_or_else(gromi_rt::clock::Instant::now))
                 ), if replay.next_due().is_some() => {
-                    for relay in replay.give_up_on_overdue(std::time::Instant::now()) {
+                    for relay in replay.give_up_on_overdue(gromi_rt::clock::Instant::now()) {
                         eprintln!("[nostr] {relay}: no end of stored events after {}s; not waiting for it", REPLAY_PATIENCE.as_secs());
                     }
                 }
-                _ = tokio::time::sleep_until(
-                    tokio::time::Instant::from_std(catch_up.due().unwrap_or_else(std::time::Instant::now))
+                _ = gromi_rt::time::sleep_until(
+                    gromi_rt::time::from_clock(catch_up.due().unwrap_or_else(gromi_rt::clock::Instant::now))
                 ), if catch_up.due().is_some() => {
                     pool.unsubscribe(SUB_DM_CATCH_UP);
-                    if catch_up.overdue(&state.peek().nostr_relays_up, std::time::Instant::now()) {
+                    if catch_up.overdue(&state.peek().nostr_relays_up, gromi_rt::clock::Instant::now()) {
                         pool.fetch_older(SUB_DM_CATCH_UP, catch_up_filters(&our_pubkey, catch_up_since), SUB_DM);
                     }
                 }
-                _ = tokio::time::sleep_until(
-                    tokio::time::Instant::from_std(history.due().unwrap_or_else(std::time::Instant::now))
+                _ = gromi_rt::time::sleep_until(
+                    gromi_rt::time::from_clock(history.due().unwrap_or_else(gromi_rt::clock::Instant::now))
                 ), if history.due().is_some() => {
-                    if let Some(done) = history.overdue(std::time::Instant::now()) {
+                    if let Some(done) = history.overdue(gromi_rt::clock::Instant::now()) {
                         pool.unsubscribe(SUB_DM_OLDER);
                         page_back(done, &mut history, &pool, &our_pubkey, &mut state);
                     }
                 }
                 _ = marks_tick.tick(), if marks_checked => {
                     let marks = state.peek().read_marks();
-                    match marks_publisher.offer(marks, &secret, &our_pubkey, now(), std::time::Instant::now()) {
+                    match marks_publisher.offer(marks, &secret, &our_pubkey, now(), gromi_rt::clock::Instant::now()) {
                         Ok(Some(event)) => pool.publish(event),
                         Ok(None) => {}
                         Err(e) => tracing::warn!(error = %e, "could not sign the read marks"),
                     }
                 }
-                _ = tokio::time::sleep_until(
-                    tokio::time::Instant::from_std(xp_publisher.due_at().unwrap_or_else(std::time::Instant::now))
+                _ = gromi_rt::time::sleep_until(
+                    gromi_rt::time::from_clock(xp_publisher.due_at().unwrap_or_else(gromi_rt::clock::Instant::now))
                 ), if xp_publisher.due_at().is_some() => {
-                    if let Some(total) = xp_publisher.take_due(std::time::Instant::now()) {
+                    if let Some(total) = xp_publisher.take_due(gromi_rt::clock::Instant::now()) {
                         pool.publish(xp::xp_event(&secret, &total, now()));
                     }
                 }
@@ -1089,9 +1089,9 @@ pub fn spawn_nostr(
                         eprintln!("[nostr] {url}: connected");
                         // A reconnect re-issues the subscriptions, so this relay
                         // is replaying again until it says otherwise.
-                        replay.connected(&url, std::time::Instant::now());
+                        replay.connected(&url, gromi_rt::clock::Instant::now());
                         state.write().nostr_relays_up.insert(url);
-                        outbox.reconnected(std::time::Instant::now());
+                        outbox.reconnected(gromi_rt::clock::Instant::now());
                     }
                     Some(RelayEvent::Disconnected { relay, why }) => {
                         // Pool retries automatically; this is the only source
@@ -1102,7 +1102,7 @@ pub fn spawn_nostr(
                         if let Some(done) = history.disconnected(&relay) {
                             page_back(done, &mut history, &pool, &our_pubkey, &mut state);
                         }
-                        if catch_up.disconnected(&relay, &state.peek().nostr_relays_up, std::time::Instant::now()) {
+                        if catch_up.disconnected(&relay, &state.peek().nostr_relays_up, gromi_rt::clock::Instant::now()) {
                             pool.fetch_older(SUB_DM_CATCH_UP, catch_up_filters(&our_pubkey, catch_up_since), SUB_DM);
                         }
                     }
@@ -1126,7 +1126,7 @@ pub fn spawn_nostr(
                     }
                     Some(RelayEvent::EndOfStored { relay, subscription, count }) => {
                         if subscription == SUB_DM_CATCH_UP {
-                            if catch_up.finished(&relay, count, &state.peek().nostr_relays_up, std::time::Instant::now()) {
+                            if catch_up.finished(&relay, count, &state.peek().nostr_relays_up, gromi_rt::clock::Instant::now()) {
                                 pool.fetch_older(SUB_DM_CATCH_UP, catch_up_filters(&our_pubkey, catch_up_since), SUB_DM);
                             }
                             continue;
@@ -1282,7 +1282,7 @@ fn page_back(
             s.nostr_relays_up.clone(),
         )
     };
-    if history.again(done, held, &up, std::time::Instant::now()) {
+    if history.again(done, held, &up, gromi_rt::clock::Instant::now()) {
         pool.fetch_older(SUB_DM_OLDER, older_filters(our_pubkey), SUB_DM);
     }
     show_history(history, state);
@@ -1495,7 +1495,7 @@ async fn send_draft(
     };
     insert_message(&msg, our_pubkey, state, Source::Ours, false);
     let id = message_id(&rumor.id);
-    let due = routes.ready_at(&peer, std::time::Instant::now());
+    let due = routes.ready_at(&peer, gromi_rt::clock::Instant::now());
     outbox.queue(id, Wraps { peer, theirs, ours }, Kind::Chat, due, true);
     show(state, outbox, id);
     if let Err(error) = super::delivery::persist(our_pubkey, outbox).await {
@@ -1550,7 +1550,7 @@ fn advance(
     id: Id,
     input: Input,
 ) -> Option<super::outbox::Change> {
-    let change = outbox.apply(id, input, std::time::Instant::now())?;
+    let change = outbox.apply(id, input, gromi_rt::clock::Instant::now())?;
     mark(state, outbox, id, change.mark);
     Some(change)
 }
@@ -1571,13 +1571,13 @@ const REPLAY_PATIENCE: std::time::Duration = std::time::Duration::from_secs(20);
 #[derive(Default)]
 struct Replay {
     done: std::collections::HashSet<String>,
-    due: std::collections::HashMap<String, std::time::Instant>,
+    due: std::collections::HashMap<String, gromi_rt::clock::Instant>,
     given_up: std::collections::HashSet<String>,
 }
 
 impl Replay {
     /// A reconnect re-issues the subscriptions, so the relay replays again.
-    fn connected(&mut self, relay: &str, now: std::time::Instant) {
+    fn connected(&mut self, relay: &str, now: gromi_rt::clock::Instant) {
         self.disconnected(relay);
         self.due.insert(relay.to_string(), now + REPLAY_PATIENCE);
     }
@@ -1594,11 +1594,11 @@ impl Replay {
         self.done.insert(relay.to_string());
     }
 
-    fn next_due(&self) -> Option<std::time::Instant> {
+    fn next_due(&self) -> Option<gromi_rt::clock::Instant> {
         self.due.values().min().copied()
     }
 
-    fn give_up_on_overdue(&mut self, now: std::time::Instant) -> Vec<String> {
+    fn give_up_on_overdue(&mut self, now: gromi_rt::clock::Instant) -> Vec<String> {
         let overdue: Vec<String> = self
             .due
             .iter()
@@ -1805,7 +1805,7 @@ async fn queue_image_message(
     for (index, (rumor, (theirs, ours))) in rumors.iter().zip(wrapped).enumerate() {
         let id = message_id(&rumor.id);
         let peer = job.peer.clone();
-        let due = routes.ready_at(&job.peer, std::time::Instant::now());
+        let due = routes.ready_at(&job.peer, gromi_rt::clock::Instant::now());
         // Only the caption waits behind other uploads; the picture is one of them.
         if outbox.queue(id, Wraps { peer, theirs, ours }, Kind::Chat, due, index > 0) {
             inserted.push(id);
@@ -2117,7 +2117,7 @@ mod tests {
 
     #[test]
     fn a_silent_relay_stops_blocking_the_others_but_what_it_brings_stays_backlog() {
-        let t0 = std::time::Instant::now();
+        let t0 = gromi_rt::clock::Instant::now();
         let up = relays(&["a", "b"]);
         let mut replay = super::Replay::default();
         replay.connected("a", t0);
@@ -2147,7 +2147,7 @@ mod tests {
 
     #[test]
     fn a_reconnect_replays_again_and_having_read_nothing_is_not_settled() {
-        let t0 = std::time::Instant::now();
+        let t0 = gromi_rt::clock::Instant::now();
         let up = relays(&["a"]);
         let mut replay = super::Replay::default();
         replay.connected("a", t0);
@@ -2163,7 +2163,7 @@ mod tests {
 
     #[test]
     fn a_dm_syncs_while_a_connected_relay_replays_and_waits_only_so_long_for_the_first() {
-        let t0 = std::time::Instant::now();
+        let t0 = gromi_rt::clock::Instant::now();
         let mut replay = super::Replay::default();
         assert!(replay.syncing(&relays(&[]), true));
         assert!(

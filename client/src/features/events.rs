@@ -31,7 +31,7 @@ fn use_clock() -> DateTime<Utc> {
     let mut tick = use_signal(|| 0u64);
     use_future(move || async move {
         loop {
-            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            gromi_rt::time::sleep(std::time::Duration::from_secs(30)).await;
             tick += 1;
         }
     });

@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use tokio::time::Instant;
+use gromi_rt::time::Instant;
 
 use crate::known_servers::{KnownGuild, KnownServer};
 use crate::protocol::{ClientMessage, Id, VoiceState};
@@ -161,7 +161,7 @@ impl Attention {
             Poll::Send(attended) => send(attended),
             Poll::At(at) => {
                 self.timer = Some(crate::service_task::spawn(async move {
-                    tokio::time::sleep_until(at).await;
+                    gromi_rt::time::sleep_until(at).await;
                     if let Poll::Send(attended) = gate.borrow_mut().poll(Instant::now()) {
                         send(attended);
                     }
@@ -252,8 +252,8 @@ pub(crate) fn route_mention(
 pub(crate) async fn expire_typing(state: Store<AppState>) {
     let mut state = state;
     loop {
-        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
-        let now = std::time::Instant::now();
+        gromi_rt::time::sleep(std::time::Duration::from_millis(1500)).await;
+        let now = gromi_rt::clock::Instant::now();
         let stale = {
             let s = state.read();
             s.typing.values().any(|set| {
@@ -386,7 +386,10 @@ pub(crate) async fn stop_media(voice: &crate::voice_cmd::VoiceTx, webview: crate
         let _ = webview.await;
         let _ = done_rx.await;
     };
-    if tokio::time::timeout(LEAVE_TIMEOUT, teardown).await.is_err() {
+    if gromi_rt::time::timeout(LEAVE_TIMEOUT, teardown)
+        .await
+        .is_err()
+    {
         eprintln!("[gromi] media teardown timed out; leaving anyway");
     }
 }

@@ -1,0 +1,118 @@
+//! The browser half, run under Node by `scripts/test-rt-wasm.sh` against `examples/ws_echo.rs`.
+#![cfg(target_family = "wasm")]
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use gromi_rt::clock::{SystemTime, UNIX_EPOCH};
+use gromi_rt::time::{self, Instant, MissedTickBehavior};
+use gromi_rt::ws::{self, Message};
+use wasm_bindgen_test::wasm_bindgen_test;
+
+const ECHO: &str = "ws://127.0.0.1:47631";
+
+#[wasm_bindgen_test]
+async fn a_sleep_waits_and_a_timeout_returns_the_output_or_elapses() {
+    let start = Instant::now();
+    time::sleep(Duration::from_millis(40)).await;
+    assert!(start.elapsed() >= Duration::from_millis(35));
+
+    assert_eq!(
+        time::timeout(Duration::from_secs(1), async { 7 }).await,
+        Ok(7)
+    );
+    let never = std::future::pending::<()>();
+    assert!(
+        time::timeout(Duration::from_millis(10), never)
+            .await
+            .is_err()
+    );
+    let soon = Instant::now() + Duration::from_millis(10);
+    assert!(
+        time::timeout_at(soon, std::future::pending::<()>())
+            .await
+            .is_err()
+    );
+    assert!(SystemTime::now() > UNIX_EPOCH);
+}
+
+#[wasm_bindgen_test]
+async fn an_interval_ticks_at_once_then_bursts_or_skips_what_it_missed() {
+    let period = Duration::from_millis(40);
+    let start = Instant::now();
+    let mut burst = time::interval(period);
+    let mut skip = time::interval(period);
+    skip.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    let burst_first = burst.tick().await;
+    let skip_first = skip.tick().await;
+    assert!(burst_first.duration_since(start) < period);
+
+    time::sleep(Duration::from_millis(140)).await;
+    for missed in 1..=3 {
+        assert_eq!(burst.tick().await, burst_first + period * missed);
+    }
+    assert!(burst_first + period * 3 <= Instant::now());
+
+    skip.tick().await;
+    let caught_up = Instant::now();
+    let next = skip.tick().await;
+    assert!(next > caught_up);
+    let since_first = next.duration_since(skip_first);
+    assert!(since_first >= period * 4, "{since_first:?}");
+    assert_eq!(since_first.as_nanos() % period.as_nanos(), 0);
+}
+
+#[wasm_bindgen_test]
+async fn a_dropped_task_keeps_running_and_an_aborted_one_stops() {
+    let ran = Rc::new(Cell::new(false));
+    let flag = ran.clone();
+    drop(gromi_rt::spawn(async move {
+        time::sleep(Duration::from_millis(10)).await;
+        flag.set(true);
+    }));
+
+    let stopped = Rc::new(Cell::new(false));
+    let flag = stopped.clone();
+    let task = gromi_rt::spawn(async move {
+        time::sleep(Duration::from_millis(10)).await;
+        flag.set(true);
+    });
+    task.abort();
+
+    time::sleep(Duration::from_millis(60)).await;
+    assert!(ran.get());
+    assert!(!stopped.get());
+}
+
+#[wasm_bindgen_test]
+async fn a_socket_carries_text_and_bytes_and_reports_the_close() {
+    let mut socket = ws::connect(ECHO).await.expect("the echo server is running");
+    socket.send(Message::Text("hola ñ".into())).await.unwrap();
+    assert_eq!(
+        socket.next().await,
+        Some(Ok(Message::Text("hola ñ".into())))
+    );
+    socket
+        .send(Message::Binary(vec![0, 159, 255]))
+        .await
+        .unwrap();
+    assert_eq!(
+        socket.next().await,
+        Some(Ok(Message::Binary(vec![0, 159, 255])))
+    );
+    socket.send(Message::Ping(vec![1])).await.unwrap();
+    socket.send(Message::Text("close".into())).await.unwrap();
+    assert!(matches!(
+        socket.next().await,
+        Some(Ok(Message::Close(Some(_))))
+    ));
+    assert_eq!(socket.next().await, None);
+}
+
+#[wasm_bindgen_test]
+async fn a_refused_connection_is_an_error() {
+    let attempt = time::timeout(Duration::from_secs(5), ws::connect("ws://127.0.0.1:9")).await;
+    assert!(matches!(attempt, Ok(Err(_))));
+}

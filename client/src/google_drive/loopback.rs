@@ -81,9 +81,10 @@ pub(super) async fn token(
     .map_err(|_| "Couldn't start Google sign-in.".to_string())?;
     crate::app::open_external(url.as_str());
 
-    let code = tokio::time::timeout(CONSENT_WINDOW, wait_for_code(&listener, &state, &done_page))
-        .await
-        .map_err(|_| "Google sign-in timed out. Try again.".to_string())??;
+    let code =
+        gromi_rt::time::timeout(CONSENT_WINDOW, wait_for_code(&listener, &state, &done_page))
+            .await
+            .map_err(|_| "Google sign-in timed out. Try again.".to_string())??;
     drop(listener);
 
     let body: String = url::form_urlencoded::Serializer::new(String::new())
@@ -156,7 +157,7 @@ async fn answer(
     state: String,
     done_page: String,
 ) -> Option<Result<String, String>> {
-    let target = tokio::time::timeout(REQUEST_DEADLINE, request_target(&mut stream))
+    let target = gromi_rt::time::timeout(REQUEST_DEADLINE, request_target(&mut stream))
         .await
         .ok()??;
     match callback(&target, &state) {

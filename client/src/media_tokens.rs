@@ -1,6 +1,7 @@
+use gromi_rt::clock::Instant;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use base64::Engine as _;
 
@@ -174,8 +175,8 @@ fn refresh_after(token: &str, now: Instant) -> Option<Instant> {
 }
 
 pub(crate) async fn renew(state: Store<AppState>, gateway: GatewayTx) {
-    let mut tick = tokio::time::interval(std::time::Duration::from_secs(15));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut tick = gromi_rt::time::interval(std::time::Duration::from_secs(15));
+    tick.set_missed_tick_behavior(gromi_rt::time::MissedTickBehavior::Delay);
     loop {
         tick.tick().await;
         poll(state, &gateway);

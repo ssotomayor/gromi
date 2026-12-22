@@ -147,7 +147,7 @@ pub(crate) fn snapshot(state: &AppState, account: &str) -> Snapshot {
 }
 
 pub(crate) async fn rewrite(peers: PushPeers, avatars: Vec<crate::push::avatars::Source>) {
-    tokio::time::sleep(DEBOUNCE).await;
+    gromi_rt::time::sleep(DEBOUNCE).await;
     let dir = crate::identity::config_dir();
     if let Err(error) = write(&dir, &peers) {
         tracing::warn!(%error, "Could not save the push peer cache");

@@ -773,7 +773,7 @@ impl Core {
             let Some(gateway) = inner.guild_gateway(channel)? else {
                 return Ok(());
             };
-            let now = std::time::Instant::now();
+            let now = gromi_rt::clock::Instant::now();
             let last = inner.typing.borrow().get(&channel).copied();
             if crate::chat_view::typing_due(&inner.state()?.peek(), channel, last, now) {
                 inner.typing.borrow_mut().insert(channel, now);
@@ -808,7 +808,7 @@ impl Core {
     pub async fn voice_occupants(&self, channel_id: String) -> Answer<Vec<VoiceOccupant>> {
         let channel = id(&channel_id)?;
         self.read(Vec::new(), move |s, _| {
-            project::voice_occupants(s, channel, std::time::Instant::now())
+            project::voice_occupants(s, channel, gromi_rt::clock::Instant::now())
         })
         .await
     }
@@ -886,7 +886,7 @@ impl Core {
                 crate::net::resolve_media(&mut state.write(), &gateway.0);
                 return Err("Loading…".into());
             }
-            inner.last_sound.set(Some(std::time::Instant::now()));
+            inner.last_sound.set(Some(gromi_rt::clock::Instant::now()));
             crate::voice_controls::play(state, gateway, voice, sound);
             Ok(())
         })
@@ -1045,8 +1045,8 @@ struct Inner {
     /// Bumped whenever a session is taken out, so a stale one's report is ignored.
     generation: Cell<u64>,
     fallback: RefCell<Option<Fallback>>,
-    typing: RefCell<HashMap<Id, std::time::Instant>>,
-    last_sound: Cell<Option<std::time::Instant>>,
+    typing: RefCell<HashMap<Id, gromi_rt::clock::Instant>>,
+    last_sound: Cell<Option<gromi_rt::clock::Instant>>,
     call_since: Cell<project::CallSince>,
     notifier: RefCell<Option<tokio::task::JoinHandle<()>>>,
     /// The rail's: each other server's probe, and a switch underway.
@@ -1292,7 +1292,7 @@ impl Inner {
                 if woke.is_err() {
                     break;
                 }
-                tokio::time::sleep(QUIET).await;
+                gromi_rt::time::sleep(QUIET).await;
                 written.borrow_and_update();
                 saved.borrow_and_update();
                 marked.borrow_and_update();

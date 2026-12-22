@@ -219,10 +219,10 @@ impl Player {
             };
             let mut audio = ComparisonAudio::new(samples, handle.rate());
             while !audio.refill(&handle, track) {
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                gromi_rt::time::sleep(std::time::Duration::from_millis(20)).await;
             }
             // The final samples may still be in the device's own output buffer.
-            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            gromi_rt::time::sleep(std::time::Duration::from_millis(200)).await;
             handle.remove_track(track);
         });
         Ok(Self {
@@ -418,7 +418,7 @@ pub(crate) async fn drive(
         if panel.peek().status != next {
             panel.write().status = next;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        gromi_rt::time::sleep(std::time::Duration::from_millis(30)).await;
     }
 }
 

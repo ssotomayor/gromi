@@ -190,7 +190,7 @@ pub fn MessageSounds() -> Element {
                     messages.retain(|m| !super::voice_invite::is_expired_message(m, now));
                 }
             }
-            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            gromi_rt::time::sleep(std::time::Duration::from_secs(30)).await;
         }
     });
     let viewers = use_memo(move || ViewerSnapshot::from_state(&state.read()));

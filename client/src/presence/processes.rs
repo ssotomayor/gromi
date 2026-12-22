@@ -141,8 +141,8 @@ mod windows {
         fn limited_query_reads_current_executable_and_start_time() {
             let (exe, started) = metadata(std::process::id());
             assert_eq!(exe.unwrap(), std::env::current_exe().unwrap());
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            let now = gromi_rt::clock::SystemTime::now()
+                .duration_since(gromi_rt::clock::UNIX_EPOCH)
                 .unwrap()
                 .as_secs();
             assert!(started > 0 && started <= now);

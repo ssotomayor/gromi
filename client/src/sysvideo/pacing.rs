@@ -1,4 +1,5 @@
-use std::time::{Duration, Instant};
+use gromi_rt::clock::Instant;
+use std::time::Duration;
 
 pub(crate) struct FramePacer {
     interval: Duration,

@@ -555,7 +555,7 @@ async fn client(url: &url::Url) -> Result<reqwest::Client, String> {
         .host_str()
         .ok_or("Missing file server.")?
         .trim_matches(['[', ']']);
-    let addresses: Vec<_> = tokio::time::timeout(
+    let addresses: Vec<_> = gromi_rt::time::timeout(
         Duration::from_secs(10),
         tokio::net::lookup_host((host, url.port_or_known_default().unwrap_or(443))),
     )
@@ -605,7 +605,7 @@ pub async fn upload(
         && let Some(retry) = retry
     {
         drop(response);
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        gromi_rt::time::sleep(Duration::from_secs(1)).await;
         response = retry.send().await.map_err(|error| unsent(&error))?;
     }
     if !response.status().is_success() {
@@ -1764,7 +1764,7 @@ impl Queue {
                     #[cfg(target_os = "android")]
                     let uploaded = if uploaded.as_ref().is_err_and(|e| network_interrupted(e))
                         && matches!(
-                            tokio::time::timeout(
+                            gromi_rt::time::timeout(
                                 Duration::from_secs(120),
                                 crate::dm_notifications::wait_for_foreground(
                                     crate::dm_notifications::events().subscribe()
@@ -1773,7 +1773,7 @@ impl Queue {
                             .await,
                             Ok(true)
                         ) {
-                        tokio::time::sleep(Duration::from_secs(1)).await;
+                        gromi_rt::time::sleep(Duration::from_secs(1)).await;
                         job.upload(&secret, &backups, &result).await
                     } else {
                         uploaded
@@ -2516,8 +2516,10 @@ mod tests {
             .write(true)
             .open(&expired)
             .unwrap();
-        file.set_times(std::fs::FileTimes::new().set_modified(std::time::SystemTime::UNIX_EPOCH))
-            .unwrap();
+        file.set_times(
+            std::fs::FileTimes::new().set_modified(gromi_rt::clock::SystemTime::UNIX_EPOCH),
+        )
+        .unwrap();
         drop(file);
         trim_cache(&directory);
         assert!(!expired.exists());
@@ -2562,7 +2564,7 @@ mod tests {
         servers.dedup();
         for server in servers {
             let (mut image, ciphertext) = encrypt(PNG).unwrap();
-            let started = std::time::Instant::now();
+            let started = gromi_rt::clock::Instant::now();
             let result = match upload(&server, &secret, ciphertext, &image.hash.clone()).await {
                 Ok(url) => {
                     image.url = url;

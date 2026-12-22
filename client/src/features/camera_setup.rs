@@ -64,7 +64,7 @@ fn CameraSetupDialog() -> Element {
     #[cfg(target_os = "windows")]
     use_future(move || async move {
         loop {
-            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            gromi_rt::time::sleep(std::time::Duration::from_secs(3)).await;
             if let Ok(Ok(list)) = tokio::task::spawn_blocking(crate::syscamera::devices).await
                 && list != *cameras.peek()
                 && !*submitting.peek()

@@ -1844,7 +1844,7 @@ pub fn ScreenShareBridge() -> Element {
             #[cfg(target_os = "windows")]
             let mut memory_level_low: Option<bool> = None;
             loop {
-                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                gromi_rt::time::sleep(std::time::Duration::from_secs(1)).await;
                 let visible = window_shown(&window);
                 if sent != Some(visible) {
                     sent = Some(visible);
@@ -2676,7 +2676,7 @@ pub fn ScreenSelfPreview(
         preview_task.set(Some(spawn(async move {
             // Brief focus changes must not resubscribe the preview and request another key frame.
             if !delay.is_zero() {
-                tokio::time::sleep(delay).await;
+                gromi_rt::time::sleep(delay).await;
             }
             let (identity, enabled) = &desired;
             tracing::debug!(
@@ -2707,7 +2707,7 @@ pub fn ScreenSelfPreview(
     let health_reason = use_signal(String::new);
     use_future(move || async move {
         loop {
-            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            gromi_rt::time::sleep(std::time::Duration::from_secs(1)).await;
             let payload = {
                 let s = state.read();
                 if !s.screen_share.is_live() {
@@ -2996,11 +2996,11 @@ fn use_stream_drag(commit_on_release: bool) -> Signal<Option<Drag>> {
         };
         spawn(async move {
             while *drag.peek() == Some(interaction) {
-                tokio::time::sleep(std::time::Duration::from_millis(32)).await;
+                gromi_rt::time::sleep(std::time::Duration::from_millis(32)).await;
                 if !primary_mouse_button_down() {
                     // The native button state can change before the WebView delivers mouseup.
                     if commit_on_release {
-                        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+                        gromi_rt::time::sleep(std::time::Duration::from_millis(120)).await;
                     }
                     if *drag.peek() == Some(interaction) && !primary_mouse_button_down() {
                         drag.set(None);
@@ -3198,7 +3198,7 @@ fn ScreenWatchTile(
         let window = window.clone();
         async move {
             loop {
-                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                gromi_rt::time::sleep(std::time::Duration::from_secs(1)).await;
                 if !window_shown(&window) {
                     health_reason.set(String::new());
                     continue;

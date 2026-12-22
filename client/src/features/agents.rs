@@ -1164,7 +1164,7 @@ fn TryIt(
             input.set(String::new());
             let draft = form.peek().clone();
             let typed = api_key.peek().clone();
-            let started = std::time::Instant::now();
+            let started = gromi_rt::clock::Instant::now();
             match crate::agent_editor::try_answer(owner, me, draft, typed, question).await {
                 Ok(r) => reply.set(Some((r.text, r.tokens, started.elapsed().as_secs_f32()))),
                 Err(e) => error.set(Some(e)),
@@ -1546,7 +1546,7 @@ fn AgentPage(
     let mut tick = use_signal(|| 0u32);
     use_future(move || async move {
         loop {
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            gromi_rt::time::sleep(std::time::Duration::from_secs(5)).await;
             *tick.write() += 1;
         }
     });

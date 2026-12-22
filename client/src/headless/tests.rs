@@ -180,7 +180,7 @@ async fn until<T>(
                 .expect("the store's change counter outlives the account");
         }
     };
-    match tokio::time::timeout(PATIENCE, wait).await {
+    match gromi_rt::time::timeout(PATIENCE, wait).await {
         Ok(value) => value,
         Err(_) => panic!("timed out waiting for {what}: {}", show(&state.read())),
     }
@@ -322,7 +322,7 @@ fn reading_a_dm_reaches_settings_json_through_the_account_effects() {
                 changes.changed().await.unwrap();
             }
         };
-        tokio::time::timeout(PATIENCE, saved)
+        gromi_rt::time::timeout(PATIENCE, saved)
             .await
             .unwrap_or_else(|_| {
                 panic!(
@@ -351,7 +351,7 @@ fn stopping_an_account_ends_every_task_it_started() {
         let url = relay::start().await;
         let account = Account::start(Identity::create("Leaver").unwrap(), config(&url));
         let nostr = account.nostr().clone();
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        gromi_rt::time::sleep(Duration::from_millis(200)).await;
         assert!(
             account.running_tasks() >= 3,
             "the Nostr service, the call actor and the effects should be running: {}",
@@ -411,7 +411,7 @@ fn a_session_reaches_ready_is_remembered_and_leaves_no_task_behind() {
                 changes.changed().await.unwrap();
             }
         };
-        tokio::time::timeout(PATIENCE, saved)
+        gromi_rt::time::timeout(PATIENCE, saved)
             .await
             .expect("the server was never saved with its guilds");
         assert!(session.running_tasks() >= 2);
@@ -626,7 +626,7 @@ mod media {
             b.effects();
             assert!(a.held(channel).is_none() && b.held(channel).is_none());
             // Neither hears from the other within the wait, so each makes one.
-            tokio::time::sleep(Duration::from_secs(5)).await;
+            gromi_rt::time::sleep(Duration::from_secs(5)).await;
             let (first_a, first_b) = (a.held(channel).unwrap(), b.held(channel).unwrap());
             assert_ne!(first_a, first_b);
             for _ in 0..8 {

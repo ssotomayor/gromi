@@ -1,6 +1,7 @@
 //! What the voice controls do when pressed, shared by the Dioxus buttons and the FFI.
 
-use std::time::{Duration, Instant};
+use gromi_rt::clock::Instant;
+use std::time::Duration;
 
 use crate::protocol::{ClientMessage, GuildSound, Id};
 use crate::settings::ClientSettings;

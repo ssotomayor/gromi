@@ -898,6 +898,8 @@ pub fn App() -> Element {
     use_drop(move || locale.manually_drop());
     use_context_provider(|| crate::i18n::Locale(locale));
     let updates = crate::update::use_updates();
+    #[cfg(target_os = "linux")]
+    crate::linux_probe::use_webview_report();
     let quit_window = crate::platform::use_window();
     // macOS keeps a closed app in the Dock, which is also how it comes back and quits.
     let close_hides = use_signal(|| cfg!(target_os = "macos"));
@@ -1070,7 +1072,7 @@ pub fn App() -> Element {
         };
         session.set(Some(SessionParams { mode, identity }));
         spawn(async move {
-            tokio::time::sleep(session::RESUME_SETTLE).await;
+            gromi_rt::time::sleep(session::RESUME_SETTLE).await;
             if session.peek().is_some() {
                 let _ = session::set_live(true);
             }

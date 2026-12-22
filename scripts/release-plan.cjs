@@ -19,7 +19,7 @@ const uiOnly = new Set([...modules.matchAll(/#\[cfg\(feature = "ui"\)\]\s+(?:pub
 function affected(file) {
   if (/\.md$/i.test(file) || /^scripts\/test-|^[^/]+\/tests\//.test(file)) return [];
   if (/^(docs|site|\.agents|\.claude|\.devcontainer)\//.test(file) ||
-      /^(\.gitignore|\.github\/workflows\/site\.yml)$/.test(file)) return [];
+      /^(\.gitignore|\.github\/workflows\/(site|linux-client)\.yml)$/.test(file)) return [];
   if (/^(android-native|tools\/uniffi-bindgen)\/|^client\/(uniffi\.toml|src\/(android\.rs|update_android\.rs|ffi\/|headless\/))/.test(file)) return ['android'];
   const native = file.match(/^client\/src\/(?:rawmic|sysaudio|sysvideo)\/(android|windows|macos)(?:_gpu)?\.rs$/);
   if (native) return [native[1]];
@@ -34,7 +34,7 @@ function affected(file) {
   if (file.startsWith('server/')) return [...servers, ...desktop];
   if (file.startsWith('rendezvous/')) return [...servers, 'docker:rendezvous'];
   if (file.startsWith('push-relay/')) return ['docker:push-relay'];
-  if (file.startsWith('nostr/')) return [...clients, ...servers, 'docker:push-relay'];
+  if (/^(nostr|rt)\//.test(file)) return [...clients, ...servers, 'docker:push-relay'];
   if (/^(agent|bot-sdk|gateway-common|image-policy)\//.test(file)) return [...clients, ...servers];
   for (const [name, dockerfile] of Object.entries(images)) if (file === dockerfile) return ['docker:' + name];
   if (file === '.dockerignore') return Object.keys(images).map(name => 'docker:' + name);

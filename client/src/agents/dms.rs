@@ -1,8 +1,8 @@
 //! A personal agent answering NIP-17 DMs with its own key (#458). DMs never
 //! touch a gateway (trap 7), so this runs only on its creator's side.
 
+use gromi_rt::clock::Instant;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::time::Instant;
 
 use chrono::Utc;
 use gromi_agent::{

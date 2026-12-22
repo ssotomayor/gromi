@@ -168,7 +168,7 @@ async fn resolve_with(picture: &Picture, waits: &[Duration]) -> Option<Option<St
             Ok(data_url) => return Some(Some(data_url)),
             Err(e) => {
                 tracing::warn!(%url, error = %e, "synced profile picture unavailable");
-                tokio::time::sleep(*waits.next()?).await;
+                gromi_rt::time::sleep(*waits.next()?).await;
             }
         }
     }

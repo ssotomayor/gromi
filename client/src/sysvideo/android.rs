@@ -1,5 +1,6 @@
+use gromi_rt::clock::Instant;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use livekit::webrtc::video_frame::VideoBuffer;
 
@@ -122,7 +123,7 @@ impl AndroidVideoCapture {
         };
         crate::android::start_screen_share(slot, settings.width, settings.height, settings.fps)
             .await?;
-        match tokio::time::timeout(Duration::from_secs(20), first_rx).await {
+        match gromi_rt::time::timeout(Duration::from_secs(20), first_rx).await {
             Ok(Ok(())) => Ok(capture),
             _ => Err("the screen capture produced no frames".into()),
         }

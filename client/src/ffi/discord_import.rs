@@ -304,7 +304,7 @@ impl Inner {
                 if woke.is_err() {
                     break;
                 }
-                tokio::time::sleep(QUIET).await;
+                gromi_rt::time::sleep(QUIET).await;
                 for seen in &mut changes {
                     seen.borrow_and_update();
                 }
@@ -352,7 +352,7 @@ impl Inner {
                 tokio::task::yield_now().await;
             }
         };
-        let _ = tokio::time::timeout(Duration::from_secs(5), gone).await;
+        let _ = gromi_rt::time::timeout(Duration::from_secs(5), gone).await;
         drop(open);
     }
 }

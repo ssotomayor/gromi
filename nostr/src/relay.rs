@@ -25,6 +25,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
+use gromi_rt::ws::{self, Message};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, mpsc, watch};
 
@@ -315,8 +316,8 @@ impl Delivered {
 }
 
 fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    gromi_rt::clock::SystemTime::now()
+        .duration_since(gromi_rt::clock::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
 }
 
@@ -342,7 +343,7 @@ pub struct RelayPool {
     _refresh: watch::Sender<u64>,
 }
 
-struct PoolTasks(Vec<tokio::task::JoinHandle<()>>);
+struct PoolTasks(Vec<gromi_rt::Task>);
 
 impl Drop for PoolTasks {
     fn drop(&mut self) {
@@ -383,7 +384,7 @@ impl RelayPool {
         for url in urls {
             let (relay_tx, relay_rx) = mpsc::unbounded_channel::<(u64, Command)>();
             senders.push(relay_tx);
-            tasks.push(tokio::spawn(run_relay(
+            tasks.push(gromi_rt::spawn(run_relay(
                 url,
                 relay_rx,
                 out_tx.clone(),
@@ -394,13 +395,13 @@ impl RelayPool {
         }
 
         if let Some(wakeups) = wakeups {
-            tasks.push(tokio::spawn(refresh_after_wakeups(
+            tasks.push(gromi_rt::spawn(refresh_after_wakeups(
                 wakeups,
                 refresh.clone(),
             )));
         }
 
-        tasks.push(tokio::spawn(async move {
+        tasks.push(gromi_rt::spawn(async move {
             while let Some(cmd) = cmd_rx.recv().await {
                 let revision = {
                     let mut subscriptions = subs.lock().await;
@@ -509,7 +510,7 @@ impl RelayPool {
 
 async fn refresh_after_wakeups(mut wakeups: watch::Receiver<u64>, refresh: watch::Sender<u64>) {
     while wakeups.changed().await.is_ok() {
-        tokio::time::sleep(Duration::from_millis(250)).await;
+        gromi_rt::time::sleep(Duration::from_millis(250)).await;
         drop(wakeups.borrow_and_update());
         refresh.send_modify(|revision| *revision = revision.wrapping_add(1));
     }
@@ -564,11 +565,11 @@ async fn run_relay(
                 backoff = RECONNECT_MIN;
                 continue;
             }
-            attempt = tokio::time::timeout(Duration::from_secs(10), tokio_tungstenite::connect_async(&url)) => attempt,
+            attempt = gromi_rt::time::timeout(Duration::from_secs(10), ws::connect(&url)) => attempt,
         };
         let mut renewed = false;
         match attempt {
-            Ok(Ok((stream, _))) => {
+            Ok(Ok(stream)) => {
                 backoff = RECONNECT_MIN;
                 let _ = out.send(RelayEvent::Connected(url.clone()));
                 let why = tokio::select! {
@@ -606,13 +607,12 @@ async fn run_relay(
                 if request.is_err() { return; }
                 backoff = RECONNECT_MIN;
             }
-            _ = tokio::time::sleep(backoff) => { backoff = (backoff * 2).min(RECONNECT_MAX); }
+            _ = gromi_rt::time::sleep(backoff) => { backoff = (backoff * 2).min(RECONNECT_MAX); }
         }
     }
 }
 
-type Ws =
-    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+type Ws = ws::Socket;
 
 #[derive(Clone, Copy)]
 struct RelayHealth {
@@ -630,10 +630,10 @@ impl Default for RelayHealth {
 }
 
 async fn send_frame(
-    tx: &mut futures_util::stream::SplitSink<Ws, tokio_tungstenite::tungstenite::Message>,
-    message: tokio_tungstenite::tungstenite::Message,
+    tx: &mut futures_util::stream::SplitSink<Ws, Message>,
+    message: Message,
 ) -> Result<(), ()> {
-    match tokio::time::timeout(Duration::from_secs(5), tx.send(message)).await {
+    match gromi_rt::time::timeout(Duration::from_secs(5), tx.send(message)).await {
         Ok(Ok(())) => Ok(()),
         _ => Err(()),
     }
@@ -673,7 +673,6 @@ async fn serve_with_health(
     delivered: &mut Delivered,
     health: RelayHealth,
 ) -> String {
-    use tokio_tungstenite::tungstenite::Message;
     let (mut tx, mut rx) = stream.split();
 
     // Re-issue every standing subscription; a fresh connection without a REQ
@@ -689,20 +688,20 @@ async fn serve_with_health(
         }
     }
 
-    let mut heartbeat = tokio::time::interval(health.ping_every);
-    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut heartbeat = gromi_rt::time::interval(health.ping_every);
+    heartbeat.set_missed_tick_behavior(gromi_rt::time::MissedTickBehavior::Skip);
     heartbeat.tick().await;
     let mut pong_due = None;
     loop {
         tokio::select! {
-            _ = heartbeat.tick() => {
+            _ = heartbeat.tick(), if ws::PINGS => {
                 if pong_due.is_none() {
                     if send_frame(&mut tx, Message::Ping(vec![])).await.is_err() { return "heartbeat send failed".into(); }
-                    pong_due = Some(tokio::time::Instant::now() + health.pong_wait);
+                    pong_due = Some(gromi_rt::time::Instant::now() + health.pong_wait);
                 }
             }
             _ = async {
-                if let Some(due) = pong_due { tokio::time::sleep_until(due).await; }
+                if let Some(due) = pong_due { gromi_rt::time::sleep_until(due).await; }
                 else { std::future::pending::<()>().await; }
             } => return "relay heartbeat timed out".into(),
             cmd = cmds.recv() => match cmd {
@@ -750,7 +749,7 @@ async fn serve_with_health(
                         }
                     }
                 }
-                Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Binary(_) | Message::Frame(_))) => {}
+                Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Binary(_))) => {}
                 Some(Ok(Message::Close(_))) => return "relay closed the connection".into(),
                 Some(Err(e)) => return e.to_string(),
                 None => return "stream ended".into(),
@@ -1023,7 +1022,7 @@ mod tests {
             let (stream, _) = listener.accept().await.unwrap();
             tokio_tungstenite::accept_async(stream).await.unwrap()
         });
-        let (client, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+        let client = ws::connect(&url).await.unwrap();
         let quiet_server = server.await.unwrap();
         let (_commands, mut commands) = mpsc::unbounded_channel();
         let (out, _events) = mpsc::unbounded_channel();

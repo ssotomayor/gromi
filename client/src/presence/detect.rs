@@ -1,8 +1,9 @@
 //! Local metadata avoids sending installed-game or running-process information
 //! to a third-party catalogue service.
 
+use gromi_rt::clock::Instant;
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::processes::{Process, ProcessTable};
 

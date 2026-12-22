@@ -1,6 +1,7 @@
 use super::*;
+use gromi_rt::clock::Instant;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub(super) fn read_speech(path: &Path) -> Vec<f32> {
     let bytes = std::fs::read(path).expect("Open Speech Repository PCM WAV fixture");

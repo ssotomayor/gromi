@@ -20,8 +20,8 @@ pub(super) fn now() -> Duration {
 }
 
 fn awake() -> Duration {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START.get_or_init(std::time::Instant::now).elapsed()
+    static START: std::sync::OnceLock<gromi_rt::clock::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(gromi_rt::clock::Instant::now).elapsed()
 }
 
 pub(super) type Clock = fn() -> Duration;
@@ -74,10 +74,10 @@ mod tests {
         resume.send_replace(1);
         resumes.next().await;
         let wait = Duration::from_secs(3600);
-        assert!(tokio::time::timeout(wait, resumes.next()).await.is_err());
+        assert!(gromi_rt::time::timeout(wait, resumes.next()).await.is_err());
         // A dropped sender reports an error at once and for ever: it must not spin a `select!`.
         drop(resume);
-        assert!(tokio::time::timeout(wait, resumes.next()).await.is_err());
+        assert!(gromi_rt::time::timeout(wait, resumes.next()).await.is_err());
     }
 
     #[test]

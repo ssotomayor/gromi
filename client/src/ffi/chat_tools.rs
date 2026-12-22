@@ -92,14 +92,14 @@ impl Core {
                     channel, request, offset, query,
                 ));
                 let mut changes = state.changes();
-                let deadline = tokio::time::Instant::now() + PATIENCE;
+                let deadline = gromi_rt::time::Instant::now() + PATIENCE;
                 loop {
                     if let Some(found) =
                         crate::message_search::results(&state.peek(), channel, request)
                     {
                         break found;
                     }
-                    match tokio::time::timeout_at(deadline, changes.changed()).await {
+                    match gromi_rt::time::timeout_at(deadline, changes.changed()).await {
                         Ok(Ok(())) => {}
                         _ => return Err(STALLED.into()),
                     }

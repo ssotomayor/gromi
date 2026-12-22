@@ -19,7 +19,7 @@ pub(crate) async fn keep(mut state: crate::store::Store<crate::state::AppState>)
         if state.peek().at_desk != Some(here) {
             state.write().at_desk = Some(here);
         }
-        tokio::time::sleep(next).await;
+        gromi_rt::time::sleep(next).await;
     }
 }
 

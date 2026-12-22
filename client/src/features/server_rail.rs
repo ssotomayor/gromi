@@ -713,7 +713,7 @@ mod tests {
             format!("media:{address}"),
         );
         dom.rebuild_checked();
-        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        gromi_rt::time::timeout(std::time::Duration::from_secs(2), async {
             loop {
                 dom.wait_for_work().await;
                 let edits = dom.render_checked().edits;

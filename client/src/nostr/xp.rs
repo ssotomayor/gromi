@@ -48,7 +48,7 @@ pub const PUBLISH_COOLDOWN: std::time::Duration = std::time::Duration::from_secs
 pub struct Publisher<T> {
     cooldown: std::time::Duration,
     published: Option<T>,
-    last_at: Option<std::time::Instant>,
+    last_at: Option<gromi_rt::clock::Instant>,
     pending: Option<T>,
 }
 
@@ -63,7 +63,7 @@ impl<T: Clone + PartialEq> Publisher<T> {
     }
 
     /// `Some` is a value to sign and send now.
-    pub fn offer(&mut self, value: T, now: std::time::Instant) -> Option<T> {
+    pub fn offer(&mut self, value: T, now: gromi_rt::clock::Instant) -> Option<T> {
         if self.published.as_ref() == Some(&value) {
             self.pending = None;
             return None;
@@ -77,13 +77,13 @@ impl<T: Clone + PartialEq> Publisher<T> {
     }
 
     /// When the waiting value may go, if one is waiting.
-    pub fn due_at(&self) -> Option<std::time::Instant> {
+    pub fn due_at(&self) -> Option<gromi_rt::clock::Instant> {
         self.pending.as_ref()?;
         Some(self.last_at? + self.cooldown)
     }
 
     /// The waiting value, once its time has come.
-    pub fn take_due(&mut self, now: std::time::Instant) -> Option<T> {
+    pub fn take_due(&mut self, now: gromi_rt::clock::Instant) -> Option<T> {
         let due = self.due_at()?;
         if now < due {
             return None;
@@ -93,12 +93,12 @@ impl<T: Clone + PartialEq> Publisher<T> {
         Some(value)
     }
 
-    fn cooled(&self, now: std::time::Instant) -> bool {
+    fn cooled(&self, now: gromi_rt::clock::Instant) -> bool {
         self.last_at
             .is_none_or(|t| now.duration_since(t) >= self.cooldown)
     }
 
-    fn mark_sent(&mut self, value: T, now: std::time::Instant) {
+    fn mark_sent(&mut self, value: T, now: gromi_rt::clock::Instant) {
         self.published = Some(value);
         self.last_at = Some(now);
         self.pending = None;
@@ -204,7 +204,8 @@ mod tests {
 #[cfg(test)]
 mod publisher_tests {
     use super::*;
-    use std::time::{Duration, Instant};
+    use gromi_rt::clock::Instant;
+    use std::time::Duration;
 
     fn xp(n: u64) -> GlobalXp {
         GlobalXp { xp: n, servers: 1 }

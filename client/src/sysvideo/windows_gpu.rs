@@ -1,5 +1,6 @@
+use gromi_rt::clock::Instant;
 use std::mem::ManuallyDrop;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use livekit::webrtc::video_frame::I420Buffer;
 use windows_capture_api::Win32::Foundation::{E_FAIL, RECT};

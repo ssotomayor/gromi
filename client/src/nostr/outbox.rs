@@ -1,8 +1,9 @@
 //! `step` is the only place an outgoing DM changes stage; the UI's marks and the saved
 //! outbox are both read from `Outbox`, so they cannot disagree.
 
+use gromi_rt::clock::Instant;
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::delivery::Delivery;
 use super::event::Event;

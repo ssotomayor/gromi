@@ -1,7 +1,7 @@
+use gromi_rt::clock::Instant;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64, Ordering};
-use std::time::Instant;
 
 use crate::service_task::Task;
 use crate::store::{Store, prelude::*};
@@ -228,7 +228,7 @@ struct GateStats {
 
 impl GateStats {
     async fn wait_ready(&self) -> Result<(), String> {
-        tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        gromi_rt::time::timeout(std::time::Duration::from_secs(20), async {
             while !self.ready.load(Ordering::Acquire) {
                 self.ready_notify.notified().await;
             }
@@ -301,8 +301,8 @@ async fn service_loop(
     let mut last_connect: Option<LastConnect> = None;
     let mut token_gateway = None;
 
-    let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut tick = gromi_rt::time::interval(std::time::Duration::from_secs(1));
+    tick.set_missed_tick_behavior(gromi_rt::time::MissedTickBehavior::Delay);
     tick.tick().await;
     loop {
         tokio::select! {
@@ -403,7 +403,7 @@ async fn service_loop(
                     state.write().end_voice_locally();
                 }
                 tokio::spawn(async {
-                    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                    gromi_rt::time::sleep(std::time::Duration::from_secs(5)).await;
                     crate::audio_diag::log("5 s after leaving");
                 });
                 last_connect = None;
@@ -1973,7 +1973,7 @@ impl ActiveVoice {
             s.voice_receive_route = None;
             s.voice.set_device_error(None);
         }
-        match tokio::time::timeout(ROOM_CLOSE_TIMEOUT, self.room.close()).await {
+        match gromi_rt::time::timeout(ROOM_CLOSE_TIMEOUT, self.room.close()).await {
             Ok(Ok(())) => {}
             Ok(Err(e)) => eprintln!("[voice] room close failed: {e}"),
             Err(_) => eprintln!("[voice] room close timed out, dropping anyway"),
@@ -2112,7 +2112,7 @@ impl NativeVideoRoom {
         if let Some(camera) = self.camera {
             camera.shutdown(false).await;
         }
-        match tokio::time::timeout(ROOM_CLOSE_TIMEOUT, self.room.close()).await {
+        match gromi_rt::time::timeout(ROOM_CLOSE_TIMEOUT, self.room.close()).await {
             Ok(Ok(())) => {}
             Ok(Err(e)) => eprintln!("[video] room close failed: {e}"),
             Err(_) => eprintln!("[video] room close timed out"),
@@ -2337,8 +2337,8 @@ impl ScreenVideoRoom {
             #[cfg(any(target_os = "android", target_os = "windows"))]
             let timestamp_us = frame.timestamp_us;
             #[cfg(target_os = "macos")]
-            let timestamp_us = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            let timestamp_us = gromi_rt::clock::SystemTime::now()
+                .duration_since(gromi_rt::clock::UNIX_EPOCH)
                 .map(|d| d.as_micros() as i64)
                 .unwrap_or(0);
             #[cfg(target_os = "android")]
@@ -2419,7 +2419,7 @@ impl ScreenVideoRoom {
             let mut status_sent = Instant::now() - std::time::Duration::from_secs(3);
             let mut stats_health = super::media_supervision::StatsHealth::new(sampled);
             loop {
-                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                gromi_rt::time::sleep(std::time::Duration::from_secs(1)).await;
                 let now = Instant::now();
                 let stats_sid = track.sid();
                 let captured = capture_metrics.snapshot();
@@ -2439,7 +2439,7 @@ impl ScreenVideoRoom {
                 let capture_copy_ms = captured.copy_ms_since(capture_previous);
                 capture_previous = captured;
                 sampled = now;
-                let report = match tokio::time::timeout(
+                let report = match gromi_rt::time::timeout(
                     std::time::Duration::from_secs(5),
                     track.get_stats(),
                 )
@@ -2689,7 +2689,7 @@ impl ScreenVideoRoom {
                     })
                     .to_string()
                     .into_bytes();
-                    let status = tokio::time::timeout(
+                    let status = gromi_rt::time::timeout(
                         std::time::Duration::from_secs(2),
                         status_room
                             .local_participant()
@@ -3108,7 +3108,7 @@ impl ScreenAudioRoom {
 
     async fn shutdown(self) {
         self.event_task.abort();
-        match tokio::time::timeout(ROOM_CLOSE_TIMEOUT, self.room.close()).await {
+        match gromi_rt::time::timeout(ROOM_CLOSE_TIMEOUT, self.room.close()).await {
             Ok(Ok(())) => {}
             Ok(Err(e)) => eprintln!("[voice] screen audio room close failed: {e}"),
             Err(_) => eprintln!("[voice] screen audio room close timed out, dropping anyway"),
@@ -3413,10 +3413,10 @@ async fn soundboard_loop(
     let mut resampled: Vec<f32> = Vec::with_capacity(FRAME_SAMPLES * 4);
     let mut playing: Vec<(Arc<[f32]>, usize)> = Vec::new();
     let mut was_playing = false;
-    let mut tick = tokio::time::interval(std::time::Duration::from_millis(FRAME_MS as u64));
+    let mut tick = gromi_rt::time::interval(std::time::Duration::from_millis(FRAME_MS as u64));
     // Frames are the track's RTP clock: a late tick must be made up, or the
     // track falls behind real time and listeners' NetEq stretches it (trap 38).
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Burst);
+    tick.set_missed_tick_behavior(gromi_rt::time::MissedTickBehavior::Burst);
     loop {
         loop {
             match rx.try_recv() {
@@ -3562,7 +3562,7 @@ fn spawn_meter_task(mut state: Store<AppState>, meter: Arc<MicMeter>) -> Task {
         let mut last_speaking = false;
         let mut last_fallback = None;
         loop {
-            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            gromi_rt::time::sleep(std::time::Duration::from_millis(150)).await;
             let speaking = meter.open.load(Ordering::Relaxed);
             // Even a muted mic changes its pre-gate peak, waking the whole UI on every write.
             let levels = meter.take_levels(state.peek().audio_settings);
@@ -4115,7 +4115,7 @@ impl MicCapture {
         tokio::spawn(async move {
             let mut prev_frames = 0u64;
             loop {
-                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                gromi_rt::time::sleep(std::time::Duration::from_secs(2)).await;
                 let p = peak_log.swap(0, Ordering::Relaxed) as f32 / 1_000.0;
                 let f = frames_log.load(Ordering::Relaxed);
                 let level = if p < 0.001 {
@@ -4679,7 +4679,7 @@ impl PlaybackMixer {
             let mut prev_cb = 0u64;
             let mut prev_pulled = 0u64;
             loop {
-                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                gromi_rt::time::sleep(std::time::Duration::from_secs(2)).await;
                 let (Some(callbacks), Some(pulled)) =
                     (cb_for_log.upgrade(), pulled_for_log.upgrade())
                 else {
@@ -5093,7 +5093,7 @@ mod tests {
         })
         .to_jwt()
         .unwrap();
-        let result = tokio::time::timeout(
+        let result = gromi_rt::time::timeout(
             std::time::Duration::from_secs(6),
             NativeVideoRoom::connect((url, token.clone()), &[], 0),
         )
@@ -5838,11 +5838,11 @@ mod tests {
                 .await
                 .expect("publish video");
             if let Some(delay) = capture_delay {
-                tokio::time::sleep(Duration::from_millis(delay)).await;
+                gromi_rt::time::sleep(Duration::from_millis(delay)).await;
             }
             let mut interval =
-                tokio::time::interval(Duration::from_secs_f64(1.0 / settings.fps as f64));
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                gromi_rt::time::interval(Duration::from_secs_f64(1.0 / settings.fps as f64));
+            interval.set_missed_tick_behavior(gromi_rt::time::MissedTickBehavior::Skip);
             let mut last_bytes = None;
             let mut measured_bps = 0.0;
             let mut peak_target_bps = 0.0_f64;
@@ -6038,7 +6038,7 @@ mod tests {
                 }
             }
             if mf_load.is_some() {
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                gromi_rt::time::sleep(Duration::from_secs(2)).await;
             }
             let report = track.get_stats().await.expect("video stats");
             let outbound = report

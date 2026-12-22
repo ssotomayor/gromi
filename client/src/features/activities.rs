@@ -722,7 +722,7 @@ pub fn ActivityHost(
         // A refusal (a full game, a hidden channel) comes back as a plain
         // error, so a launch that never resolves is given up on.
         spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+            gromi_rt::time::sleep(std::time::Duration::from_secs(10)).await;
             if pending
                 .peek()
                 .as_ref()
@@ -1559,7 +1559,7 @@ mod tests {
             ));
         });
         for _ in 0..20 {
-            if tokio::time::timeout(std::time::Duration::from_millis(20), dom.wait_for_work())
+            if gromi_rt::time::timeout(std::time::Duration::from_millis(20), dom.wait_for_work())
                 .await
                 .is_err()
             {
@@ -1904,7 +1904,7 @@ mod tests {
         let mut dom = VirtualDom::new_with_props(harness, Props(tx));
         dom.rebuild_checked();
         for _ in 0..60 {
-            if tokio::time::timeout(std::time::Duration::from_millis(20), dom.wait_for_work())
+            if gromi_rt::time::timeout(std::time::Duration::from_millis(20), dom.wait_for_work())
                 .await
                 .is_err()
             {

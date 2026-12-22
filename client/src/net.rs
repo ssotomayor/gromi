@@ -3,8 +3,8 @@ use std::sync::Arc;
 use gromi_gateway_common::watchdog::{ArmWatch, op_of, watchdog};
 
 use futures_util::{SinkExt, StreamExt};
+use gromi_rt::ws::{self, Message as WsMessage};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-use tokio_tungstenite::tungstenite::Message as WsMessage;
 use url::Url;
 
 #[cfg(any(target_os = "android", test))]
@@ -342,12 +342,12 @@ pub(crate) async fn probe(mode: &SessionMode) -> Reach {
             let reached = match parse_target(server_url) {
                 Err(e) => Err(e),
                 Ok(Dial::Quic { key, addrs }) => {
-                    tokio::time::timeout(PROBE_TIMEOUT, probe_quic(&key, &addrs))
+                    gromi_rt::time::timeout(PROBE_TIMEOUT, probe_quic(&key, &addrs))
                         .await
                         .unwrap_or_else(|_| Err("no answer".into()))
                 }
                 Ok(Dial::Socket { url, .. }) => {
-                    tokio::time::timeout(PROBE_TIMEOUT, probe_tcp(&url))
+                    gromi_rt::time::timeout(PROBE_TIMEOUT, probe_tcp(&url))
                         .await
                         .unwrap_or_else(|_| Err("no answer".into()))
                 }
@@ -368,7 +368,7 @@ async fn probe_quic(key: &str, addrs: &[String]) -> Result<(), String> {
         .collect();
     let coordination = crate::quic::coordination_from(&addrs);
     let (_, guard) = crate::quic::dial(endpoint_id, &addrs, &coordination).await?;
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(1), guard.shutdown()).await;
+    let _ = gromi_rt::time::timeout(std::time::Duration::from_secs(1), guard.shutdown()).await;
     Ok(())
 }
 
@@ -485,9 +485,6 @@ async fn resolve_host(
         .map_err(|_| ())
 }
 
-type Ws =
-    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
-
 /// Long enough for a hole punch through a relay; a LAN answer takes a moment.
 const QUIC_ATTEMPT: std::time::Duration = std::time::Duration::from_secs(15);
 
@@ -501,7 +498,7 @@ async fn dial_quic(key: &str, addrs: &[String]) -> Result<(Socket, bool), String
         .collect();
     let coordination = crate::quic::coordination_from(&addrs);
     let (io, guard) = crate::quic::dial(endpoint_id, &addrs, &coordination).await?;
-    let (ws, _) = tokio_tungstenite::client_async(QUIC_HANDSHAKE_URL, io)
+    let ws = ws::client(QUIC_HANDSHAKE_URL, io)
         .await
         .map_err(|e| format!("websocket over quic: {e}"))?;
     let relayed = guard.relayed();
@@ -610,9 +607,12 @@ async fn run(
                                 guard.relayed()
                             )
                         });
-                        if tokio::time::timeout(std::time::Duration::from_secs(1), guard.shutdown())
-                            .await
-                            .is_err()
+                        if gromi_rt::time::timeout(
+                            std::time::Duration::from_secs(1),
+                            guard.shutdown(),
+                        )
+                        .await
+                        .is_err()
                         {
                             tracing::warn!("gateway QUIC endpoint shutdown timed out");
                         }
@@ -640,11 +640,11 @@ async fn run(
         }
         publish(&mut state, link);
         tracing::warn!(%reason, "gateway lost; reconnecting in place");
-        let until = tokio::time::Instant::now() + reconnect_delay(retry);
+        let until = gromi_rt::time::Instant::now() + reconnect_delay(retry);
         loop {
             tokio::select! {
                 _ = shutdown.wait_for(|requested| *requested) => return Ok(()),
-                _ = tokio::time::sleep_until(until) => break,
+                _ = gromi_rt::time::sleep_until(until) => break,
                 // Someone is looking at the screen again: the wait has no one left to spare.
                 _ = resumes.next() => break,
                 command = rx.recv() => {
@@ -696,14 +696,14 @@ async fn connect_gateway(dial: &Dial) -> Result<(Socket, Transport, String), Str
             origin,
             transport,
         } => {
-            let (ws, _) = tokio::time::timeout(QUIC_ATTEMPT, tokio_tungstenite::connect_async(url))
+            let ws = gromi_rt::time::timeout(QUIC_ATTEMPT, ws::connect(url))
                 .await
                 .map_err(|_| "gateway connection timed out".to_string())?
                 .map_err(|e| format!("connect failed: {e}"))?;
             Ok((Socket::Tcp(Box::new(ws)), *transport, origin.clone()))
         }
         Dial::Quic { key, addrs } => {
-            let (socket, relayed) = tokio::time::timeout(QUIC_ATTEMPT, dial_quic(key, addrs))
+            let (socket, relayed) = gromi_rt::time::timeout(QUIC_ATTEMPT, dial_quic(key, addrs))
                 .await
                 .map_err(|_| format!("no answer from the host within {QUIC_ATTEMPT:?}"))??;
             Ok((
@@ -741,9 +741,9 @@ fn apply_host_update(s: &mut AppState, update: gromi_gateway_common::host::HostU
 }
 
 enum Socket {
-    Tcp(Box<Ws>),
+    Tcp(Box<ws::Socket>),
     Quic(
-        Box<tokio_tungstenite::WebSocketStream<crate::quic::GatewayIo>>,
+        Box<ws::Socket<crate::quic::GatewayIo>>,
         crate::quic::ConnectionGuard,
     ),
 }
@@ -768,14 +768,18 @@ impl Drop for SessionWatchdog {
 }
 
 async fn run_session<S>(
-    ws_stream: tokio_tungstenite::WebSocketStream<S>,
+    ws_stream: S,
     params: SessionParams,
     origin: String,
     mut state: Store<AppState>,
     links: Links<'_>,
 ) -> Result<(), String>
 where
-    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+    S: futures_util::Stream<Item = Result<WsMessage, ws::Error>>
+        + futures_util::Sink<WsMessage, Error = ws::Error>
+        + Unpin
+        + Send
+        + 'static,
 {
     let Links {
         link,
@@ -794,7 +798,7 @@ where
             close_gateway_socket(&mut ws_tx, &mut ws_rx).await;
             return Ok(());
         }
-        nonce = tokio::time::timeout(crate::protocol::GATEWAY_HEARTBEAT_TIMEOUT, async {
+        nonce = gromi_rt::time::timeout(crate::protocol::GATEWAY_HEARTBEAT_TIMEOUT, async {
         loop {
             let Some(frame) = ws_rx.next().await else {
                 return Err("server closed before Hello".into());
@@ -875,10 +879,10 @@ where
     gateway_diagnostic(format_args!("entering session loop"));
     let watch = Arc::new(ArmWatch::default());
     let _dog = SessionWatchdog(watchdog(watch.clone(), "session".into()));
-    let mut media_tick = tokio::time::interval(MEDIA_TICK);
-    let mut heartbeat = tokio::time::interval(crate::protocol::GATEWAY_HEARTBEAT_INTERVAL);
-    let mut host_route_tick = tokio::time::interval(std::time::Duration::from_secs(5));
-    let mut last_received = tokio::time::Instant::now();
+    let mut media_tick = gromi_rt::time::interval(MEDIA_TICK);
+    let mut heartbeat = gromi_rt::time::interval(crate::protocol::GATEWAY_HEARTBEAT_INTERVAL);
+    let mut host_route_tick = gromi_rt::time::interval(std::time::Duration::from_secs(5));
+    let mut last_received = gromi_rt::time::Instant::now();
     let mut sent = sent::SentLately::default();
     let media_updates = state.peek().emoji_images.updates();
     loop {
@@ -899,7 +903,7 @@ where
                 close_gateway_socket(&mut ws_tx, &mut ws_rx).await;
                 break;
             }
-            _ = heartbeat.tick(), if !cfg!(target_os = "android") => {
+            _ = heartbeat.tick(), if ws::PINGS && !cfg!(target_os = "android") => {
                 if last_received.elapsed() >= crate::protocol::GATEWAY_HEARTBEAT_TIMEOUT {
                     return Err("the host stopped answering heartbeat probes".into());
                 }
@@ -933,7 +937,7 @@ where
                 gateway_diagnostic(format_args!("outbound op={} bytes={}", op_of(&json), json.len()));
                 watch.begin(format!("send {}", op_of(&json)));
                 let operation = op_of(&json).to_string();
-                sent.note(&operation, std::time::Instant::now());
+                sent.note(&operation, gromi_rt::clock::Instant::now());
                 gateway_send(&mut ws_tx, &mut ws_rx, WsMessage::Text(json), &operation).await?;
             }
             _ = media_tick.tick() => {
@@ -953,7 +957,7 @@ where
             inbound = ws_rx.next() => {
                 let Some(frame) = inbound else { break };
                 let frame = frame.map_err(|e| format!("recv: {e}"))?;
-                last_received = tokio::time::Instant::now();
+                last_received = gromi_rt::time::Instant::now();
                 let text = match frame {
                     WsMessage::Text(t) => t.to_string(),
                     WsMessage::Ping(payload) => {
@@ -981,7 +985,7 @@ where
                 };
                 let parsed = match parsed {
                     ServerMessage::Error { message } => {
-                        let mut lately = sent.summary(std::time::Instant::now());
+                        let mut lately = sent.summary(gromi_rt::clock::Instant::now());
                         if !lately.is_empty() {
                             let s = state.peek();
                             // A count that climbs between two refusals is a session that keeps being lost.
@@ -1010,10 +1014,9 @@ where
 
 async fn gateway_ready<R>(rx: &mut R) -> Result<ServerMessage, String>
 where
-    R: futures_util::Stream<Item = Result<WsMessage, tokio_tungstenite::tungstenite::Error>>
-        + Unpin,
+    R: futures_util::Stream<Item = Result<WsMessage, ws::Error>> + Unpin,
 {
-    tokio::time::timeout(crate::protocol::GATEWAY_HEARTBEAT_TIMEOUT, async {
+    gromi_rt::time::timeout(crate::protocol::GATEWAY_HEARTBEAT_TIMEOUT, async {
         while let Some(frame) = rx.next().await {
             match frame.map_err(|e| format!("recv: {e}"))? {
                 WsMessage::Text(text) => {
@@ -1044,8 +1047,7 @@ async fn close_gateway_socket<T, R>(tx: &mut T, rx: &mut R)
 where
     T: futures_util::Sink<WsMessage> + Unpin,
     T::Error: std::fmt::Display,
-    R: futures_util::Stream<Item = Result<WsMessage, tokio_tungstenite::tungstenite::Error>>
-        + Unpin,
+    R: futures_util::Stream<Item = Result<WsMessage, ws::Error>> + Unpin,
 {
     let close = async {
         if let Err(error) = tx.send(WsMessage::Close(None)).await {
@@ -1058,7 +1060,7 @@ where
             }
         }
     };
-    if tokio::time::timeout(std::time::Duration::from_secs(2), close)
+    if gromi_rt::time::timeout(std::time::Duration::from_secs(2), close)
         .await
         .is_err()
     {
@@ -1163,8 +1165,12 @@ mod graceful_shutdown_tests {
     #[tokio::test]
     async fn gateway_admission_preserves_the_rejection_before_peer_shutdown() {
         let (client, server) = tokio::io::duplex(4096);
-        let mut client = WebSocketStream::from_raw_socket(client, Role::Client, None).await;
-        let mut server = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
+        let mut client = gromi_rt::ws::Socket::from(
+            WebSocketStream::from_raw_socket(client, Role::Client, None).await,
+        );
+        let mut server = gromi_rt::ws::Socket::from(
+            WebSocketStream::from_raw_socket(server, Role::Server, None).await,
+        );
         let refusal = ServerMessage::Error {
             message: "identify rejected: wrong origin".into(),
         };
@@ -1208,8 +1214,8 @@ mod graceful_shutdown_tests {
         };
         let frames = [
             WsMessage::Text(serde_json::to_string(&refusal).unwrap()),
-            WsMessage::Close(Some(tokio_tungstenite::tungstenite::protocol::CloseFrame {
-                code: tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode::Policy,
+            WsMessage::Close(Some(gromi_rt::ws::CloseFrame {
+                code: 1008,
                 reason: "server restarting".into(),
             })),
         ];
@@ -1247,7 +1253,7 @@ mod graceful_shutdown_tests {
             Err::<(), _>("IO error: sending stopped by peer: error 0")
         }));
         let mut inbound = futures_util::stream::pending();
-        let error = tokio::time::timeout(
+        let error = gromi_rt::time::timeout(
             std::time::Duration::from_secs(1),
             gateway_send(
                 &mut sink,
@@ -1269,9 +1275,11 @@ mod graceful_shutdown_tests {
     /// Accepts one session, admits it, then drops it.
     async fn admit_once_then_drop(listener: tokio::net::TcpListener) {
         let (socket, _) = listener.accept().await.expect("accept");
-        let mut ws = tokio_tungstenite::accept_async(socket)
-            .await
-            .expect("upgrade");
+        let mut ws = ws::Socket::from(
+            tokio_tungstenite::accept_async(socket)
+                .await
+                .expect("upgrade"),
+        );
         let hello = ServerMessage::Hello {
             nonce: "nonce".into(),
             gromi: true,
@@ -1334,13 +1342,13 @@ mod graceful_shutdown_tests {
             std::future::poll_fn(|cx| dom.in_scope(ScopeId::ROOT, || running.as_mut().poll(cx)));
         let quit = async {
             if let Some(after) = quit_after {
-                tokio::time::sleep(after).await;
+                gromi_rt::time::sleep(after).await;
                 shutdown_tx.send_replace(true);
             }
         };
         // Windows takes about two seconds to refuse a closed loopback port.
         let limit = if quit_after.is_some() { 1 } else { 15 };
-        let (outcome, ()) = tokio::time::timeout(std::time::Duration::from_secs(limit), async {
+        let (outcome, ()) = gromi_rt::time::timeout(std::time::Duration::from_secs(limit), async {
             tokio::join!(session, quit)
         })
         .await
@@ -1371,8 +1379,12 @@ mod graceful_shutdown_tests {
     #[tokio::test]
     async fn closing_gateway_sends_a_close_frame_and_waits_for_the_peer() {
         let (client, server) = tokio::io::duplex(4096);
-        let client = WebSocketStream::from_raw_socket(client, Role::Client, None).await;
-        let mut server = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
+        let client = gromi_rt::ws::Socket::from(
+            WebSocketStream::from_raw_socket(client, Role::Client, None).await,
+        );
+        let mut server = gromi_rt::ws::Socket::from(
+            WebSocketStream::from_raw_socket(server, Role::Server, None).await,
+        );
         let (mut tx, mut rx) = client.split();
         let peer = async {
             assert!(matches!(
@@ -1381,7 +1393,7 @@ mod graceful_shutdown_tests {
             ));
             server.flush().await.expect("close acknowledgement");
         };
-        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        gromi_rt::time::timeout(std::time::Duration::from_secs(3), async {
             tokio::join!(close_gateway_socket(&mut tx, &mut rx), peer);
         })
         .await
@@ -1391,9 +1403,11 @@ mod graceful_shutdown_tests {
     #[tokio::test]
     async fn an_unresponsive_gateway_cannot_block_exit_forever() {
         let (client, _server) = tokio::io::duplex(4096);
-        let client = WebSocketStream::from_raw_socket(client, Role::Client, None).await;
+        let client = gromi_rt::ws::Socket::from(
+            WebSocketStream::from_raw_socket(client, Role::Client, None).await,
+        );
         let (mut tx, mut rx) = client.split();
-        tokio::time::timeout(
+        gromi_rt::time::timeout(
             std::time::Duration::from_secs(3),
             close_gateway_socket(&mut tx, &mut rx),
         )
@@ -1411,13 +1425,12 @@ async fn gateway_send<S, R>(
 where
     S: futures_util::Sink<WsMessage> + Unpin,
     S::Error: std::fmt::Display,
-    R: futures_util::Stream<Item = Result<WsMessage, tokio_tungstenite::tungstenite::Error>>
-        + Unpin,
+    R: futures_util::Stream<Item = Result<WsMessage, ws::Error>> + Unpin,
 {
     let bytes = frame.len();
-    let started = std::time::Instant::now();
+    let started = gromi_rt::clock::Instant::now();
     gateway_diagnostic(format_args!("send begin op={operation} bytes={bytes}"));
-    let result = tokio::time::timeout(
+    let result = gromi_rt::time::timeout(
         crate::protocol::GATEWAY_HEARTBEAT_INTERVAL,
         sink.send(frame),
     )
@@ -1433,7 +1446,7 @@ where
     ));
     if let Err(error) = result {
         // A peer may have sent its refusal just before stopping our writes.
-        let peer_reason = tokio::time::timeout(std::time::Duration::from_millis(300), async {
+        let peer_reason = gromi_rt::time::timeout(std::time::Duration::from_millis(300), async {
             while let Some(Ok(frame)) = rx.next().await {
                 match frame {
                     WsMessage::Text(text) => {
@@ -1574,7 +1587,7 @@ const MEDIA_RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(8)
 const MEDIA_TICK: std::time::Duration = std::time::Duration::from_secs(3);
 
 pub(crate) fn resolve_media(s: &mut AppState, tx: &UnboundedSender<ClientMessage>) {
-    let now = std::time::Instant::now();
+    let now = gromi_rt::clock::Instant::now();
     // Android can leave the guild rail hidden for the entire server session.
     for image in s
         .guilds
@@ -2179,7 +2192,7 @@ pub(crate) fn apply(
             s.typing
                 .entry(channel_id)
                 .or_default()
-                .insert(user_pubkey, (username, std::time::Instant::now()));
+                .insert(user_pubkey, (username, gromi_rt::clock::Instant::now()));
         }
         ServerMessage::DefaultGuild { guild_id } => {
             s.default_guild = guild_id;
@@ -2334,7 +2347,7 @@ pub(crate) fn apply(
                 .map(|x| x.name.clone());
             if let Some(name) = name {
                 s.recent_sounds
-                    .insert(user_pubkey, (name, std::time::Instant::now()));
+                    .insert(user_pubkey, (name, gromi_rt::clock::Instant::now()));
             }
         }
         ServerMessage::ImagePreviews { blobs } => {
@@ -2938,7 +2951,7 @@ mod tests {
         let (tx, mut rx) = unbounded_channel();
         resolve_media(&mut state, &tx);
         let Some(ClientMessage::FetchEmoji { mut images }) =
-            tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
+            gromi_rt::time::timeout(std::time::Duration::from_secs(2), rx.recv())
                 .await
                 .unwrap()
         else {
@@ -2989,12 +3002,12 @@ mod tests {
             address.clone(),
         );
         dom.rebuild_checked();
-        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        gromi_rt::time::timeout(std::time::Duration::from_secs(2), async {
             loop {
                 if crate::emoji::load_cached(&address).as_deref() == Some(DATA) {
                     break;
                 }
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                gromi_rt::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         })
         .await
@@ -3906,7 +3919,7 @@ mod tests {
         );
         assert!(s.media_src(&format!("media:{address}")).is_none());
         resolve_media(&mut s, &tx);
-        match tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv()).await {
+        match gromi_rt::time::timeout(std::time::Duration::from_secs(2), rx.recv()).await {
             Ok(Some(ClientMessage::FetchEmoji { images })) => {
                 assert_eq!(images, std::slice::from_ref(&address))
             }
@@ -3917,12 +3930,12 @@ mod tests {
 
         s.emoji_requested.insert(
             address.clone(),
-            std::time::Instant::now() - MEDIA_RETRY_AFTER * 2,
+            gromi_rt::clock::Instant::now() - MEDIA_RETRY_AFTER * 2,
         );
         resolve_media(&mut s, &tx);
         assert!(
             matches!(
-                tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv()).await,
+                gromi_rt::time::timeout(std::time::Duration::from_secs(2), rx.recv()).await,
                 Ok(Some(ClientMessage::FetchEmoji { .. }))
             ),
             "an old unanswered request is repeated"

@@ -2,8 +2,8 @@
 //! encrypted to ourselves, since who we talk to and when we read is no relay's
 //! business. No Gromi server ever holds them.
 
+use gromi_rt::clock::Instant;
 use std::collections::BTreeMap;
-use std::time::Instant;
 
 use secp256k1::SecretKey;
 use serde::{Deserialize, Serialize};

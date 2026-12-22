@@ -270,7 +270,7 @@ impl Account {
                 tokio::task::yield_now().await;
             }
         };
-        let _ = tokio::time::timeout(STOP_PATIENCE, gone).await;
+        let _ = gromi_rt::time::timeout(STOP_PATIENCE, gone).await;
         let left = service_task::running_owned(owner);
         drop(self.nostr);
         drop(self.bookmarks);

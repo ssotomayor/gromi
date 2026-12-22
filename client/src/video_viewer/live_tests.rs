@@ -42,10 +42,10 @@ async fn until<T>(
             if let Some(value) = found(&state.read()) {
                 return value;
             }
-            let _ = tokio::time::timeout(Duration::from_millis(200), changes.changed()).await;
+            let _ = gromi_rt::time::timeout(Duration::from_millis(200), changes.changed()).await;
         }
     };
-    tokio::time::timeout(PATIENCE, wait)
+    gromi_rt::time::timeout(PATIENCE, wait)
         .await
         .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
 }
@@ -53,10 +53,10 @@ async fn until<T>(
 async fn eventually(what: &str, mut done: impl FnMut() -> bool) {
     let wait = async {
         while !done() {
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            gromi_rt::time::sleep(Duration::from_millis(100)).await;
         }
     };
-    tokio::time::timeout(PATIENCE, wait)
+    gromi_rt::time::timeout(PATIENCE, wait)
         .await
         .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
 }
@@ -223,7 +223,7 @@ impl Sender {
         let feeding = Arc::new(AtomicBool::new(true));
         let on = feeding.clone();
         let feeder = tokio::spawn(async move {
-            let mut tick = tokio::time::interval(Duration::from_millis(33));
+            let mut tick = gromi_rt::time::interval(Duration::from_millis(33));
             let mut at = 0i64;
             loop {
                 tick.tick().await;
@@ -356,7 +356,7 @@ fn a_camera_reaches_another_sessions_surface_encrypted_and_stops_with_it() {
         })
         .await;
         let stopped_at = seen(&surface).frames;
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        gromi_rt::time::sleep(Duration::from_secs(2)).await;
         assert_eq!(
             seen(&surface).frames,
             stopped_at,
@@ -435,7 +435,7 @@ fn a_frozen_screen_is_resubscribed_and_resumes() {
                             ..Default::default()
                         })
                         .await;
-                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    gromi_rt::time::sleep(Duration::from_secs(2)).await;
                 }
             })
         };
@@ -456,7 +456,7 @@ fn a_frozen_screen_is_resubscribed_and_resumes() {
         .await;
 
         screen.feeding.store(false, Ordering::Relaxed);
-        let started = std::time::Instant::now();
+        let started = gromi_rt::clock::Instant::now();
         eventually("Bob to resubscribe the frozen screen", || {
             bob.session
                 .viewer()

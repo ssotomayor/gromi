@@ -682,9 +682,9 @@ mod tests {
         )
         .expect("capture starts");
 
-        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        gromi_rt::time::sleep(std::time::Duration::from_secs(3)).await;
         drop(cap);
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        gromi_rt::time::sleep(std::time::Duration::from_millis(500)).await;
         let n = count.load(Ordering::Relaxed);
         eprintln!("--- frames through the encoder handoff: {n} ---");
         assert!(n > 0, "no frames captured — the test proved nothing");
