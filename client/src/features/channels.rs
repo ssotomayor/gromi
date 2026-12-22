@@ -415,9 +415,9 @@ pub(super) fn ChannelsColumn(
                                         DividerLabel { name: ch.name.clone(), style: ch.divider, guild_id: ch.guild_id }
                                         if ch.access.is_some() {
                                             span {
-                                                class: "text-[10px] text-[var(--text-dim)]",
+                                                class: "inline-flex shrink-0 text-[var(--text-dim)]",
                                                 title: crate::i18n::text("Hidden from everyone but the roles and people allowed", &[]),
-                                                "🔒"
+                                                dangerous_inner_html: super::icons::CHANNEL_LOCK,
                                             }
                                         }
                                     }
@@ -555,7 +555,11 @@ pub(super) fn ChannelsColumn(
                                             span { class: "text-[10px] text-[var(--text-dim)]", title: crate::i18n::text("Muted", &[]), "🔕" }
                                         }
                                         if ch.read_only {
-                                            span { class: "text-[10px] text-[var(--text-dim)]", title: crate::i18n::text("Read-only", &[]), "🔒" }
+                                            span {
+                                                class: "inline-flex shrink-0 text-[var(--text-dim)]",
+                                                title: crate::i18n::text("Read-only", &[]),
+                                                dangerous_inner_html: super::icons::CHANNEL_LOCK,
+                                            }
                                         }
                                     }
                                 }
@@ -1075,15 +1079,15 @@ fn VoiceChannelRow(
                 }
                 if channel.is_hidden() {
                     span {
-                        class: "text-[10px] text-[var(--text-dim)]",
+                        class: "inline-flex shrink-0 text-[var(--text-dim)]",
                         title: crate::i18n::text("Hidden from everyone but the roles and people allowed", &[]),
-                        "🔒"
+                        dangerous_inner_html: super::icons::CHANNEL_LOCK,
                     }
                 } else if channel.access.is_some() {
                     span {
-                        class: "text-[10px] text-[var(--text-dim)]",
+                        class: "inline-flex shrink-0 text-[var(--text-dim)]",
                         title: crate::i18n::text("Everyone sees who is inside; only the roles, people or rank it names can join", &[]),
-                        "🔐"
+                        dangerous_inner_html: super::icons::CHANNEL_LOCK_KEY,
                     }
                 }
             }
