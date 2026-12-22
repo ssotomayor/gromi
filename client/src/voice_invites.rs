@@ -169,7 +169,7 @@ pub(crate) fn invitation(
 #[derive(Debug, PartialEq)]
 pub(crate) enum InviteRoute {
     Current,
-    Switch(crate::known_servers::KnownServer),
+    Switch(Box<KnownServer>),
     Unavailable,
 }
 
@@ -211,17 +211,15 @@ pub(crate) fn invite_route(
         };
     }
     if let Some(target) = target {
-        return InviteRoute::Switch(target.clone());
+        return InviteRoute::Switch(Box::new(target.clone()));
     }
     if let Some(address) = &invite.server
         && (crate::protocol::parse_quic_share(address).is_some()
             || url::Url::parse(address).is_ok_and(|url| matches!(url.scheme(), "ws" | "wss")))
     {
-        return InviteRoute::Switch(crate::known_servers::KnownServer::new(
-            SessionMode::Remote {
-                server_url: address.clone(),
-            },
-        ));
+        return InviteRoute::Switch(Box::new(KnownServer::new(SessionMode::Remote {
+            server_url: address.clone(),
+        })));
     }
     InviteRoute::Unavailable
 }
@@ -288,7 +286,7 @@ pub(crate) fn follow(
     };
     match route {
         InviteRoute::Current => Ok(Follow::Join(state.write().follow_voice_invite(pending))),
-        InviteRoute::Switch(server) => Ok(Follow::Switch(server, pending)),
+        InviteRoute::Switch(server) => Ok(Follow::Switch(*server, pending)),
         InviteRoute::Unavailable => Err(crate::i18n::text(
             "Server connection details are missing from this invitation.",
             &[],
@@ -615,7 +613,7 @@ pub(crate) mod tests {
                 std::slice::from_ref(&target),
                 &link(&channel)
             ),
-            InviteRoute::Switch(target)
+            InviteRoute::Switch(Box::new(target))
         );
         assert!(state.voice_invite_on_ready.is_none());
         let mut invite = link(&channel);
@@ -626,11 +624,9 @@ pub(crate) mod tests {
             invite.server = Some(address.into());
             assert_eq!(
                 invite_route(&state, Some(&current), &[], &invite),
-                InviteRoute::Switch(crate::known_servers::KnownServer::new(
-                    SessionMode::Remote {
-                        server_url: address.into(),
-                    }
-                ))
+                InviteRoute::Switch(Box::new(KnownServer::new(SessionMode::Remote {
+                    server_url: address.into(),
+                })))
             );
         }
     }
@@ -813,7 +809,7 @@ pub(crate) mod tests {
         server.guilds.push(guild);
         assert_eq!(
             invite_route(&state, None, std::slice::from_ref(&server), &invite),
-            InviteRoute::Switch(server)
+            InviteRoute::Switch(Box::new(server))
         );
         let mut pending = crate::state::PendingVoiceInvite {
             guild_id: invite.guild_id,

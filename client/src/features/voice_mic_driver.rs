@@ -65,6 +65,7 @@ impl Recording {
         let (tx, rx) = crate::audio_queue::channel();
         let (fault_tx, faults) = unbounded_channel();
         let mic = MicCapture::start(
+            CaptureOwner::Calibration,
             tx,
             state,
             Arc::new(AtomicBool::new(false)),

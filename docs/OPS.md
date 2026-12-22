@@ -59,6 +59,8 @@ when it exists; a misspelt key or table is refused at start. `LIVEKIT_PORT` is a
 
 | Var | Default | Meaning |
 |---|---|---|
+| Rendezvous admission (fixed) | 1,024 HTTP connections, 32 per IPv4 or IPv6 /64 | 10 s header deadline. Each origin gets 30 requests/min each for `/discover`, `/config`, `/resolve` and 10/min for `/control`. Each budget tracks up to 8,192 origins. Upgraded control sockets keep their slot. |
+| iroh relay (fixed) | 512 connections | 2 MiB/s per sender, 4 MiB burst |
 | `GROMI_RENDEZVOUS_ADDR` | `0.0.0.0:7700` | HTTP bind: `/control`, `/discover`, `/resolve`, `/config`, `/voice-token`, `/voice-evict` |
 | `GROMI_RENDEZVOUS_DATA_DIR` | `./rendezvous-data` | name reservations, `reservations.db` (SQLite) |
 | `GROMI_RENDEZVOUS_PUBLIC_HOSTS` | — | comma-separated host names (or URLs) hosts dial this rendezvous by; loopback and interface addresses always count. A host's ownership signature names the host it dialled, and one naming anything else is refused, so a rendezvous reached by DNS name refuses every named host until this lists it. Compose fills it from `PUBLIC_HOST` |

@@ -1312,7 +1312,7 @@ pub(crate) fn rail(
     for (key, probe) in probes {
         let shown = match probe {
             Probe::Checking => ServerReach::Checking,
-            Probe::Done(Reach::Up { .. }) => ServerReach::Up,
+            Probe::Done(Reach::Up { .. } | Reach::Direct) => ServerReach::Up,
             Probe::Done(Reach::Local) => ServerReach::Local,
             Probe::Done(Reach::Down(why)) => {
                 down_reason.insert(key.clone(), why.clone());

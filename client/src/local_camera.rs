@@ -34,9 +34,14 @@ pub enum CameraEvent {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct LocalCamera(CameraPhase);
+pub struct LocalCamera(CameraPhase, u64);
 
 impl LocalCamera {
+    #[cfg(any(target_os = "windows", target_os = "android"))]
+    pub(crate) fn request(&self) -> Option<u64> {
+        self.wanted().then_some(self.1)
+    }
+
     #[cfg(test)]
     pub fn phase(&self) -> CameraPhase {
         self.0
@@ -84,6 +89,9 @@ impl LocalCamera {
             (CameraEvent::Released, _) => Off,
             (_, phase) => phase,
         };
+        if !matches!(before, CameraPhase::Starting | CameraPhase::On) && self.wanted() {
+            self.1 = self.1.wrapping_add(1);
+        }
         CameraFollowup {
             changed: self.0 != before,
             server,
@@ -143,7 +151,7 @@ mod tests {
             (E::Released, Starting, Off, None),
         ];
         for &(event, from, to, server) in cases {
-            let mut camera = LocalCamera(from);
+            let mut camera = LocalCamera(from, 0);
             let followup = camera.on(event);
             assert_eq!(camera.phase(), to, "{from:?} + {event:?}");
             assert_eq!(followup.changed, from != to, "{from:?} + {event:?}");
@@ -154,7 +162,7 @@ mod tests {
             );
         }
         for from in all {
-            let camera = LocalCamera(from);
+            let camera = LocalCamera(from, 0);
             assert!(!(camera.is_on() && camera.is_starting()));
             assert_eq!(camera.wanted(), camera.is_on() || camera.is_starting());
         }

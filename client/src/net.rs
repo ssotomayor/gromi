@@ -203,7 +203,7 @@ async fn resolve_session(
     identity: crate::identity::Identity,
     state: &mut Store<AppState>,
 ) -> Result<(Dial, Option<HostHandle>), String> {
-    match mode {
+    match mode.clone() {
         SessionMode::Remote { server_url } => Ok((parse_target(&server_url)?, None)),
         #[cfg(not(feature = "selfhost"))]
         SessionMode::SelfHost { .. } => {
@@ -253,9 +253,17 @@ async fn resolve_session(
             state.write().rendezvous_url = Some(base.to_string());
             let code = code.trim();
             let typed = crate::protocol::rendezvous::join_code(code);
-            let Some(entry) = resolve_host(&with_scheme, typed.as_deref().unwrap_or(code)).await
-            else {
-                return Err(format!("no host answers to '{code}' at {base}"));
+            let entry = match resolve_host(&with_scheme, typed.as_deref().unwrap_or(code)).await {
+                Ok(Some(entry)) => entry,
+                Ok(None) => return Err(format!("no host answers to '{code}' at {base}")),
+                Err(()) => {
+                    let (key, addrs) = saved_route(&mode).ok_or_else(|| {
+                        format!("{base} is unavailable and there is no saved route for {code}")
+                    })?;
+                    state.write().resolved_share =
+                        Some(crate::protocol::format_quic_share(&key, &addrs));
+                    return Ok((Dial::Quic { key, addrs }, None));
+                }
             };
             let Some(key) = entry.transport_key else {
                 return Err("that host offers no encrypted path; it needs a newer Gromi".into());
@@ -291,6 +299,7 @@ pub(crate) enum Reach {
     Up {
         name: Option<String>,
     },
+    Direct,
     Down(String),
     /// Runs on this machine, so there is nothing to ask until it is launched.
     Local,
@@ -311,11 +320,22 @@ pub(crate) async fn probe(mode: &SessionMode) -> Reach {
             let base = rendezvous_url.trim().trim_end_matches('/');
             let typed = crate::protocol::rendezvous::join_code(code);
             match resolve_host(&ws_scheme(base), typed.as_deref().unwrap_or(code.trim())).await {
-                None => Reach::Down(format!("{base} does not list {code} right now")),
-                Some(entry) if entry.transport_key.is_none() => {
+                Err(()) => {
+                    if let Some((key, addrs)) = saved_route(mode)
+                        && matches!(
+                            tokio::time::timeout(PROBE_TIMEOUT, probe_quic(&key, &addrs)).await,
+                            Ok(Ok(()))
+                        )
+                    {
+                        return Reach::Direct;
+                    }
+                    Reach::Down(format!("{base} unavailable, no direct answer"))
+                }
+                Ok(None) => Reach::Down(format!("{base} does not list {code} right now")),
+                Ok(Some(entry)) if entry.transport_key.is_none() => {
                     Reach::Down("it needs a newer Gromi".into())
                 }
-                Some(entry) => Reach::Up { name: entry.name },
+                Ok(Some(entry)) => Reach::Up { name: entry.name },
             }
         }
         SessionMode::Remote { server_url } => {
@@ -376,6 +396,8 @@ pub(crate) async fn find_code(rendezvous: &[String], code: &str) -> Option<Strin
             let base = base.trim().trim_end_matches('/');
             resolve_host(&ws_scheme(base), code)
                 .await
+                .ok()
+                .flatten()
                 .map(|_| base.to_string())
         })
         .collect();
@@ -418,10 +440,26 @@ pub(crate) async fn lookup_code(base: &str, code: &str) -> crate::server_lookup:
     }
 }
 
+fn saved_route(mode: &SessionMode) -> Option<(String, Vec<String>)> {
+    let id = crate::known_servers::server_key(mode);
+    let saved = crate::known_servers::load()
+        .into_iter()
+        .find(|s| s.key() == id)?;
+    direct_route(saved.resolved_share.as_deref()?)
+}
+
+fn direct_route(raw: &str) -> Option<(String, Vec<String>)> {
+    let mut share = crate::protocol::parse_quic_share(raw)?;
+    share
+        .addrs
+        .retain(|a| a.parse::<std::net::SocketAddr>().is_ok());
+    (!share.addrs.is_empty()).then_some((share.key, share.addrs))
+}
+
 async fn resolve_host(
     ws_base: &str,
     code: &str,
-) -> Option<crate::protocol::rendezvous::DiscoverEntry> {
+) -> Result<Option<crate::protocol::rendezvous::DiscoverEntry>, ()> {
     let http_base = if let Some(rest) = ws_base.strip_prefix("wss://") {
         format!("https://{rest}")
     } else if let Some(rest) = ws_base.strip_prefix("ws://") {
@@ -429,17 +467,22 @@ async fn resolve_host(
     } else {
         ws_base.to_string()
     };
-    reqwest::Client::new()
+    let response = reqwest::Client::new()
         .get(format!("{http_base}/resolve/{code}"))
         .timeout(std::time::Duration::from_secs(5))
         .send()
         .await
-        .ok()?
+        .map_err(|_| ())?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    response
         .error_for_status()
-        .ok()?
-        .json::<crate::protocol::rendezvous::DiscoverEntry>()
+        .map_err(|_| ())?
+        .json()
         .await
-        .ok()
+        .map(Some)
+        .map_err(|_| ())
 }
 
 /// Long enough for a hole punch through a relay; a LAN answer takes a moment.
@@ -470,8 +513,9 @@ async fn run(
     voice_tx: &UnboundedSender<VoiceCmd>,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) -> Result<(), String> {
-    let (dial, mut host_handle) =
+    let (initial, mut host_handle) =
         resolve_session(params.mode.clone(), params.identity.clone(), &mut state).await?;
+    let mut dial: Result<Dial, String> = Ok(initial);
     let mut host_updates = host_handle.as_mut().and_then(HostHandle::take_updates);
     let host_monitor = host_handle
         .as_ref()
@@ -481,8 +525,12 @@ async fn run(
     loop {
         publish(&mut state, link);
         let connected = 'dial: loop {
+            let dial = match &dial {
+                Ok(dial) => dial,
+                Err(error) => break 'dial Err(error.clone()),
+            };
             let began = wake::now();
-            let attempt = connect_gateway(&dial);
+            let attempt = connect_gateway(dial);
             tokio::pin!(attempt);
             loop {
                 tokio::select! {
@@ -516,7 +564,7 @@ async fn run(
                 };
                 match socket {
                     Socket::Tcp(ws) => {
-                        if let Dial::Socket { url, .. } = &dial {
+                        if let Ok(Dial::Socket { url, .. }) = &dial {
                             state.write().sfu_tunnel_url = Some(crate::sfu_tunnel::direct_url(url));
                         }
                         let outcome = run_session(*ws, params.clone(), origin, state, links).await;
@@ -615,6 +663,13 @@ async fn run(
                     None => host_updates = None,
                 }
             }
+        }
+        if matches!(params.mode, SessionMode::ByCode { .. }) {
+            let resolved = tokio::select! {
+                _ = shutdown.wait_for(|requested| *requested) => return Ok(()),
+                result = resolve_session(params.mode.clone(), params.identity.clone(), &mut state) => result,
+            };
+            dial = resolved.map(|(dial, _)| dial);
         }
         while rx.try_recv().is_ok() {}
         link = link.step(Event::Waited);
@@ -3734,6 +3789,60 @@ mod tests {
 
     fn share(addrs: &str) -> String {
         format!("quic://{}@{addrs}", "ab".repeat(32))
+    }
+
+    #[tokio::test]
+    async fn missing_codes_are_distinct_from_an_unavailable_directory() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("ws://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for status in ["404 Not Found", "503 Service Unavailable"] {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = [0; 1024];
+                let _ = stream.read(&mut request).await.unwrap();
+                let response =
+                    format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                stream.write_all(response.as_bytes()).await.unwrap();
+                stream.shutdown().await.unwrap();
+            }
+        });
+        assert!(matches!(resolve_host(&base, "house").await, Ok(None)));
+        assert!(resolve_host(&base, "house").await.is_err());
+        server.await.unwrap();
+    }
+
+    #[test]
+    fn only_a_matching_saved_code_supplies_the_latest_route() {
+        let root = crate::identity::test_config_dir();
+        let by_code = |code: &str| SessionMode::ByCode {
+            rendezvous_url: "ws://example.org".into(),
+            code: code.into(),
+        };
+        let mut servers = Vec::new();
+        for addr in ["127.0.0.1:4001", "127.0.0.1:4002"] {
+            crate::session_effects::remember_live_server(
+                &mut servers,
+                &by_code("Purple Fox"),
+                Vec::new(),
+                None,
+                None,
+                Some(share(addr)),
+            );
+            assert_eq!(saved_route(&by_code("purple-fox")).unwrap().1, [addr]);
+            assert!(saved_route(&by_code("another")).is_none());
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn fallback_uses_only_saved_direct_addresses() {
+        assert_eq!(
+            direct_route(&share("192.168.1.5:4433;https://relay.example/")),
+            Some(("ab".repeat(32), vec!["192.168.1.5:4433".into()]))
+        );
+        assert!(direct_route(&share("https://relay.example/")).is_none());
+        assert!(direct_route("ws://localhost").is_none());
     }
 
     #[test]

@@ -146,12 +146,20 @@ pub fn use_server_rail(params: &SessionParams, state: Signal<AppState>) -> Serve
         }
     });
 
+    let share = use_memo(move || state.read().resolved_share.clone());
     let seen = use_memo(move || crate::session_effects::seen_guilds(&state.read()));
     let named = use_memo(move || state.read().server_info.name.clone());
     use_effect(move || {
         let Some(guilds) = seen() else { return };
         let mut list = known.write();
-        crate::session_effects::remember_live_server(&mut list, &mode, guilds, named(), origin());
+        crate::session_effects::remember_live_server(
+            &mut list,
+            &mode,
+            guilds,
+            named(),
+            origin(),
+            share(),
+        );
     });
 
     rail
@@ -170,6 +178,7 @@ fn status_of(rail: &ServerRail, server: &KnownServer) -> Status {
     };
     match rail.reach.read().get(&server.key()) {
         Some(Probe::Checking) => said("Checking…", true),
+        Some(Probe::Done(Reach::Direct)) => said("Reached directly — click to switch", false),
         Some(Probe::Done(Reach::Up { .. })) => said("Up — click to switch", false),
         Some(Probe::Done(Reach::Down(why))) => said(&format!("Not answering: {why}"), false),
         Some(Probe::Done(Reach::Local)) => {

@@ -721,6 +721,22 @@ async fn an_oversized_control_frame_is_dropped_unread() {
 }
 
 #[tokio::test]
+async fn public_endpoints_have_independent_budgets() {
+    let base = spawn().await.replace("ws://", "http://");
+    let client = reqwest::Client::new();
+    for path in ["discover", "config"] {
+        let url = format!("{base}/{path}");
+        for _ in 0..30 {
+            assert!(client.get(&url).send().await.unwrap().status().is_success());
+        }
+        assert_eq!(
+            client.get(&url).send().await.unwrap().status(),
+            reqwest::StatusCode::TOO_MANY_REQUESTS
+        );
+    }
+}
+
+#[tokio::test]
 async fn resolve_is_throttled_per_address() {
     let base = spawn().await;
     let http = base.replace("ws://", "http://");

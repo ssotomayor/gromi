@@ -1,9 +1,54 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use dashmap::DashMap;
+use std::sync::{Arc, Mutex};
+
+const MAX_ORIGINS: usize = 8192;
+const CONNECTIONS: usize = 1024;
+const PER_ORIGIN: usize = 32;
+fn origin(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v) => IpAddr::V6((u128::from(v) & (u128::MAX << 64)).into()),
+        v => v,
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Connections {
+    counts: Mutex<HashMap<IpAddr, usize>>,
+    total: AtomicUsize,
+}
+
+pub(crate) struct Slot(Arc<Connections>, IpAddr);
+impl Connections {
+    pub(crate) fn take(self: &Arc<Self>, ip: IpAddr) -> Option<Arc<Slot>> {
+        let ip = origin(ip);
+        let mut counts = self.counts.lock().unwrap();
+        if self.total.load(Ordering::Relaxed) >= CONNECTIONS {
+            return None;
+        }
+        let count = counts.entry(ip).or_default();
+        if *count >= PER_ORIGIN {
+            return None;
+        }
+        *count += 1;
+        self.total.fetch_add(1, Ordering::Relaxed);
+        Some(Arc::new(Slot(self.clone(), ip)))
+    }
+}
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let mut counts = self.0.counts.lock().unwrap();
+        let count = counts.get_mut(&self.1).unwrap();
+        *count -= 1;
+        if *count == 0 {
+            counts.remove(&self.1);
+        }
+        self.0.total.fetch_sub(1, Ordering::Relaxed);
+    }
+}
 
 /// A router served without connect info (the server's tests) has no peer
 /// address; everyone then shares this one bucket rather than being refused.
@@ -14,7 +59,7 @@ const SWEEP_EVERY: usize = 256;
 pub struct Limiter {
     burst: usize,
     window: Duration,
-    hits: DashMap<IpAddr, VecDeque<Instant>>,
+    hits: Mutex<HashMap<IpAddr, VecDeque<Instant>>>,
     calls: AtomicUsize,
 }
 
@@ -23,7 +68,7 @@ impl Limiter {
         Self {
             burst,
             window,
-            hits: DashMap::new(),
+            hits: Mutex::default(),
             calls: AtomicUsize::new(0),
         }
     }
@@ -42,7 +87,12 @@ impl Limiter {
         if self.calls.fetch_add(1, Ordering::Relaxed) % SWEEP_EVERY == SWEEP_EVERY - 1 {
             self.sweep(now);
         }
-        let mut hits = self.hits.entry(peer.unwrap_or(UNKNOWN_PEER)).or_default();
+        let peer = origin(peer.unwrap_or(UNKNOWN_PEER));
+        let mut map = self.hits.lock().unwrap();
+        if map.len() >= MAX_ORIGINS && !map.contains_key(&peer) {
+            return false;
+        }
+        let hits = map.entry(peer).or_default();
         while hits
             .front()
             .is_some_and(|t| now.duration_since(*t) >= self.window)
@@ -57,19 +107,21 @@ impl Limiter {
     }
 
     fn sweep(&self, now: Instant) {
-        self.hits.retain(|_, hits| {
+        self.hits.lock().unwrap().retain(|_, hits| {
             hits.back()
                 .is_some_and(|t| now.duration_since(*t) < self.window)
         });
     }
 
     pub fn tracked_peers(&self) -> usize {
-        self.hits.len()
+        self.hits.lock().unwrap().len()
     }
 }
 
 pub struct Limits {
     pub resolve: Limiter,
+    pub discover: Limiter,
+    pub config: Limiter,
     pub control: Limiter,
 }
 
@@ -77,6 +129,8 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             resolve: Limiter::per_minute(30),
+            discover: Limiter::per_minute(30),
+            config: Limiter::per_minute(30),
             control: Limiter::per_minute(10),
         }
     }
@@ -131,6 +185,30 @@ mod tests {
             assert!(!limiter.admit_at(ip(1), t0 + Duration::from_secs(s)));
         }
         assert!(limiter.admit_at(ip(1), t0 + Duration::from_secs(10)));
+    }
+
+    #[test]
+    fn subnets_and_capacity_are_bounded() {
+        let a = "2001:db8::1".parse().unwrap();
+        let b = "2001:db8::2".parse().unwrap();
+        let l = Limiter::per_minute(1);
+        assert!(l.admit(Some(a)));
+        assert!(!l.admit(Some(b)));
+        for i in 0..MAX_ORIGINS {
+            l.admit(Some(IpAddr::V4((i as u32).into())));
+        }
+        assert_eq!(l.tracked_peers(), MAX_ORIGINS);
+        let c = Arc::new(Connections::default());
+        let mut slots: Vec<_> = (0..32).map(|_| c.take(a).unwrap()).collect();
+        assert!(c.take(b).is_none());
+        slots.pop();
+        slots.push(c.take(b).unwrap());
+        for i in 0..992 {
+            slots.push(c.take(IpAddr::V4((i as u32).into())).unwrap());
+        }
+        assert!(c.take(ip(1).unwrap()).is_none());
+        drop(slots);
+        assert!(c.take(a).is_some());
     }
 
     #[test]

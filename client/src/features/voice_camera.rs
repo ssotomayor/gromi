@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) struct CameraPublisher {
     room: Arc<Room>,
-    track: LocalVideoTrack,
+    pub(super) track: LocalVideoTrack,
     capture: crate::syscamera::Capture,
     fatal_task: Task,
     network_task: Task,
@@ -19,6 +19,7 @@ impl CameraPublisher {
         gateway: crate::state::GatewayTx,
     ) -> Result<Self, String> {
         let epoch = state.read().voice_session_epoch;
+        let request = state.peek().camera.request().ok_or("camera stopped")?;
         let quality = settings.read().camera_quality.normalized();
         let source = NativeVideoSource::new(
             VideoResolution {
@@ -34,7 +35,7 @@ impl CameraPublisher {
                 loop {
                     gromi_rt::time::sleep(std::time::Duration::from_millis(100)).await;
                     let s = state.read();
-                    if s.voice_session_epoch != epoch || !s.camera.wanted() { break; }
+                    if s.voice_session_epoch != epoch || s.camera.request()!=Some(request) { break; }
                 }
             } => return Err("camera startup was cancelled".into()),
         };
@@ -51,7 +52,9 @@ impl CameraPublisher {
             }
         };
         // A queued stop or a newer call can supersede startup while the device opens.
-        if state.read().voice_session_epoch != epoch || !state.read().camera.wanted() {
+        if state.read().voice_session_epoch != epoch
+            || state.read().camera.request() != Some(request)
+        {
             capture.stop().await;
             if let Err(e) = room
                 .local_participant()
@@ -77,7 +80,10 @@ impl CameraPublisher {
         let fatal_task = crate::service_task::spawn(async move {
             if let Some(e) = fatal_rx.recv().await {
                 let mut s = state.write();
-                if s.voice_session_epoch == epoch && s.camera.is_on() {
+                if s.voice_session_epoch == epoch
+                    && s.camera.is_on()
+                    && s.camera.request() == Some(request)
+                {
                     let followup = s.camera.on(crate::local_camera::CameraEvent::Failed);
                     s.error_toast = Some(format!("Your camera stopped: {e}"));
                     if let Some(message) = followup.server() {

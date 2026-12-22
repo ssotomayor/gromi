@@ -18,6 +18,8 @@ pub struct KnownServer {
     /// The dial origin at its last Ready; a mention notification names a server by it.
     #[serde(default)]
     pub origin: Option<String>,
+    #[serde(default)]
+    pub resolved_share: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -37,6 +39,7 @@ impl KnownServer {
             name: None,
             guilds: Vec::new(),
             origin: None,
+            resolved_share: None,
         }
     }
 

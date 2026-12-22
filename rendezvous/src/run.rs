@@ -200,13 +200,65 @@ pub async fn run(opts: Options) -> Result<(), String> {
         .await
         .map_err(|e| format!("cannot bind {addr}: {e}"))?;
     tracing::info!(%addr, "gromi-rendezvous listening");
-    axum::serve(
-        listener,
-        router(ctx).into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(shutdown_signal())
-    .await
-    .map_err(|e| e.to_string())
+    let app = router(ctx);
+    let connections = Arc::new(crate::limits::Connections::default());
+    let shutdown = shutdown_signal();
+    tokio::pin!(shutdown);
+    let mut tasks = tokio::task::JoinSet::new();
+    let (stop, draining) = tokio::sync::watch::channel(());
+    loop {
+        let accepted = tokio::select! {
+            _ = &mut shutdown => break,
+            _ = tasks.join_next(), if !tasks.is_empty() => continue,
+            result = listener.accept() => result,
+        };
+        let Ok((stream, peer)) = accepted else {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            continue;
+        };
+        let Some(slot) = connections.take(peer.ip()) else {
+            continue;
+        };
+        tasks.spawn(serve_connection(
+            stream,
+            peer,
+            app.clone(),
+            slot,
+            std::time::Duration::from_secs(10),
+            draining.clone(),
+        ));
+    }
+    drop(stop);
+    while tasks.join_next().await.is_some() {}
+    Ok(())
+}
+
+async fn serve_connection(
+    stream: tokio::net::TcpStream,
+    peer: SocketAddr,
+    app: axum::Router,
+    slot: Arc<crate::limits::Slot>,
+    timeout: std::time::Duration,
+    mut draining: tokio::sync::watch::Receiver<()>,
+) {
+    let service = hyper_util::service::TowerToHyperService::new(
+        app.layer(axum::Extension(axum::extract::ConnectInfo(peer)))
+            .layer(axum::Extension(slot)),
+    );
+    let mut http = hyper::server::conn::http1::Builder::new();
+    http.timer(hyper_util::rt::TokioTimer::new())
+        .header_read_timeout(timeout);
+    let connection = http
+        .serve_connection(hyper_util::rt::TokioIo::new(stream), service)
+        .with_upgrades();
+    tokio::pin!(connection);
+    tokio::select! {
+        _ = &mut connection => {},
+        _ = draining.changed() => {
+            connection.as_mut().graceful_shutdown();
+            let _ = tokio::time::timeout(timeout, connection).await;
+        }
+    }
 }
 
 /// Compose passes `${VAR:-}` for every knob, and clap parses an empty variable
@@ -243,6 +295,35 @@ pub async fn shutdown_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn incomplete_headers_release_the_connection() {
+        use std::time::Duration;
+        use tokio::io::AsyncWriteExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut socket = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (stream, peer) = listener.accept().await.unwrap();
+        socket.write_all(b"GET / HTTP/1.1\r\n").await.unwrap();
+        let slots = Arc::new(crate::limits::Connections::default());
+        let slot = slots.take(peer.ip()).unwrap();
+        let weak = Arc::downgrade(&slot);
+        let (_stop, drain) = tokio::sync::watch::channel(());
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            serve_connection(
+                stream,
+                peer,
+                axum::Router::new(),
+                slot,
+                Duration::from_millis(50),
+                drain,
+            ),
+        )
+        .await
+        .unwrap();
+        assert!(weak.upgrade().is_none());
+    }
 
     #[test]
     fn earlier_source_wins_and_later_fills_gaps() {

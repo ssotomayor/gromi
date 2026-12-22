@@ -900,6 +900,7 @@ impl ActiveVoice {
         // A missing microphone no longer refuses the join: the track stays
         // published and silent until one appears.
         let (mic, mic_error) = match MicCapture::start(
+            CaptureOwner::Guild,
             frame_tx.clone(),
             state,
             muted.clone(),
@@ -1500,17 +1501,26 @@ impl ActiveVoice {
         #[cfg(any(target_os = "android", target_os = "macos", target_os = "windows"))]
         {
             let guard = crate::media_tokens::CallGuard::new(&state.peek());
+            let request = state.peek().screen_share.request();
+            let current = || {
+                let s = state.peek();
+                guard.current(&s)
+                    && request.is_some()
+                    && s.screen_share.request() == request
+                    && s.screen_share.native_target() == Some(target)
+            };
             let channel = state.peek().server_voice_channel();
             if let Some(channel) = channel {
                 crate::e2ee::ensure_channel_key(channel, state).await?;
             }
-            if !guard.current(&state.peek()) {
-                return Err("call changed while waiting for encryption".into());
+            if !current() {
+                return Ok(());
             }
             let epoch = state.peek().voice_session_epoch;
             let room = self.video_room(key, epoch).await?;
-            if !guard.current(&state.peek()) {
-                return Err("call changed while joining video".into());
+            if !current() {
+                self.close_unused_video_room().await;
+                return Ok(());
             }
             if room
                 .screen
@@ -1522,12 +1532,20 @@ impl ActiveVoice {
             if let Some(screen) = room.screen.take() {
                 screen.shutdown(true).await;
             }
-            match ScreenVideoRoom::connect(room.room.clone(), target, settings, state).await {
+            if !current() {
+                self.close_unused_video_room().await;
+                return Ok(());
+            }
+            let result = ScreenVideoRoom::connect(room.room.clone(), target, settings, state).await;
+            if !current() {
+                if let Ok(screen) = result {
+                    screen.shutdown(true).await;
+                }
+                self.close_unused_video_room().await;
+                return Ok(());
+            }
+            match result {
                 Ok(screen) => {
-                    if !guard.current(&state.peek()) {
-                        screen.shutdown(true).await;
-                        return Err("call changed while starting capture".into());
-                    }
                     room.screen = Some(screen);
                     let mut state = state;
                     state
@@ -1565,17 +1583,23 @@ impl ActiveVoice {
             return Ok(());
         };
         let guard = crate::media_tokens::CallGuard::new(&state.peek());
+        let request = state.peek().camera.request();
+        let current = || {
+            let s = state.peek();
+            guard.current(&s) && request.is_some() && s.camera.request() == request
+        };
         let channel = state.peek().server_voice_channel();
         if let Some(channel) = channel {
             crate::e2ee::ensure_channel_key(channel, state).await?;
         }
-        if !guard.current(&state.peek()) {
-            return Err("call changed while waiting for camera encryption".into());
+        if !current() {
+            return Ok(());
         }
         let epoch = state.peek().voice_session_epoch;
         let room = self.video_room(key, epoch).await?;
-        if !guard.current(&state.peek()) {
-            return Err("call changed while joining the camera".into());
+        if !current() {
+            self.close_unused_video_room().await;
+            return Ok(());
         }
         if room.camera.as_ref().is_some_and(|camera| {
             camera.key == device && camera.quality == settings.read().camera_quality.normalized()
@@ -1585,15 +1609,18 @@ impl ActiveVoice {
         if let Some(camera) = room.camera.take() {
             camera.shutdown(true).await;
         }
-        room.camera_starting = true;
+        if !current() {
+            self.close_unused_video_room().await;
+            return Ok(());
+        }
         let result =
             CameraPublisher::connect(room.room.clone(), device, state, settings, gateway).await;
-        room.camera_starting = false;
-        if !guard.current(&state.peek()) {
+        if !current() {
             if let Ok(camera) = result {
                 camera.shutdown(true).await;
             }
-            return Err("call changed while starting the camera".into());
+            self.close_unused_video_room().await;
+            return Ok(());
         }
         let mut failure = None;
         match result {
@@ -1715,6 +1742,14 @@ impl ActiveVoice {
         #[cfg(not(any(target_os = "android", target_os = "macos", target_os = "windows")))]
         let _ = state;
         #[cfg(any(target_os = "android", target_os = "macos", target_os = "windows"))]
+        if let Some(video) = self.screen_video.as_mut()
+            && video.room.connection_state() == ConnectionState::Connected
+            && video.epoch == state.peek().voice_session_epoch
+        {
+            video.reconcile(state, gateway).await;
+            self.close_unused_video_room().await;
+        }
+        #[cfg(any(target_os = "android", target_os = "macos", target_os = "windows"))]
         if self
             .screen_video
             .as_ref()
@@ -1743,7 +1778,7 @@ impl ActiveVoice {
                     );
                 }
                 #[cfg(any(target_os = "android", target_os = "windows"))]
-                if video.camera.is_some() || video.camera_starting {
+                if video.camera.is_some() {
                     let followup = s.camera.on(crate::local_camera::CameraEvent::Failed);
                     if let Some(message) = followup.server()
                         && let Some(gateway) = gateway
@@ -1775,7 +1810,10 @@ impl ActiveVoice {
         self.maintain_video(state, gateway).await;
         while let Ok(fault) = self.faults_rx.try_recv() {
             match fault {
-                AudioFault::Input => {
+                AudioFault::Input(id) => {
+                    if self.mic.as_ref().is_none_or(|m| m.lease.0 != id) {
+                        continue;
+                    }
                     if let Some(mic) = self.mic.take() {
                         mic.stop();
                     }
@@ -1855,6 +1893,7 @@ impl ActiveVoice {
         if self.mic.is_none() && self.mic_retry_at.is_none_or(|at| now >= at) {
             let faults = self.faults.clone();
             match MicCapture::start(
+                CaptureOwner::Guild,
                 self.frame_tx.clone(),
                 state,
                 self.muted.clone(),
@@ -1954,10 +1993,6 @@ struct NativeVideoRoom {
     screen: Option<ScreenVideoRoom>,
     #[cfg(any(target_os = "android", target_os = "windows"))]
     camera: Option<CameraPublisher>,
-    /// A camera that is still opening owns the room; closing it under the
-    /// publication would fail its negotiation.
-    #[cfg(any(target_os = "android", target_os = "windows"))]
-    camera_starting: bool,
 }
 
 pub(crate) fn screen_room_options(ice_servers: &[IceServer]) -> RoomOptions {
@@ -1999,13 +2034,70 @@ impl NativeVideoRoom {
             screen: None,
             #[cfg(any(target_os = "android", target_os = "windows"))]
             camera: None,
-            #[cfg(any(target_os = "android", target_os = "windows"))]
-            camera_starting: false,
         })
     }
+    #[cfg(any(target_os = "android", target_os = "macos", target_os = "windows"))]
+    async fn reconcile(
+        &mut self,
+        mut state: Store<AppState>,
+        gateway: Option<&crate::state::GatewayTx>,
+    ) {
+        // A full reconnect republishes a snapshot, including tracks stopped during recovery.
+        // LiveKit assigns new SIDs on the existing tracks before returning to Connected.
+        let local = self.room.local_participant();
+        let mut published = local.track_publications();
+        let missing_screen = self
+            .screen
+            .as_ref()
+            .is_some_and(|s| published.remove(&s.track.sid()).is_none());
+        #[cfg(any(target_os = "android", target_os = "windows"))]
+        let missing_camera = self
+            .camera
+            .as_ref()
+            .is_some_and(|c| published.remove(&c.track.sid()).is_none());
+        #[cfg(target_os = "macos")]
+        let _ = gateway;
+        if self.room.connection_state() != ConnectionState::Connected {
+            return;
+        }
+        if missing_screen && let Some(screen) = self.screen.take() {
+            fail_screen_share(
+                &mut state.write(),
+                screen.key.0,
+                self.epoch,
+                "screen publication lost on reconnect".into(),
+            );
+            screen.shutdown(false).await;
+        }
+        #[cfg(any(target_os = "android", target_os = "windows"))]
+        if missing_camera && let Some(camera) = self.camera.take() {
+            if self.epoch == state.peek().voice_session_epoch {
+                let mut s = state.write();
+                let change = s.camera.on(crate::local_camera::CameraEvent::Failed);
+                if let Some(message) = change.server()
+                    && let Some(gateway) = gateway
+                {
+                    gateway.send(message);
+                }
+                if change.changed {
+                    s.error_toast = Some("Camera publication lost on reconnect.".into());
+                }
+            }
+            camera.shutdown(false).await;
+        }
+        for sid in published.keys() {
+            if self.room.connection_state() != ConnectionState::Connected || self.is_empty() {
+                break;
+            }
+            if let Err(error) = local.unpublish_track(sid).await {
+                tracing::warn!(%error,"could not retire a stale video publication");
+            }
+        }
+    }
+
     fn is_empty(&self) -> bool {
         #[cfg(any(target_os = "android", target_os = "windows"))]
-        if self.camera.is_some() || self.camera_starting {
+        if self.camera.is_some() {
             return false;
         }
         self.screen.is_none()
@@ -2142,6 +2234,12 @@ impl ScreenVideoRoom {
         settings: crate::sysvideo::Settings,
         state: Store<AppState>,
     ) -> Result<Self, String> {
+        let request = state.peek().screen_share.request().ok_or("share stopped")?;
+        let guard = crate::media_tokens::CallGuard::new(&state.peek());
+        let current = || {
+            let s = state.peek();
+            guard.current(&s) && s.screen_share.request() == Some(request)
+        };
         let mut publish_settings = settings;
         let capabilities = crate::sysvideo::codec_capabilities().await?;
         publish_settings.codec = capabilities.resolve(settings.codec, settings.encoder)?;
@@ -2166,6 +2264,9 @@ impl ScreenVideoRoom {
         let track =
             LocalVideoTrack::create_video_track("screen", RtcVideoSource::Native(source.clone()));
 
+        if !current() {
+            return Err("share stopped".into());
+        }
         let publication = room
             .local_participant()
             .publish_track(
@@ -2206,6 +2307,13 @@ impl ScreenVideoRoom {
             settings.fps,
         );
 
+        if !current() {
+            let _ = room
+                .local_participant()
+                .unpublish_track(&publication.sid())
+                .await;
+            return Err("share stopped".into());
+        }
         let (fatal_tx, mut fatal_rx) = unbounded_channel::<String>();
         let encoder_fatal = fatal_tx.clone();
         let capture_epoch = state.read().voice_session_epoch;
@@ -2214,7 +2322,9 @@ impl ScreenVideoRoom {
             crate::service_task::spawn(async move {
                 if let Some(e) = fatal_rx.recv().await {
                     eprintln!("[voice] screen capture died mid-share: {e}");
-                    fail_screen_share(&mut state.write(), target, capture_epoch, e);
+                    if state.peek().screen_share.request() == Some(request) {
+                        fail_screen_share(&mut state.write(), target, capture_epoch, e);
+                    }
                 }
             })
         };
@@ -3548,7 +3658,7 @@ pub(crate) fn pick_device(
 /// A device that went away mid-call. The voice session reopens it with backoff.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum AudioFault {
-    Input,
+    Input(u64),
     Output,
 }
 
@@ -3560,8 +3670,92 @@ const DEVICE_RETRY: std::time::Duration = std::time::Duration::from_secs(2);
 /// reports a device that errors, so watching the list can be slower than the tick.
 const DEVICE_SCAN: std::time::Duration = std::time::Duration::from_secs(5);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CaptureOwner {
+    Guild,
+    Direct,
+    Monitor,
+    Calibration,
+}
+
+impl CaptureOwner {
+    fn call_pending(s: &AppState) -> bool {
+        s.voice.joining_channel_id().is_some()
+            || super::dm_call_actor::guild_busy(s)
+            || s.dm_call.is_some()
+    }
+}
+
+#[derive(Default)]
+struct Microphone {
+    next: u64,
+    active: Option<(CaptureOwner, u64)>,
+}
+
+impl Microphone {
+    fn acquire(&mut self, owner: CaptureOwner, call_pending: bool) -> Result<u64, String> {
+        if self.active.is_some()
+            || (call_pending && matches!(owner, CaptureOwner::Monitor | CaptureOwner::Calibration))
+        {
+            return Err("The microphone is in use.".into());
+        }
+        self.next = self.next.wrapping_add(1);
+        self.active = Some((owner, self.next));
+        Ok(self.next)
+    }
+    fn release(&mut self, id: u64) {
+        if self.active.is_some_and(|(_, current)| current == id) {
+            self.active = None;
+        }
+    }
+}
+static MICROPHONE: Mutex<Microphone> = Mutex::new(Microphone {
+    next: 0,
+    active: None,
+});
+struct CaptureLease<'a>(u64, &'a Mutex<Microphone>);
+impl Drop for CaptureLease<'_> {
+    fn drop(&mut self) {
+        self.1.lock().release(self.0)
+    }
+}
+
+#[test]
+fn a_failed_open_cannot_keep_the_microphone() {
+    let gate = Mutex::new(Microphone::default());
+    let open = || -> Result<(), String> {
+        let _hold = CaptureLease(gate.lock().acquire(CaptureOwner::Monitor, false)?, &gate);
+        Err("permission denied".into())
+    };
+    assert!(open().is_err());
+    assert!(gate.lock().acquire(CaptureOwner::Direct, true).is_ok());
+}
+
+#[test]
+fn capture_handoff_waits_for_release_and_ignores_old_callbacks() {
+    use CaptureOwner::*;
+    let mut mic = Microphone::default();
+    let guild = mic.acquire(Guild, true).unwrap();
+    for owner in [Direct, Monitor, Calibration] {
+        assert!(mic.acquire(owner, true).is_err());
+    }
+    mic.release(guild);
+    assert!(mic.acquire(Monitor, true).is_err());
+    let dm = mic.acquire(Direct, true).unwrap();
+    mic.release(guild);
+    assert_eq!(mic.active, Some((Direct, dm)));
+    mic.release(dm);
+    for owner in [Monitor, Calibration, Guild] {
+        let id = mic.acquire(owner, false).unwrap();
+        assert!(mic.acquire(Direct, true).is_err());
+        mic.release(id);
+    }
+}
+
 struct MicCapture {
     _backend: MicBackend,
+    // The device must finish dropping before a new owner can claim it.
+    lease: CaptureLease<'static>,
     muted: Arc<AtomicBool>,
     heartbeat: tokio::task::JoinHandle<()>,
     /// The device actually opened, which may be the default rather than
@@ -3604,6 +3798,7 @@ thread_local! {
 
 impl MicCapture {
     fn start(
+        owner: CaptureOwner,
         frame_tx: crate::audio_queue::AudioSender<f32>,
         mut state: Store<AppState>,
         muted: Arc<AtomicBool>,
@@ -3616,6 +3811,12 @@ impl MicCapture {
         if NO_TEST_MIC.get() {
             return Err("No microphone available.".into());
         }
+        let lease = CaptureLease(
+            MICROPHONE
+                .lock()
+                .acquire(owner, CaptureOwner::call_pending(&state.peek()))?,
+            &MICROPHONE,
+        );
         let raw_peak = Arc::new(AtomicI32::new(0));
         let frames_pushed = Arc::new(AtomicU64::new(0));
         let selected = state.read().selected_input_device.clone();
@@ -3623,6 +3824,7 @@ impl MicCapture {
         state.write().active_input_device = None;
 
         let (backend, device_name) = match Self::maybe_raw(
+            lease.0,
             &frame_tx,
             state,
             &selected,
@@ -3634,8 +3836,14 @@ impl MicCapture {
             // name `maintain` can watch.
             Some(raw) => (raw, None),
             None => {
-                let (backend, name) =
-                    Self::start_cpal(&frame_tx, selected, &raw_peak, &frames_pushed, &faults)?;
+                let (backend, name) = Self::start_cpal(
+                    lease.0,
+                    &frame_tx,
+                    selected,
+                    &raw_peak,
+                    &frames_pushed,
+                    &faults,
+                )?;
                 (backend, Some(name))
             }
         };
@@ -3646,6 +3854,7 @@ impl MicCapture {
         let heartbeat = Self::spawn_heartbeat(raw_peak, frames_pushed, gate_stats);
         Ok(Self {
             _backend: backend,
+            lease,
             muted,
             heartbeat,
             device_name,
@@ -3658,6 +3867,7 @@ impl MicCapture {
 
     #[cfg(target_os = "windows")]
     fn maybe_raw(
+        generation: u64,
         frame_tx: &crate::audio_queue::AudioSender<f32>,
         mut state: Store<AppState>,
         selected: &Option<String>,
@@ -3676,6 +3886,13 @@ impl MicCapture {
         let faults = faults.clone();
         crate::service_task::spawn(async move {
             if let Some(e) = fatal_rx.recv().await {
+                if MICROPHONE
+                    .lock()
+                    .active
+                    .is_none_or(|(_, id)| id != generation)
+                {
+                    return;
+                }
                 match e {
                     crate::rawmic::CaptureFault::Device(error) => {
                         eprintln!("[voice] raw mic died mid-call: {error}");
@@ -3685,7 +3902,7 @@ impl MicCapture {
                         tracing::info!("Default microphone changed; reopening capture");
                     }
                 }
-                let _ = faults.send(AudioFault::Input);
+                let _ = faults.send(AudioFault::Input(generation));
             }
         });
 
@@ -3730,6 +3947,7 @@ impl MicCapture {
 
     #[cfg(not(target_os = "windows"))]
     fn maybe_raw(
+        _generation: u64,
         _frame_tx: &crate::audio_queue::AudioSender<f32>,
         _state: Store<AppState>,
         _selected: &Option<String>,
@@ -3741,6 +3959,7 @@ impl MicCapture {
     }
 
     fn start_cpal(
+        generation: u64,
         frame_tx: &crate::audio_queue::AudioSender<f32>,
         selected: Option<String>,
         raw_peak: &Arc<AtomicI32>,
@@ -3788,7 +4007,7 @@ impl MicCapture {
             move |e: cpal::Error| {
                 eprintln!("mic stream error: {e}");
                 if crate::audio_device::needs_reopen(e.kind()) {
-                    let _ = faults.send(AudioFault::Input);
+                    let _ = faults.send(AudioFault::Input(generation));
                 }
             }
         };
@@ -4799,6 +5018,39 @@ impl Drop for RemotePlaybackGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(any(target_os = "windows", target_os = "android"))]
+    fn restarting_the_same_video_devices_invalidates_pending_starts() {
+        use crate::local_camera::CameraEvent;
+        use crate::local_share::ShareEvent;
+        let mut camera = crate::local_camera::LocalCamera::default();
+        let mut screen = crate::local_share::ScreenShare::default();
+        let target = crate::sysvideo::Target::Display(1);
+        let _ = camera.on(CameraEvent::StartRequested);
+        screen.on(ShareEvent::Chosen {
+            target,
+            audio: false,
+        });
+        let first = (screen.request(), camera.request());
+        screen.on(ShareEvent::Published(target));
+        let _ = camera.on(CameraEvent::Started);
+        assert_eq!(first, (screen.request(), camera.request()));
+        screen.on(ShareEvent::Stopped);
+        assert_eq!(camera.request(), first.1);
+        let _ = camera.on(CameraEvent::Stopped);
+        assert_eq!((screen.request(), camera.request()), (None, None));
+        screen.on(ShareEvent::Chosen {
+            target,
+            audio: false,
+        });
+        let _ = camera.on(CameraEvent::StartRequested);
+        assert_ne!(first.0, screen.request());
+        assert_ne!(first.1, camera.request());
+        screen.on(ShareEvent::CallEnded);
+        let _ = camera.on(CameraEvent::Released);
+        assert_eq!((screen.request(), camera.request()), (None, None));
+    }
 
     #[test]
     fn hidden_meter_drains_peaks_without_publishing_them_or_losing_diagnostics() {
