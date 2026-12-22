@@ -147,6 +147,8 @@ pub mod soundboard;
 #[cfg(feature = "ui")]
 pub mod sounds;
 #[cfg(feature = "ui")]
+pub mod stickers;
+#[cfg(feature = "ui")]
 mod stream_layout;
 #[cfg(feature = "ui")]
 mod stream_viewer;

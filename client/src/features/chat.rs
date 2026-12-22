@@ -2679,6 +2679,7 @@ return (async function () {
   if (window.__dxfComposers[id]) window.__dxfComposers[id].off();
   const find = () => document.getElementById(id);
   let suggesting = false, saved = null, alive = true;
+  const formats = __FORMAT__;
   const serialize = (node, partial = false) => {
     let out = '';
     let previousBlock = false;
@@ -2711,26 +2712,125 @@ return (async function () {
     pre.setEnd(r.startContainer, r.startOffset);
     return serialize(pre.cloneContents(), true);
   };
+  // Where each stretch of `serialize`'s text sits in the field.
+  const pieces = (el) => {
+    const out = [];
+    let at = 0;
+    const walk = (node) => {
+      let previousBlock = false;
+      node.childNodes.forEach((n, index) => {
+        const block = n.nodeType === 1 && (n.tagName === 'DIV' || n.tagName === 'P');
+        if (index && (block || previousBlock)) at += 1;
+        let size = null;
+        if (n.nodeType === 3) size = n.nodeValue.length;
+        else if (n.tagName === 'IMG' && n.dataset.code) size = n.dataset.code.length + 2;
+        else if (n.tagName === 'BR') size = index === node.childNodes.length - 1 ? 0 : 1;
+        if (size !== null) { out.push({ node: n, at, size }); at += size; }
+        else if (n.nodeType === 1) walk(n);
+        previousBlock = block;
+      });
+    };
+    walk(el);
+    return out;
+  };
+  const point = (el, offset) => {
+    const all = pieces(el);
+    const typed = all.find(p => p.node.nodeType === 3 && p.at <= offset && offset <= p.at + p.size);
+    if (typed) return [typed.node, offset - typed.at];
+    const next = all.find(p => p.at === offset);
+    const beside = next || all.find(p => p.at + p.size === offset);
+    if (!beside) return [el, el.childNodes.length];
+    const parent = beside.node.parentNode;
+    return [parent, Array.from(parent.childNodes).indexOf(beside.node) + (next ? 0 : 1)];
+  };
+  const ends = (el, r, text) => {
+    const upTo = (node, offset) => {
+      if (!el.contains(node)) return text.length;
+      const pre = document.createRange();
+      pre.setStart(el, 0);
+      pre.setEnd(node, offset);
+      return Math.min(text.length, serialize(pre.cloneContents(), true).length);
+    };
+    const start = upTo(r.startContainer, r.startOffset);
+    return [start, r.collapsed ? start : Math.max(start, upTo(r.endContainer, r.endOffset))];
+  };
+  const markdown = (el) => el.dataset.markdown === 'true';
+  let lit = '';
+  const light = (el) => {
+    const text = serialize(el);
+    const r = caretIn(el);
+    if (!r && text) return;
+    const on = r ? formats.active(text, ...ends(el, r, text), markdown(el)) : [];
+    if (on.join() === lit || !alive) return;
+    lit = on.join();
+    dioxus.send({ k: 'formats', on });
+  };
   const report = (kept) => {
     const el = find();
     if (!el || !alive) return;
     const text = serialize(el);
     if (text === '' && el.innerHTML !== '') el.innerHTML = '';
+    light(el);
     const message = { k: 'input', text: text, before: beforeCaret(el) };
     if (kept === true) message.kept = true;
     dioxus.send(message);
   };
-  let selecting = false;
+  let selecting = false, settle = 0, dismissed = null;
+  const selectionBar = () => document.getElementById(id + '-selection');
+  const place = () => {
+    const el = find(), bar = selectionBar(), r = el && caretIn(el);
+    if (!bar || !r) return;
+    try { bar.showPopover(); } catch (_) { /* Already in the top layer. */ }
+    const field = el.getBoundingClientRect();
+    const seen = Array.from(r.getClientRects()).filter(b => b.width && b.bottom > field.top && b.top < field.bottom);
+    const first = seen[0] || field, last = seen[seen.length - 1] || field;
+    const line = seen.filter(b => b.top < first.bottom);
+    const middle = (Math.min(first.left, ...line.map(b => b.left)) + Math.max(first.right, ...line.map(b => b.right))) / 2;
+    const left = Math.max(8, Math.min(middle - bar.offsetWidth / 2, window.innerWidth - bar.offsetWidth - 8));
+    const above = Math.max(first.top, field.top) - bar.offsetHeight - 10;
+    bar.dataset.below = above < 8;
+    bar.style.left = left + 'px';
+    bar.style.top = (above < 8 ? Math.min(last.bottom, field.bottom) + 10 : above) + 'px';
+    bar.style.setProperty('--dxf-point', Math.max(14, Math.min(middle - left, bar.offsetWidth - 14)) + 'px');
+  };
+  const hide = () => {
+    clearTimeout(settle);
+    if (!selecting || !alive) return;
+    selecting = false;
+    dioxus.send({ k: 'selection', on: false });
+  };
+  const show = () => {
+    if (selecting || !alive) { place(); return; }
+    selecting = true;
+    dioxus.send({ k: 'selection', on: true });
+  };
+  const stretch = (el, r) => ends(el, r, serialize(el)).join();
+  // Esc leaves the text selected, and giving the field its focus back selects it again.
+  const dismiss = () => {
+    const el = find(), r = el && caretIn(el);
+    if (selecting && r) dismissed = stretch(el, r);
+    hide();
+  };
   const remember = () => {
     const el = find();
     const r = el && caretIn(el);
-    if (r) saved = r.cloneRange();
+    if (r) { saved = r.cloneRange(); light(el); }
+    const bar = selectionBar();
+    if (bar && bar.contains(document.activeElement)) { follow(); return; }
     const sel = window.getSelection();
-    const now = !!(r && sel && !sel.isCollapsed);
-    if (now === selecting || !alive) return;
-    selecting = now;
-    dioxus.send({ k: 'selection', on: now });
+    // A finger has its own handles and menu over a selection.
+    const touch = window.matchMedia('(pointer: coarse)').matches;
+    if (touch || !r || !sel || sel.isCollapsed) { hide(); return; }
+    clearTimeout(settle);
+    if (stretch(el, r) === dismissed) return;
+    dismissed = null;
+    settle = setTimeout(show, 150);
   };
+  const elsewhere = (e) => {
+    const el = find(), bar = selectionBar();
+    if (!(el && el.contains(e.target)) && !(bar && bar.contains(e.target))) hide();
+  };
+  const follow = () => { if (selecting) place(); };
   const restore = (el) => {
     el.focus();
     const sel = window.getSelection();
@@ -2770,23 +2870,44 @@ return (async function () {
     report();
   };
   // Marks, not <b>: the browser's own bold is lost when the field is serialized.
-  const wrap = (mark) => {
-    const el = find();
-    const r = el && caretIn(el);
+  const change = (el, kind) => {
+    const r = caretIn(el);
     if (!r) return;
-    const tail = document.createTextNode(mark), head = document.createTextNode(mark);
-    const end = r.cloneRange(); end.collapse(false); end.insertNode(tail);
-    const start = r.cloneRange(); start.collapse(true); start.insertNode(head);
+    const text = serialize(el);
+    const done = formats.toggle(text, ...ends(el, r, text), kind, markdown(el));
+    if (!done) return;
+    const places = done.edits.map(e => [point(el, e.at), point(el, e.at + e.remove)]);
+    // Last to first: an edit leaves the places before it where they were.
+    for (let i = places.length - 1; i >= 0; i -= 1) {
+      const [from, to] = places[i];
+      const spot = document.createRange();
+      spot.setStart(...from);
+      spot.setEnd(...to);
+      if (done.edits[i].remove) spot.deleteContents();
+      if (!done.edits[i].insert) continue;
+      spot.collapse(true);
+      spot.insertNode(document.createTextNode(done.edits[i].insert));
+    }
     const inside = document.createRange();
-    inside.setStartAfter(head); inside.setEndBefore(tail);
+    inside.setStart(...point(el, done.start));
+    inside.setEnd(...point(el, done.end));
     const sel = window.getSelection();
     sel.removeAllRanges();
     sel.addRange(inside);
     saved = inside.cloneRange();
     report();
   };
-  const MARKS = { b: '**', i: '*', u: '__' };
-  const FORMATS = { ...MARKS, s: '~~', spoiler: '||' };
+  const KEYS = { b: 'b', i: 'i', u: 'u' };
+  const SHIFTED = { x: 's', s: 'spoiler' };
+  const mac = /Mac/.test(navigator.platform);
+  const shortcut = (e, el) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
+    const key = e.key.toLowerCase();
+    if (e.shiftKey) return key === 'f' ? 'bar' : SHIFTED[key];
+    // Control+K on a Mac already deletes to the end of the line.
+    if (key === 'k') return markdown(el) && (e.metaKey || !mac) ? 'link' : null;
+    return KEYS[key];
+  };
   const api = {
     insertText: (text, replaceToken) => insert([document.createTextNode(text)], replaceToken),
     insertEmoji: (code, url, replaceToken, space) => {
@@ -2805,10 +2926,12 @@ return (async function () {
     // A toolbar or a menu took the selection with the focus; `restore` puts back the last one here.
     format: (kind) => {
       const el = find();
-      if (!el || !FORMATS[kind]) return;
+      if (!el) return;
       if (!caretIn(el)) restore(el);
-      wrap(FORMATS[kind]);
+      change(el, kind);
     },
+    place,
+    unselect: () => { dismiss(); const el = find(); if (el) restore(el); },
     off: (gen) => {
       if (gen && gen !== mine) return;
       alive = false;
@@ -2816,6 +2939,11 @@ return (async function () {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('paste', onPaste);
       document.removeEventListener('selectionchange', remember);
+      document.removeEventListener('pointerdown', elsewhere, true);
+      document.removeEventListener('contextmenu', hide);
+      document.removeEventListener('scroll', follow, true);
+      window.removeEventListener('resize', follow);
+      clearTimeout(settle);
       if (window.__dxfComposers[id] === api) delete window.__dxfComposers[id];
     },
   };
@@ -2823,12 +2951,24 @@ return (async function () {
   const onInput = (e) => { if (within(e)) report(); };
   const onKey = (e) => {
     if (!within(e) || e.isComposing) return;
-    const mark = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && MARKS[e.key.toLowerCase()];
-    if (mark) { e.preventDefault(); wrap(mark); return; }
+    const el = find();
+    const kind = shortcut(e, el);
+    if (kind) {
+      e.preventDefault();
+      if (kind === 'bar') dioxus.send({ k: 'bar' });
+      else change(el, kind);
+      return;
+    }
     if (e.key === 'Enter') {
       e.preventDefault();
       if (e.shiftKey) document.execCommand('insertLineBreak');
       else dioxus.send({ k: suggesting ? 'pick' : 'submit' });
+      return;
+    }
+    if (e.key === 'Escape' && !suggesting && (selecting || el.dataset.bar === 'true')) {
+      e.preventDefault();
+      dismiss();
+      if (el.dataset.bar === 'true') dioxus.send({ k: 'bar' });
       return;
     }
     if (!suggesting) return;
@@ -2847,6 +2987,10 @@ return (async function () {
   document.addEventListener('keydown', onKey);
   document.addEventListener('paste', onPaste);
   document.addEventListener('selectionchange', remember);
+  document.addEventListener('pointerdown', elsewhere, true);
+  document.addEventListener('contextmenu', hide);
+  document.addEventListener('scroll', follow, true);
+  window.addEventListener('resize', follow);
   window.__dxfComposers[id] = api;
   const kept = __KEPT__;
   const field = kept && find();
@@ -2873,15 +3017,69 @@ fn composer_call(id: &str, method: &str, args: &[Value]) {
 
 /// Cancels `mousedown`: a button that takes focus takes the selection it is meant to wrap.
 #[component]
-fn FormatButton(composer: String, kind: &'static str, title: String, children: Element) -> Element {
+fn FormatButton(
+    composer: String,
+    kind: &'static str,
+    title: String,
+    #[props(default)] keys: Option<String>,
+    on: bool,
+    children: Element,
+) -> Element {
     rsx! {
         button {
             r#type: "button",
-            title: "{title}",
+            class: "dxf-fmt-btn",
             aria_label: "{title}",
+            aria_pressed: "{on}",
             onmousedown: move |e| e.prevent_default(),
             onclick: move |_| composer_call(&composer, "format", &[Value::String(kind.into())]),
             {children}
+            span { class: "dxf-fmt-tip", aria_hidden: "true",
+                "{title}"
+                if let Some(keys) = keys { kbd { "{keys}" } }
+            }
+        }
+    }
+}
+
+fn shortcut(key: &str, shift: bool) -> String {
+    match (cfg!(target_os = "macos"), shift) {
+        (true, false) => format!("⌘{key}"),
+        (true, true) => format!("⌘⇧{key}"),
+        (false, false) => format!("Ctrl+{key}"),
+        (false, true) => format!("Ctrl+Shift+{key}"),
+    }
+}
+
+/// The formats, for the bar and for the smaller one over a selection.
+#[component]
+fn FormatButtons(composer: String, lit: Vec<String>, markdown: bool, compact: bool) -> Element {
+    let on = |kind: &str| lit.iter().any(|k| k == kind);
+    let glyph = super::form_kit::icon;
+    rsx! {
+        div { class: "dxf-fmt-group",
+            FormatButton { composer: composer.clone(), kind: "b", title: crate::i18n::text("Bold", &[]), keys: shortcut("B", false), on: on("b"), b { "B" } }
+            FormatButton { composer: composer.clone(), kind: "i", title: crate::i18n::text("Italic", &[]), keys: shortcut("I", false), on: on("i"), i { "I" } }
+            FormatButton { composer: composer.clone(), kind: "u", title: crate::i18n::text("Underline", &[]), keys: shortcut("U", false), on: on("u"), u { "U" } }
+            FormatButton { composer: composer.clone(), kind: "s", title: crate::i18n::text("Strikethrough", &[]), keys: shortcut("X", true), on: on("s"), s { "S" } }
+        }
+        div { class: "dxf-fmt-group",
+            FormatButton { composer: composer.clone(), kind: "spoiler", title: crate::i18n::text("Spoiler: hidden until pressed", &[]), keys: shortcut("S", true), on: on("spoiler"),
+                {glyph(super::icons::EYE_OFF)}
+                if !compact { {crate::i18n::text("Spoiler", &[])} }
+            }
+            if compact && markdown {
+                FormatButton { composer: composer.clone(), kind: "link", title: crate::i18n::text("Link", &[]), keys: shortcut("K", false), on: on("link"), {glyph(super::icons::LINK)} }
+            }
+        }
+        if markdown && !compact {
+            div { class: "dxf-fmt-group",
+                FormatButton { composer: composer.clone(), kind: "heading", title: crate::i18n::text("Heading", &[]), on: on("heading"), {glyph(super::icons::HEADING)} }
+                FormatButton { composer: composer.clone(), kind: "quote", title: crate::i18n::text("Quote", &[]), on: on("quote"), {glyph(super::icons::QUOTE)} }
+                FormatButton { composer: composer.clone(), kind: "code", title: crate::i18n::text("Code", &[]), on: on("code"), {glyph(super::icons::CODE)} }
+                FormatButton { composer: composer.clone(), kind: "link", title: crate::i18n::text("Link", &[]), keys: shortcut("K", false), on: on("link"), {glyph(super::icons::LINK)} }
+                FormatButton { composer, kind: "list", title: crate::i18n::text("Bulleted list", &[]), on: on("list"), {glyph(super::icons::LIST)} }
+            }
         }
     }
 }
@@ -3040,7 +3238,7 @@ fn recent_picks(
 }
 
 /// Whether `name` answers a picker search: `:fi` and `fi` both find `fire`.
-fn emoji_matches(query: &str, name: &str) -> bool {
+pub(super) fn emoji_matches(query: &str, name: &str) -> bool {
     let query = query.trim().trim_matches(':').to_lowercase();
     query.is_empty() || name.to_lowercase().contains(&query)
 }
@@ -3489,6 +3687,8 @@ fn Composer(
     let mut generation = use_signal(|| 0_u64);
     let loading_image = use_signal(|| false);
     let mut show_format = use_signal(|| false);
+    let mut lit = use_signal(Vec::<String>::new);
+    let mut selecting = use_signal(|| false);
     let mut view_once = use_signal(|| false);
     let format_bar = show_format();
     use_effect(move || {
@@ -3543,11 +3743,6 @@ fn Composer(
         .channels
         .iter()
         .any(|c| c.id == channel_id && c.markdown);
-    let shortcut = if cfg!(target_os = "macos") {
-        "⌘"
-    } else {
-        "Ctrl+"
-    };
     let file_guild = state
         .read()
         .channels
@@ -3786,6 +3981,10 @@ fn Composer(
             let js = COMPOSER_JS
                 .replace("__ID__", &id)
                 .replace("__GEN__", &instance)
+                .replace(
+                    "__FORMAT__",
+                    include_str!("../../assets/composer-format.js").trim_end(),
+                )
                 // Last: a kept draft may itself spell a placeholder.
                 .replace("__KEPT__", &kept);
             let mut submit = submit.clone();
@@ -3835,6 +4034,18 @@ fn Composer(
                             }
                         }
                         Some("dismiss") => caret_token.set(None),
+                        Some("bar") => show_format.toggle(),
+                        Some("selection") => {
+                            selecting.set(msg.get("on").and_then(Value::as_bool).unwrap_or(false));
+                        }
+                        Some("formats") => lit.set(
+                            msg.get("on")
+                                .and_then(Value::as_array)
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|kind| kind.as_str().map(str::to_owned))
+                                .collect(),
+                        ),
                         _ => {}
                     }
                 }
@@ -3842,6 +4053,12 @@ fn Composer(
         });
     }
 
+    let format_title = format!(
+        "{} ({})\n{}",
+        crate::i18n::text("Text formatting", &[]),
+        shortcut("F", true),
+        crate::i18n::text("Or type **bold**, *italic* and __underline__", &[]),
+    );
     rsx! {
         div { class: "dxf-composer-shell px-3 pb-3 shrink-0 relative",
 
@@ -3922,15 +4139,6 @@ fn Composer(
                 }
             }
 
-            if format_bar {
-                div { class: "dxf-format-bar", role: "toolbar", aria_label: crate::i18n::text("Text formatting", &[]),
-                    FormatButton { composer: composer_id.clone(), kind: "b", title: crate::i18n::text("Bold", &[]), b { "B" } }
-                    FormatButton { composer: composer_id.clone(), kind: "i", title: crate::i18n::text("Italic", &[]), i { "I" } }
-                    FormatButton { composer: composer_id.clone(), kind: "u", title: crate::i18n::text("Underline", &[]), u { "U" } }
-                    FormatButton { composer: composer_id.clone(), kind: "s", title: crate::i18n::text("Strikethrough", &[]), s { "S" } }
-                    FormatButton { composer: composer_id.clone(), kind: "spoiler", title: crate::i18n::text("Spoiler: hidden until pressed", &[]), {crate::i18n::text("Spoiler", &[])} }
-                }
-            }
             if loading_image() {
                 div { class: "mb-2 flex items-center text-[11px] text-[var(--text-dim)]", role: "status",
                     span { class: "dx-spinner" }
@@ -4024,9 +4232,38 @@ fn Composer(
 
             form {
                 onsubmit: move |e| { e.prevent_default(); submit(); },
+                div { class: "border border-[var(--border-strong)] rounded-xl bg-[var(--panel)] focus-within:border-[var(--accent)] transition-colors",
+                if format_bar {
+                    div {
+                        class: "dxf-format-bar",
+                        role: "toolbar",
+                        aria_label: crate::i18n::text("Text formatting", &[]),
+                        onkeydown: {
+                            let id = composer_id.clone();
+                            move |e: KeyboardEvent| if e.key() == Key::Escape {
+                                e.prevent_default();
+                                e.stop_propagation();
+                                show_format.set(false);
+                                composer_call(&id, "focus", &[]);
+                            }
+                        },
+                        FormatButtons { composer: composer_id.clone(), lit: lit(), markdown, compact: false }
+                        if markdown {
+                            span { class: "dxf-fmt-chip", tabindex: "0",
+                                {super::form_kit::icon(super::icons::CHECK)}
+                                {crate::i18n::text("Markdown", &[])}
+                                span { class: "dxf-fmt-tip dxf-fmt-tip-end", role: "tooltip",
+                                    {crate::i18n::text("Headings, lists, quotes, code and links render in this channel", &[])}
+                                }
+                            }
+                        } else {
+                            span { class: "dxf-fmt-note", {crate::i18n::text("Bold, italic and underline work everywhere", &[])} }
+                        }
+                    }
+                }
                 // A minimum, not a height: lines past the first must push the row up, not spill over the messages.
                 div {
-                    class: "border border-[var(--border-strong)] rounded-xl bg-[var(--panel)] flex pl-2 pr-2.5 gap-2 focus-within:border-[var(--accent)] transition-colors",
+                    class: "flex pl-2 pr-2.5 gap-2",
                     // One line of the field is 32px like the buttons, so at 3rem every
                     // item is centred, and as it grows they stay level with its last line.
                     style: "min-height: 3rem; align-items: flex-end; padding-top: 7px; padding-bottom: 7px;",
@@ -4096,6 +4333,8 @@ fn Composer(
                         class: "dxf-composer flex-1 min-w-0 text-[14px] text-[var(--text)]",
                         style: "padding-top: 5.5px; padding-bottom: 5.5px;",
                         contenteditable: "true",
+                        "data-markdown": "{markdown}",
+                        "data-bar": "{format_bar}",
                         "data-placeholder": crate::i18n::text("Message {0}", &[composer_label.clone()]),
                         role: "textbox",
                         aria_autocomplete: "list",
@@ -4105,6 +4344,27 @@ fn Composer(
                         aria_label: crate::i18n::text("Message {0}", &[(composer_label).to_string()]),
                     }
 
+                    // The top layer, placed by COMPOSER_JS: a chat in a raised grid panel would trap it (trap 22).
+                    if selecting() && !format_bar {
+                        div {
+                            id: "{composer_id}-selection",
+                            "popover": "manual",
+                            class: "dxf-selection-bar",
+                            role: "toolbar",
+                            aria_label: crate::i18n::text("Format selection", &[]),
+                            onmounted: { let id = composer_id.clone(); move |_| composer_call(&id, "place", &[]) },
+                            onkeydown: {
+                                let id = composer_id.clone();
+                                move |e: KeyboardEvent| if e.key() == Key::Escape {
+                                    e.prevent_default();
+                                    e.stop_propagation();
+                                    composer_call(&id, "unselect", &[]);
+                                }
+                            },
+                            FormatButtons { composer: composer_id.clone(), lit: lit(), markdown, compact: true }
+                        }
+                    }
+
                     button {
                         r#type: "button",
                         class: if show_format() {
@@ -4112,7 +4372,7 @@ fn Composer(
                         } else {
                             "w-8 h-8 shrink-0 flex items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--panel2)] text-[var(--text-muted)] hover:text-[var(--accent-strong)] hover:border-[var(--accent)] transition-colors"
                         },
-                        title: crate::i18n::text("Text formatting", &[]),
+                        title: "{format_title}",
                         aria_label: crate::i18n::text("Text formatting", &[]),
                         aria_pressed: show_format(),
                         onmousedown: move |e| e.prevent_default(),
@@ -4145,7 +4405,7 @@ fn Composer(
 
                     if !is_dm && state.read().server_chat_tools {
                         if let Some(guild_id) = state.read().channels.iter().find(|channel| channel.id == channel_id).map(|channel| channel.guild_id) {
-                            super::chat_tools::StickerPicker {
+                            super::stickers::StickerPicker {
                                 channel_id,
                                 guild_id,
                                 open: show_stickers,
@@ -4167,26 +4427,11 @@ fn Composer(
                         }
                     }
                 }
-                // A phone has no keyboard shortcuts to show, and the row would cost a line of chat.
-                div {
-                    class: "flex flex-wrap pt-1.5 px-1 font-mono text-[10px] text-[var(--text-dim)]",
-                    style: "column-gap: 0.875rem; row-gap: 0.125rem;",
-                    span { class: "dxf-desktop-hint", {crate::i18n::text("Enter send", &[])} }
-                    span { class: "dxf-desktop-hint", {crate::i18n::text("Shift+Enter new line", &[])} }
-                    span { class: "dxf-desktop-hint", {crate::i18n::text(":name for emoji", &[])} }
-                    span {
-                        class: "dxf-desktop-hint",
-                        title: crate::i18n::text("Or type **bold**, *italic* and __underline__", &[]),
-                        {crate::i18n::text("{0}B bold · {0}I italic · {0}U underline", &[shortcut.to_string()])}
-                    }
-                    if markdown {
-
-                        span {
-                            class: "text-[var(--accent-strong)]",
-                            title: crate::i18n::text("Headings, lists, quotes, code and links render here", &[]),
-                            {crate::i18n::text("Markdown on", &[])}
-                        }
-                    }
+                }
+                div { class: "dxf-keys dxf-composer-hint",
+                    {super::form_kit::key_line(&crate::i18n::text("{0} to send", &[super::form_kit::key("Enter")]))}
+                    {super::form_kit::key_line(&crate::i18n::text("{0} new line", &[super::form_kit::key("Shift+Enter")]))}
+                    {super::form_kit::key_line(&crate::i18n::text("{0} for emoji", &[super::form_kit::key(crate::i18n::label(":name"))]))}
                 }
             }
         }
@@ -4196,6 +4441,68 @@ fn Composer(
 #[cfg(test)]
 mod composer_tests {
     use super::*;
+
+    #[test]
+    fn the_markdown_formats_are_offered_only_where_markdown_is_on() {
+        use dioxus::core::{AttributeValue, Mutation};
+        let offered = |markdown: bool, compact: bool| {
+            let mut dom = VirtualDom::new_with_props(
+                |(markdown, compact): (bool, bool)| {
+                    let lit = vec!["i".to_string()];
+                    rsx! { FormatButtons { composer: "c", lit, markdown, compact } }
+                },
+                (markdown, compact),
+            );
+            let (mut names, mut pressed) = (Vec::new(), 0);
+            for edit in dom.rebuild_to_vec().edits {
+                if let Mutation::SetAttribute {
+                    name,
+                    value: AttributeValue::Text(value),
+                    ..
+                } = edit
+                {
+                    match name {
+                        "aria-label" => names.push(value),
+                        "aria-pressed" => pressed += usize::from(value == "true"),
+                        _ => {}
+                    }
+                }
+            }
+            assert_eq!(pressed, 1);
+            names.sort();
+            names
+        };
+        let spoiler = "Spoiler: hidden until pressed";
+        let everywhere = ["Bold", "Italic", spoiler, "Strikethrough", "Underline"];
+        assert_eq!(offered(false, false), everywhere);
+        assert_eq!(offered(false, true), everywhere);
+        assert_eq!(
+            offered(true, true),
+            [
+                "Bold",
+                "Italic",
+                "Link",
+                spoiler,
+                "Strikethrough",
+                "Underline"
+            ]
+        );
+        assert_eq!(
+            offered(true, false),
+            [
+                "Bold",
+                "Bulleted list",
+                "Code",
+                "Heading",
+                "Italic",
+                "Link",
+                "Quote",
+                spoiler,
+                "Strikethrough",
+                "Underline"
+            ]
+        );
+    }
 
     #[test]
     fn selecting_or_reselecting_a_dm_requests_focus_but_incoming_messages_do_not() {

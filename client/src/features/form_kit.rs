@@ -1,4 +1,4 @@
-//! The parts the Agents, Edit profile and Guild settings dialogs are built from: a
+//! The parts the Agents, Edit profile, Guild settings and New sticker dialogs are built from: a
 //! header, sections and cards, switches, choice cards, steppers, a profile card
 //! preview and a pinned Cancel / Save bar. Styled by
 //! `assets/form_kit.css`, which `KitStyle` mounts.
@@ -104,6 +104,7 @@ pub(crate) fn SaveBar(
     hint: Option<String>,
     error: Option<String>,
     #[props(into)] save_label: String,
+    #[props(default = super::icons::CHECK)] save_icon: &'static str,
     save_disabled: bool,
     on_cancel: EventHandler<()>,
     on_save: EventHandler<()>,
@@ -130,7 +131,7 @@ pub(crate) fn SaveBar(
                 aria_label: "{save_label}",
                 disabled: save_disabled,
                 onclick: move |_| on_save.call(()),
-                {icon(super::icons::CHECK)}
+                {icon(save_icon)}
                 "{save_label}"
             }
         }
@@ -166,6 +167,28 @@ pub(crate) fn ProfilePreview(
 /// Asked when a dialog with unsaved changes is closed.
 #[component]
 pub(crate) fn DiscardPrompt(on_keep: EventHandler<()>, on_discard: EventHandler<()>) -> Element {
+    rsx! {
+        ConfirmPrompt {
+            title: crate::i18n::text("Discard changes?", &[]),
+            help: crate::i18n::text("What you changed here hasn't been saved.", &[]),
+            keep_label: crate::i18n::text("Keep editing", &[]),
+            confirm_label: crate::i18n::text("Discard", &[]),
+            on_keep,
+            on_confirm: on_discard,
+        }
+    }
+}
+
+/// A question over the dialog or panel it is drawn in, which must be positioned.
+#[component]
+pub(crate) fn ConfirmPrompt(
+    #[props(into)] title: String,
+    #[props(into)] help: String,
+    #[props(into)] keep_label: String,
+    #[props(into)] confirm_label: String,
+    on_keep: EventHandler<()>,
+    on_confirm: EventHandler<()>,
+) -> Element {
     use_hook(|| super::focus::focus_first(DISCARD));
     rsx! {
         div {
@@ -183,16 +206,32 @@ pub(crate) fn DiscardPrompt(on_keep: EventHandler<()>, on_discard: EventHandler<
                         on_keep.call(());
                     }
                 },
-                h3 { id: "dxf-kit-discard-title", class: "dxf-kit-display dxf-kit-discard-title", {crate::i18n::text("Discard changes?", &[])} }
-                p { class: "dxf-kit-help", {crate::i18n::text("What you changed here hasn't been saved.", &[])} }
+                h3 { id: "dxf-kit-discard-title", class: "dxf-kit-display dxf-kit-discard-title", "{title}" }
+                p { class: "dxf-kit-help", "{help}" }
                 div { class: "dxf-kit-discard-actions",
-                    button { r#type: "button", class: "dxf-btn-quiet dxf-btn-lg", aria_label: crate::i18n::text("Keep editing", &[]), onclick: move |_| on_keep.call(()),
-                        {crate::i18n::text("Keep editing", &[])}
+                    button { r#type: "button", class: "dxf-btn-quiet dxf-btn-lg", aria_label: "{keep_label}", onclick: move |_| on_keep.call(()),
+                        "{keep_label}"
                     }
-                    button { r#type: "button", class: "dxf-btn-danger dxf-btn-lg", aria_label: crate::i18n::text("Discard", &[]), onclick: move |_| on_discard.call(()),
-                        {crate::i18n::text("Discard", &[])}
+                    button { r#type: "button", class: "dxf-btn-danger dxf-btn-lg", aria_label: "{confirm_label}", onclick: move |_| on_confirm.call(()),
+                        "{confirm_label}"
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Wraps a key's name on its way into a translated line, for `key_line` to find.
+pub(crate) fn key(name: &str) -> String {
+    format!("\u{1}{name}\u{1}")
+}
+
+/// A hint such as "Enter to send", the names passed through `key` in semibold.
+pub(crate) fn key_line(line: &str) -> Element {
+    rsx! {
+        span {
+            for (i, part) in line.split('\u{1}').enumerate() {
+                if i % 2 == 1 { b { key: "{i}", "{part}" } } else { "{part}" }
             }
         }
     }
