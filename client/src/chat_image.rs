@@ -20,7 +20,7 @@ pub fn read_file(path: &Path) -> Result<String, String> {
 #[cfg(test)]
 fn read_file_strict(path: &Path, max_bytes: usize) -> Result<String, String> {
     let max_bytes = max_bytes.min(MAX_DM_BYTES);
-    let file = std::fs::File::open(path).map_err(|_| "Couldn't read that file.")?;
+    let file = gromi_rt::fs::File::open(path).map_err(|_| "Couldn't read that file.")?;
     let metadata = file.metadata().map_err(|_| "Couldn't read that file.")?;
     if !metadata.is_file() {
         return Err("That's not an image file.".into());
@@ -68,7 +68,7 @@ type Accept = fn(&[u8], usize) -> Result<String, String>;
 
 fn read_file_with(path: &Path, max_bytes: usize, accept: Accept) -> Result<String, String> {
     let max_bytes = max_bytes.min(MAX_DM_BYTES);
-    let file = std::fs::File::open(path).map_err(|_| "Couldn't read that file.")?;
+    let file = gromi_rt::fs::File::open(path).map_err(|_| "Couldn't read that file.")?;
     let metadata = file.metadata().map_err(|_| "Couldn't read that file.")?;
     if !metadata.is_file() {
         return Err("That's not an image file.".into());
@@ -89,7 +89,7 @@ fn read_file_with(path: &Path, max_bytes: usize, accept: Accept) -> Result<Strin
 /// Read in the drop handler itself: a screenshot dragged from macOS's thumbnail
 /// sits in a temporary folder that is emptied moments after the drop.
 pub fn read_dropped(path: &Path) -> Option<std::sync::Arc<Vec<u8>>> {
-    let file = std::fs::File::open(path).ok()?;
+    let file = gromi_rt::fs::File::open(path).ok()?;
     if !file.metadata().ok()?.is_file() {
         return None;
     }
@@ -101,7 +101,7 @@ pub fn read_dropped(path: &Path) -> Option<std::sync::Arc<Vec<u8>>> {
 }
 
 fn compress_image_file(path: &Path, max_bytes: usize) -> Result<String, String> {
-    let file = std::fs::File::open(path).map_err(|_| "Couldn't read that file.")?;
+    let file = gromi_rt::fs::File::open(path).map_err(|_| "Couldn't read that file.")?;
     let mut bytes = Vec::new();
     file.take(MAX_INPUT_FILE_BYTES + 1)
         .read_to_end(&mut bytes)

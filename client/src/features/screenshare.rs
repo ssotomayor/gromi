@@ -2060,6 +2060,11 @@ pub fn ScreenShareBridge() -> Element {
                 s.write().screen_capture_available = true;
                 return;
             }
+            // A page shares nothing yet (#731), whatever the browser offers.
+            if cfg!(target_family = "wasm") {
+                s.write().screen_capture_available = false;
+                return;
+            }
             let mut eval = document::eval(
                 "dioxus.send(!!(navigator && navigator.mediaDevices                  && navigator.mediaDevices.getDisplayMedia));",
             );

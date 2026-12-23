@@ -3180,11 +3180,13 @@
   "Calls are not available in the browser yet.": ["Las llamadas aún no están disponibles en el navegador.", "As chamadas ainda não estão disponíveis no navegador.", "浏览器中暂不支持通话。", "通話はまだブラウザーでは利用できません。"],
   "Voice is not available in the browser yet.": ["La voz aún no está disponible en el navegador.", "A voz ainda não está disponível no navegador.", "浏览器中暂不支持语音。", "ボイスはまだブラウザーでは利用できません。"],
   "Activities are not available in the browser yet.": ["Las actividades aún no están disponibles en el navegador.", "As atividades ainda não estão disponíveis no navegador.", "浏览器中暂不支持活动。", "アクティビティはまだブラウザーでは利用できません。"],
-  "Choosing a file is not available in the browser yet.": ["Elegir un archivo aún no está disponible en el navegador.", "Escolher um arquivo ainda não está disponível no navegador.", "浏览器中暂不支持选择文件。", "ファイルの選択はまだブラウザーでは利用できません。"],
-  "Saving a file is not available in the browser yet.": ["Guardar un archivo aún no está disponible en el navegador.", "Salvar um arquivo ainda não está disponível no navegador.", "浏览器中暂不支持保存文件。", "ファイルの保存はまだブラウザーでは利用できません。"],
   "Google Drive backup is not available in the browser yet.": ["La copia en Google Drive aún no está disponible en el navegador.", "O backup no Google Drive ainda não está disponível no navegador.", "浏览器中暂不支持 Google Drive 备份。", "Google ドライブへのバックアップはまだブラウザーでは利用できません。"],
   "A stream opens in its own window only in the desktop app.": ["Una transmisión solo se abre en su propia ventana en la app de escritorio.", "Uma transmissão só abre em janela própria no app de desktop.", "只有桌面应用才能在独立窗口中打开直播。", "配信を別ウィンドウで開けるのはデスクトップ アプリだけです。"],
   "Paste with the browser's own shortcut.": ["Pega con el atajo del propio navegador.", "Cole com o atalho do próprio navegador.", "请使用浏览器自带的快捷键粘贴。", "ブラウザーのショートカットで貼り付けてください。"],
   "A browser has no calibrated microphone.": ["Un navegador no tiene micrófono calibrado.", "Um navegador não tem microfone calibrado.", "浏览器没有已校准的麦克风。", "ブラウザーには調整済みのマイクがありません。"],
-  "Reload the page to update.": ["Recarga la página para actualizar.", "Recarregue a página para atualizar.", "重新加载页面即可更新。", "更新するにはページを再読み込みしてください。"]
+  "Reload the page to update.": ["Recarga la página para actualizar.", "Recarregue a página para atualizar.", "重新加载页面即可更新。", "更新するにはページを再読み込みしてください。"],
+  "A server name or a wss:// address. Press Enter to connect.": ["Un nombre de servidor o una dirección wss://. Pulsa Enter para conectar.", "Um nome de servidor ou um endereço wss://. Pressione Enter para conectar.", "服务器名称或 wss:// 地址。按 Enter 连接。", "サーバー名または wss:// アドレス。Enter で接続します。"],
+  "The browser could not read that file.": ["El navegador no pudo leer ese archivo.", "O navegador não conseguiu ler esse arquivo.", "浏览器无法读取该文件。", "ブラウザーはそのファイルを読み取れませんでした。"],
+  "That file is too large to open in the browser.": ["Ese archivo es demasiado grande para abrirlo en el navegador.", "Esse arquivo é grande demais para abrir no navegador.", "该文件太大，无法在浏览器中打开。", "そのファイルは大きすぎて、ブラウザーでは開けません。"],
+  "A browser keeps your keys in its own storage, not in a folder.": ["Un navegador guarda tus claves en su propio almacenamiento, no en una carpeta.", "Um navegador guarda suas chaves no próprio armazenamento, não em uma pasta.", "浏览器将密钥保存在自己的存储中，而不是文件夹里。", "ブラウザーはキーをフォルダーではなく、自身のストレージに保存します。"]
 }

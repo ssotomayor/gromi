@@ -263,7 +263,11 @@ fn FindServer(
                 super::add_server::CodeLookup {
                     on_add,
                     on_go: on_connect,
-                    hint: crate::i18n::text("A code, a server name or a quic:// address. Press Enter to connect.", &[]),
+                    hint: if cfg!(target_family = "wasm") {
+                        crate::i18n::text("A server name or a wss:// address. Press Enter to connect.", &[])
+                    } else {
+                        crate::i18n::text("A code, a server name or a quic:// address. Press Enter to connect.", &[])
+                    },
                 }
                 div { class: "dxf-cards",
                     button {
@@ -284,17 +288,19 @@ fn FindServer(
                             }
                         }
                     }
-                    button {
-                        r#type: "button",
-                        class: "dxf-card",
-                        onclick: move |_| add.open(AddView::Host),
-                        span { class: "dxf-card-top",
-                            span { class: "dxf-route-icon", dangerous_inner_html: icons::SERVER }
-                            span { class: "dxf-ico", style: "color: var(--text-dim);", dangerous_inner_html: icons::ARROW_UP_RIGHT }
-                        }
-                        span {
-                            span { class: "dxf-route-title", {crate::i18n::text("Host your own", &[])} }
-                            span { class: "dxf-route-sub", {crate::i18n::text("On this computer, or an always-on machine", &[])} }
+                    if cfg!(not(target_family = "wasm")) {
+                        button {
+                            r#type: "button",
+                            class: "dxf-card",
+                            onclick: move |_| add.open(AddView::Host),
+                            span { class: "dxf-card-top",
+                                span { class: "dxf-route-icon", dangerous_inner_html: icons::SERVER }
+                                span { class: "dxf-ico", style: "color: var(--text-dim);", dangerous_inner_html: icons::ARROW_UP_RIGHT }
+                            }
+                            span {
+                                span { class: "dxf-route-title", {crate::i18n::text("Host your own", &[])} }
+                                span { class: "dxf-route-sub", {crate::i18n::text("On this computer, or an always-on machine", &[])} }
+                            }
                         }
                     }
                 }

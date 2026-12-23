@@ -91,6 +91,8 @@ tokio = { workspace = true, features = ["rt-multi-thread", "process", "net", "fs
 getrandom = { version = "0.2", features = ["js"] }
 # A page reads a body as a stream; `http::Body` is what hides that.
 reqwest = { workspace = true, features = ["stream"] }
+js-sys = "0.3"
+wasm-bindgen-futures = "0.4"
 # dioxus-web 0.7.10 calls Window::location without asking web-sys for it.
 wasm-bindgen = "0.2"
 web-sys = { version = "0.3", features = ["Clipboard", "Document", "Element", "HtmlHeadElement", "Location", "Navigator", "Window", "console"] }

@@ -1067,6 +1067,11 @@ pub fn App() -> Element {
 
     let mut load_failure = None;
     let mut identity = use_signal(|| {
+        // A page's keys are sealed until `Unlock` has a passphrase; it loads them then.
+        #[cfg(target_family = "wasm")]
+        if !crate::keyvault::held() {
+            return None;
+        }
         let identity = Identity::load().unwrap_or_else(|error| {
             tracing::warn!(%error, "could not open the saved identity");
             load_failure = Some(error);

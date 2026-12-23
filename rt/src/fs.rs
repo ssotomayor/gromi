@@ -12,7 +12,7 @@ mod native {
     use std::path::{Path, PathBuf};
 
     pub use std::fs::{
-        create_dir_all, read, read_to_string, remove_dir_all, remove_file, rename, write,
+        File, create_dir_all, read, read_to_string, remove_dir_all, remove_file, rename, write,
     };
 
     pub fn exists(path: impl AsRef<Path>) -> bool {
@@ -99,6 +99,71 @@ mod web {
     use wasm_bindgen::{JsCast, JsValue};
     use web_sys::Storage;
 
+    thread_local! {
+        static HELD: std::cell::RefCell<std::collections::HashMap<PathBuf, std::rc::Rc<[u8]>>> =
+            std::cell::RefCell::new(std::collections::HashMap::new());
+    }
+
+    /// A page is handed a picked file's bytes, never a path. Held here under one so the
+    /// code that reads a path can; memory only, until `release`.
+    pub fn hold(path: impl Into<PathBuf>, bytes: Vec<u8>) {
+        HELD.with(|held| held.borrow_mut().insert(path.into(), bytes.into()));
+    }
+
+    pub fn release(path: impl AsRef<Path>) {
+        HELD.with(|held| held.borrow_mut().remove(path.as_ref()));
+    }
+
+    pub(crate) fn held(path: &Path) -> Option<std::rc::Rc<[u8]>> {
+        HELD.with(|held| held.borrow().get(path).cloned())
+    }
+
+    /// As much of `std::fs::File` as reading a picked or stored file takes.
+    pub struct File(io::Cursor<std::rc::Rc<[u8]>>);
+
+    pub struct Metadata(u64);
+
+    impl Metadata {
+        pub fn is_file(&self) -> bool {
+            true
+        }
+
+        pub fn len(&self) -> u64 {
+            self.0
+        }
+
+        pub fn is_empty(&self) -> bool {
+            self.0 == 0
+        }
+    }
+
+    impl File {
+        pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
+            let path = path.as_ref();
+            let bytes = match held(path) {
+                Some(bytes) => bytes,
+                None => read(path)?.into(),
+            };
+            Ok(Self(io::Cursor::new(bytes)))
+        }
+
+        pub fn metadata(&self) -> io::Result<Metadata> {
+            Ok(Metadata(self.0.get_ref().len() as u64))
+        }
+    }
+
+    impl io::Read for File {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            self.0.read(buffer)
+        }
+    }
+
+    impl io::Seek for File {
+        fn seek(&mut self, to: io::SeekFrom) -> io::Result<u64> {
+            self.0.seek(to)
+        }
+    }
+
     const PREFIX: &str = "gromi-file:";
     /// One origin gets about 5 MB for everything; a blob here would starve the settings.
     pub const MAX_FILE_BYTES: usize = 512 * 1024;
@@ -156,6 +221,9 @@ mod web {
 
     pub fn read(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
         let path = path.as_ref();
+        if let Some(bytes) = held(path) {
+            return Ok(bytes.to_vec());
+        }
         let value = stored(path)?.ok_or_else(|| missing(path))?;
         match value.split_at_checked(1) {
             Some(("t", text)) => Ok(text.as_bytes().to_vec()),
