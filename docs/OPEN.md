@@ -15,7 +15,7 @@ and the decisions taken deliberately.
 | Phase | State |
 |---|---|
 | P1 persistence · P2 deploy artifacts · P4 safety · P5b catalog · P5a core · P6 export/import + named rendezvous | done, tested |
-| P3 web/PWA client | open (#731) |
+| P3 web/PWA client | built and smoke-tested headless, never run in a browser, not hosted (#731; left: #744, #746, #750, #752) |
 | P5a tail — delta-sync resume, 2k-connection benchmark | open |
 | P6 tail — signed "guild moved" redirect, cross-instance media copy | open (#149) |
 | P7 cluster mode | demand-gated |

@@ -422,6 +422,7 @@ devcontainer up --workspace-folder . --remove-existing-container   # after editi
 | Windows | Server, client installer and portable ZIP |
 | macOS ARM64 | Server and client DMG |
 | Android ARM64 | Client APK |
+| Web | None: `web-client.yml` builds the page as an artifact on request — [Testing the web client](#testing-the-web-client) |
 
 Each asset keeps its minisign signature. Existing Linux installations remain usable; the server keeps receiving releases.
 
@@ -458,7 +459,7 @@ No release carries a web client yet (#731). `.github/workflows/web-client.yml` r
 | Job | Gives |
 |---|---|
 | `smoke` | `scripts/test-web-smoke.sh`: the linked page in jsdom against a local gateway and relay — choose a passphrase, come back, forget it, join a server and send a message, join a call (against a stand-in call library: the join, the key, mute and leave, no sound), send and receive a DM. Finds a panic or a hang; sees nothing visual |
-| `bundle` | `Gromi-web.tar.gz`, the static page `dx bundle --web --release` makes |
+| `bundle` | `Gromi-web.tar.gz`: `scripts/web-bundle.sh`, the static page `dx bundle --web --release` makes plus its install manifest and icons (`client/web/`) |
 
 ```bash
 gh run download <run id> -n Gromi-web               # or the run page's Artifacts
@@ -475,6 +476,20 @@ python3 -m http.server 8080 --directory gromi-web   # then open http://localhost
 | The microphone permission, and one click before sound plays | the browser's rules, not ours |
 
 Locally the smoke script needs `wasm-bindgen-cli` at `Cargo.lock`'s version on `PATH`, and Node 22. No browser has run the page: the first one to open it is the test.
+
+### Hosting it
+
+Nothing publishes the page; it is a folder of static files. Where it is served decides who is trusted:
+
+| Rule | Because |
+|---|---|
+| Its own origin, with nothing else on it | a held key is sealed in that origin's storage, and any other script served there can read the storage and drive the page. Not a path under the site |
+| `https://` | a browser gives a page no microphone, no install and no `crypto.subtle` without it |
+| `.wasm` as `application/wasm`, compressed; `index.html` not cached, `assets/` cached for good | the wasm is ~19 MB raw and streams only under that type; dx names every asset by its hash, and `index.html` is what points at the new ones |
+| No service worker | an update is a reload (`Reload the page to update.`); a cached shell would keep serving old code to a page that holds a key |
+| Every server it should reach names the origin in `GROMI_WEB_ORIGINS` and is on `wss://` | traps 4 and 15 |
+
+From an `https://` page the public list, server names and friend codes do not resolve yet, and a page does not hold the phone's attention lease (#752); DM calls and app sounds are #750; signers are #744; pictures are fetched again at every visit (#746).
 
 ## Android release APK
 
