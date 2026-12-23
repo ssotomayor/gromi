@@ -66,7 +66,8 @@ async-trait = { version = "=0.1.89", optional = true }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 tokio-tungstenite = { workspace = true }
-livekit = "=0.9.5"
+# Without a TLS feature the voice engine cannot dial a wss:// SFU at all.
+livekit = { version = "=0.9.5", features = ["rustls-tls-webpki-roots"] }
 # Later SDK dependency patches changed APIs without a semver break; keep the compatible set.
 libwebrtc = "=0.3.52"
 webrtc-sys = "=0.3.49"

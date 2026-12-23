@@ -31,6 +31,13 @@ pub async fn serve(opts: ServerOptions) -> Result<(), String> {
             .zip(opts.livekit_api_secret.clone()),
         opts.ice_servers.clone().unwrap_or_default().0,
     );
+    livekit_cfg.explicit_fallbacks = opts
+        .livekit_fallback_urls
+        .iter()
+        .flatten()
+        .map(|u| u.trim().to_string())
+        .filter(|u| !u.is_empty())
+        .collect();
 
     let want_autospawn = opts.livekit_autospawn.unwrap_or(true);
     let _livekit_handle = if want_autospawn && explicit_url.is_none() {
@@ -65,6 +72,7 @@ pub async fn serve(opts: ServerOptions) -> Result<(), String> {
 
     tracing::info!(
         explicit_url = ?livekit_cfg.explicit_url,
+        fallback_urls = ?livekit_cfg.explicit_fallbacks,
         public_host = ?livekit_cfg.public_host,
         port = livekit_cfg.port,
         "livekit configured"

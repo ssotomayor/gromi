@@ -1312,6 +1312,7 @@ async fn the_server_evicts_every_seat_a_person_holds_in_a_call() {
         lan_host: None,
         public_host: None,
         alternate_hosts: Vec::new(),
+        explicit_fallbacks: Vec::new(),
         fallback: None,
         api_key: env_or("LIVEKIT_API_KEY", "devkey"),
         api_secret: env_or(
