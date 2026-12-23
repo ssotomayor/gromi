@@ -21,8 +21,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -230,7 +231,8 @@ private fun Weight(path: String, weight: StickerWeight) {
     val colors = Gromi.colors
     val shape = RoundedCornerShape(12.dp)
     val tint = if (weight.over) colors.danger else colors.success
-    val size by produceState<Pair<Int, Int>?>(null, path) { value = withContext(Dispatchers.IO) { pictureSize(path) } }
+    var size by remember(path) { mutableStateOf<Pair<Int, Int>?>(null) }
+    LaunchedEffect(path) { size = withContext(Dispatchers.IO) { pictureSize(path) } }
     Column(
         Modifier
             .fillMaxWidth()
