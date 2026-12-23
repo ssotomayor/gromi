@@ -63,6 +63,7 @@ when it exists; a misspelt key or table is refused at start. `LIVEKIT_PORT` is a
 | Rendezvous admission (fixed) | 1,024 HTTP connections, 32 per IPv4 or IPv6 /64 | 10 s header deadline. Each origin gets 30 requests/min each for `/discover`, `/config`, `/resolve` and 10/min for `/control`. Each budget tracks up to 8,192 origins. Upgraded control sockets keep their slot. |
 | iroh relay (fixed) | 512 connections | 2 MiB/s per sender, 4 MiB burst |
 | `GROMI_RENDEZVOUS_ADDR` | `0.0.0.0:7700` | HTTP bind: `/control`, `/discover`, `/resolve`, `/config`, `/voice-token`, `/voice-evict` |
+| `GROMI_RENDEZVOUS_PROXY_ADDR` | — | a second bind for a TLS proxy on the same machine, so an `https://` page can use the rendezvous at `wss://<host>` (443). Each request's last `X-Forwarded-For` hop is the client; one without it gets 400. Only the proxy may reach it, or anyone could name any client: under compose it is `7703`, published on `127.0.0.1` alone |
 | `GROMI_RENDEZVOUS_DATA_DIR` | `./rendezvous-data` | name reservations, `reservations.db` (SQLite) |
 | `GROMI_RENDEZVOUS_PUBLIC_HOSTS` | — | comma-separated host names (or URLs) hosts dial this rendezvous by; loopback and interface addresses always count. A host's ownership signature names the host it dialled, and one naming anything else is refused, so a rendezvous reached by DNS name refuses every named host until this lists it. Compose fills it from `PUBLIC_HOST` |
 | `GROMI_RENDEZVOUS_RELAY_ADDR` | `0.0.0.0:7701` | iroh relay bind, the one that carries ciphertext for hosts behind NAT |
@@ -108,7 +109,7 @@ peer's IP, and a proxy makes every host the same peer.
 | `GROMI_CONFIG_DIR` | OS config dir | identity, settings, release log; a pre-rename `dioxusfun` folder is moved here once |
 | `GROMI_WEBVIEW_DEBUG_PORT` | off | Windows Debug only: opt-in loopback WebView diagnostics on a nonzero TCP port; release builds ignore it |
 | `GROMI_VAULT` | chosen on first run | `keychain` or `file`: where the passphrase that locks key files lives; a value that disagrees with `vault.backend` is refused |
-| `GROMI_RENDEZVOUS_URL` | `ws://rendezvous.usegromi.xyz:7700` | presets the rendezvous; plain `ws://` because the rendezvous is never behind TLS |
+| `GROMI_RENDEZVOUS_URL` | `ws://rendezvous.usegromi.xyz:7700` | presets the rendezvous; plain `ws://`, since most run without TLS. An `https://` page asks a `ws://<host>:7700` rendezvous at `https://<host>` instead |
 | `GROMI_DM_ICE_SERVERS` | `[{"urls":["stun:stun.cloudflare.com:3478"]}]` | JSON list of STUN/TURN servers for private DM calls; each entry accepts `urls`, `username`, `password`. Credentials stay local and are never sent through Nostr |
 | `GROMI_DM_RELAY_ONLY` | off | `1` requires a configured TURN server and excludes direct media connections |
 | `GIPHY_API_KEY` | the build's | GIF picker key. Read at compile time (CI secret `GIPHY_API_KEY`) and overridden at run time; unset in both hides the GIF button. A job reads secrets when it starts, so a run already going when the secret is set ships without it; CI has no manual trigger, the next push to master builds it in. Searches go from the client to GIPHY; readers fetch the GIF from GIPHY too |
@@ -373,7 +374,7 @@ toolchain and cannot build, so `out/` is produced elsewhere and synced in.
 |---|---|---|
 | `usegromi.xyz`, `www` | the site, HTTPS | nginx vhost `usegromi.xyz`, root `/var/www/discordia.world`, certbot cert `usegromi.xyz`, `error_page 404 /404.html`, `/_next/static/` immutable for a year |
 | `app.usegromi.xyz` | `wss://` gateway proxy to 127.0.0.1:9000 | nginx vhost `app.usegromi.xyz`, WebSocket upgrade, 1 h timeouts, `X-Forwarded-For` set; the gateway runs with `GROMI_TRUSTED_PROXIES=127.0.0.1` |
-| `rendezvous.usegromi.xyz` | plain `ws://…:7700`, no proxy, no TLS | bare A record; the rendezvous must see real peer addresses |
+| `rendezvous.usegromi.xyz` | plain `ws://…:7700` for the apps and hosts; `wss://` on 443 for web pages | 7700 is direct, no proxy, so the rendezvous sees real peer addresses; 443 is an nginx vhost to `127.0.0.1:7703` (`GROMI_RENDEZVOUS_PROXY_ADDR`), `X-Forwarded-For` set, WebSocket upgrade |
 | `push.usegromi.xyz` | the push relay, HTTPS | nginx vhost to 127.0.0.1:7720, `X-Forwarded-For` set; the relay trusts the bridge gateway it arrives from |
 
 DNS is Cloudflare, every record **DNS only**: a proxied record breaks the rendezvous, QUIC and the `wss://` login.
@@ -490,7 +491,7 @@ Nothing publishes the page; it is a folder of static files. Where it is served d
 | No service worker | an update is a reload (`Reload the page to update.`); a cached shell would keep serving old code to a page that holds a key |
 | Every server it should reach names the origin in `GROMI_WEB_ORIGINS` and is on `wss://` | traps 4 and 15 |
 
-From an `https://` page the public list, server names and friend codes do not resolve yet, and a page does not hold the phone's attention lease (#752); DM calls and app sounds are #750; signers are #744; pictures are fetched again at every visit (#746).
+From an `https://` page the public list, server names and friend codes need the rendezvous on TLS at port 443 (`GROMI_RENDEZVOUS_PROXY_ADDR`). A page does not hold the phone's attention lease (#752); DM calls and app sounds are #750; signers are #744; pictures are fetched again at every visit (#746).
 
 ## Android release APK
 

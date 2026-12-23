@@ -39,3 +39,10 @@ pub(crate) fn add_to_head(html: &str) {
         let _ = head.insert_adjacent_html("beforeend", html);
     }
 }
+
+/// Whether the browser holds this page to secure addresses only.
+pub(crate) fn is_secure() -> bool {
+    web_sys::window()
+        .and_then(|window| window.location().protocol().ok())
+        .is_some_and(|scheme| scheme == "https:")
+}
