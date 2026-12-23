@@ -348,7 +348,7 @@ pub(crate) fn FileServerControls(kit: bool) -> Element {
         )
     };
     rsx! {
-        p { class: explain, {crate::i18n::text("Images are encrypted before uploading. Maximum 10 MiB per image. The server must accept encrypted binary files.", &[])} }
+        p { class: explain, {crate::i18n::text("Images are encrypted before upload (10 MiB maximum per image). If an upload fails, Gromi tries your saved servers. Selecting a preset also allows other presets.", &[])} }
         div { class: if kit { row } else { "" },
             select { class: select, aria_label: crate::i18n::text("File server", &[]),
                 onchange: move |event| {

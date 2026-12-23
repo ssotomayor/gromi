@@ -15,6 +15,7 @@ generational-box = "=0.7.10"
 iana-time-zone = "0.1"
 
 reqwest = { workspace = true }
+bytes = "1"
 secp256k1 = { workspace = true }
 hex = { workspace = true }
 bech32 = "0.11"
