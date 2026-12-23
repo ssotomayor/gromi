@@ -208,11 +208,31 @@ pub fn passphrase() -> Result<Zeroizing<String>, String> {
     crate::android::vault_passphrase()
 }
 
-/// A page has no keychain and no file only this machine reads, so nothing here
-/// may mint a passphrase: it is the person's, typed to unlock (#731).
+/// A page has no keychain and no file only this machine reads, so the passphrase is
+/// the person's: typed at each visit, held only in memory, never minted or stored.
 #[cfg(target_family = "wasm")]
 pub fn passphrase() -> Result<Zeroizing<String>, String> {
-    Err("This browser has not unlocked a key.".into())
+    HELD.with(|held| held.borrow().clone())
+        .ok_or_else(|| LOCKED.to_string())
+}
+
+#[cfg(target_family = "wasm")]
+pub const LOCKED: &str = "Enter your passphrase to open the keys in this browser.";
+
+#[cfg(target_family = "wasm")]
+thread_local! {
+    static HELD: std::cell::RefCell<Option<Zeroizing<String>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(target_family = "wasm")]
+pub fn hold(passphrase: Zeroizing<String>) {
+    HELD.with(|held| *held.borrow_mut() = Some(passphrase));
+}
+
+#[cfg(target_family = "wasm")]
+pub fn held() -> bool {
+    HELD.with(|held| held.borrow().is_some())
 }
 
 #[cfg(not(any(target_os = "android", target_family = "wasm")))]

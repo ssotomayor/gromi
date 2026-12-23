@@ -179,6 +179,9 @@ pub(crate) use voice_invite_link::{
     INVITE_LIFETIME_SECS, VoiceInviteInfo, is_expired_message, message_expiry, parse_voice_invite,
     strip_voice_invite,
 };
+#[cfg(all(feature = "ui", target_family = "wasm"))]
+#[path = "../browser/unlock.rs"]
+pub mod unlock;
 #[cfg(feature = "ui")]
 pub mod voice_menu;
 #[cfg(not(target_family = "wasm"))]
