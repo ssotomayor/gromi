@@ -9,7 +9,7 @@ pub use web::*;
 #[cfg(not(target_family = "wasm"))]
 mod native {
     use std::io;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     pub use std::fs::{
         create_dir_all, read, read_to_string, remove_dir_all, remove_file, rename, write,
@@ -17,6 +17,14 @@ mod native {
 
     pub fn exists(path: impl AsRef<Path>) -> bool {
         path.as_ref().exists()
+    }
+
+    /// What is directly inside, in no order; an entry that cannot be read is left out.
+    pub fn read_dir(dir: impl AsRef<Path>) -> io::Result<Vec<PathBuf>> {
+        Ok(std::fs::read_dir(dir)?
+            .flatten()
+            .map(|entry| entry.path())
+            .collect())
     }
 
     /// Readers see a complete file, with 0600 before any byte lands.
@@ -61,7 +69,7 @@ mod native {
             write_private(&path, b"second").unwrap();
             assert_eq!(read_to_string(&path).unwrap(), "second");
             assert!(exists(&path));
-            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+            assert_eq!(read_dir(&dir).unwrap(), std::slice::from_ref(&path));
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -76,6 +84,7 @@ mod native {
             let dir = std::env::temp_dir().join(format!("gromi-rt-fs-{}", uuid::Uuid::new_v4()));
             assert!(write_private(dir.join("settings.json"), "x").is_err());
             assert!(!exists(&dir));
+            assert_eq!(read_dir(&dir).unwrap_err().kind(), io::ErrorKind::NotFound);
         }
     }
 }
@@ -83,7 +92,7 @@ mod native {
 #[cfg(target_family = "wasm")]
 mod web {
     use std::io;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
@@ -222,6 +231,17 @@ mod web {
                 .map_err(|error| js_error("remove", error))?;
         }
         Ok(())
+    }
+
+    /// The files directly under a folder; one that was never written to is empty, not missing.
+    pub fn read_dir(dir: impl AsRef<Path>) -> io::Result<Vec<PathBuf>> {
+        let dir = dir.as_ref();
+        let inside = key(dir)?.trim_end_matches('/').len() + 1;
+        Ok(keys_under(&storage()?, dir)?
+            .into_iter()
+            .filter(|name| !name[inside..].contains('/'))
+            .map(|name| PathBuf::from(&name[PREFIX.len()..]))
+            .collect())
     }
 
     pub fn exists(path: impl AsRef<Path>) -> bool {

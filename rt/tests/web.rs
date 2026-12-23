@@ -154,6 +154,13 @@ fn a_file_is_a_page_storage_entry_under_its_path() {
         ErrorKind::InvalidData
     );
 
+    assert_eq!(fs::read_dir(dir).unwrap(), [settings.clone()]);
+    assert_eq!(
+        fs::read_dir(dir.join("bookmarks")).unwrap(),
+        [sealed.clone()]
+    );
+    assert!(fs::read_dir(dir.join("never")).unwrap().is_empty());
+
     let moved = dir.join("settings.migrated.json");
     fs::rename(&settings, &moved).unwrap();
     assert!(!fs::exists(&settings) && fs::exists(&moved));

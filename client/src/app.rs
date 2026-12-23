@@ -1076,6 +1076,8 @@ pub fn App() -> Element {
         identity
     });
     let mut load_failure = use_signal(|| load_failure);
+    #[cfg(target_family = "wasm")]
+    let mut vault_locked = use_signal(|| !crate::keyvault::held());
     let mut update_dialog = use_signal(|| false);
     use_effect(move || {
         let request = *updates.open_request.read();
@@ -1155,6 +1157,16 @@ pub fn App() -> Element {
             }
             div { class: "app-shell", style: "{shell}; flex:1; min-height:0; height:auto;",
             match (identity.read().clone(), session.read().clone()) {
+                #[cfg(target_family = "wasm")]
+                (None, _) if vault_locked() => rsx! {
+                    crate::features::unlock::Unlock {
+                        on_open: move |found: Option<Identity>| {
+                            vault_locked.set(false);
+                            load_failure.set(None);
+                            identity.set(found);
+                        },
+                    }
+                },
                 (None, _) => rsx! {
                     div { class: "flex flex-col h-full",
                         if cfg!(target_os = "windows") {
