@@ -457,7 +457,7 @@ No release carries a web client yet (#731). `.github/workflows/web-client.yml` r
 
 | Job | Gives |
 |---|---|
-| `smoke` | `scripts/test-web-smoke.sh`: the linked page in jsdom against a local gateway and relay — choose a passphrase, come back, forget it, join a server and send a message, send and receive a DM. Finds a panic or a hang; sees nothing visual |
+| `smoke` | `scripts/test-web-smoke.sh`: the linked page in jsdom against a local gateway and relay — choose a passphrase, come back, forget it, join a server and send a message, join a call (against a stand-in call library: the join, the key, mute and leave, no sound), send and receive a DM. Finds a panic or a hang; sees nothing visual |
 | `bundle` | `Gromi-web.tar.gz`, the static page `dx bundle --web --release` makes |
 
 ```bash
@@ -471,6 +471,8 @@ python3 -m http.server 8080 --directory gromi-web   # then open http://localhost
 | A server on `wss://`, or `ws://` on this machine | a page cannot dial `quic://`, so a friend's code that resolves to one is refused |
 | That server started with `GROMI_WEB_ORIGINS` naming the page, here `http://localhost:8080` | a gateway refuses every other page (trap 4) |
 | Its passphrase at every visit | the keys are sealed in the browser's storage under it (trap 23) |
+| For calls from an `https://` page, an SFU on `wss://`: the gateway's own `/sfu` behind the same TLS proxy, or `LIVEKIT_URL` | a TLS page may not open `ws://` off this machine; media still needs the SFU's UDP ports or TURN |
+| The microphone permission, and one click before sound plays | the browser's rules, not ours |
 
 Locally the smoke script needs `wasm-bindgen-cli` at `Cargo.lock`'s version on `PATH`, and Node 22. No browser has run the page: the first one to open it is the test.
 

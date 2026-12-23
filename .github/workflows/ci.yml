@@ -250,6 +250,7 @@ jobs:
           node client/tests/e2ee_worker.cjs
           node --test scripts/test-stream-quality.mjs
           node --test scripts/test-stream-audio.mjs
+          node --test scripts/test-web-voice.mjs
           node --test scripts/test-gif-playback.mjs
           node --test scripts/test-startup.mjs
           node --test scripts/test-activity-clock.mjs

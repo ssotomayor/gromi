@@ -2060,16 +2060,15 @@ pub fn ScreenShareBridge() -> Element {
                 s.write().screen_capture_available = true;
                 return;
             }
-            // A page shares nothing yet (#731), whatever the browser offers.
-            if cfg!(target_family = "wasm") {
-                s.write().screen_capture_available = false;
-                return;
-            }
             let mut eval = document::eval(
                 "dioxus.send(!!(navigator && navigator.mediaDevices                  && navigator.mediaDevices.getDisplayMedia));",
             );
             match eval.recv::<bool>().await {
                 Ok(true) => s.write().screen_capture_available = true,
+                // A phone's browser has no screen capture, and nothing to install would add it.
+                Ok(false) if cfg!(target_family = "wasm") => {
+                    s.write().screen_capture_available = false;
+                }
                 Ok(false) => {
                     s.write().screen_capture_available = false;
                     s.write().error_toast = Some(
