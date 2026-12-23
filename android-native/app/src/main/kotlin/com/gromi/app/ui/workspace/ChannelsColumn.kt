@@ -72,6 +72,9 @@ import com.gromi.app.ui.components.TouchTarget
 import com.gromi.app.ui.components.trackPress
 import com.gromi.app.ui.voice.VoiceViewModel
 
+/** Under [TouchTarget] on purpose, for a dense list: the rows span the column. */
+val ChannelRowHeight = 40.dp
+
 /** `channels.rs` `ChannelsColumn`: the guild's name and menu, its channels, then my own strip. */
 @Composable
 fun ChannelsColumn(
@@ -307,7 +310,7 @@ private fun DividerRow(channel: Channel, onMenu: ((Channel, Offset) -> Unit)?) {
     val press = remember { PressPoint() }
     val hold: () -> Unit = { press.inRoot()?.let { onMenu?.invoke(channel, it) } }
     val label = t("Edit divider")
-    val base = Modifier.fillMaxWidth().heightIn(min = if (onMenu == null) 32.dp else TouchTarget)
+    val base = Modifier.fillMaxWidth().heightIn(min = 32.dp)
     val held = if (onMenu == null) {
         base
     } else {
@@ -351,7 +354,7 @@ private fun TextChannelRow(channel: Channel, active: Boolean, onMenu: (Channel, 
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = TouchTarget)
+            .heightIn(min = ChannelRowHeight)
             .clip(shape)
             .background(if (active) colors.accentSoft else Color.Transparent)
             .trackPress(press)
