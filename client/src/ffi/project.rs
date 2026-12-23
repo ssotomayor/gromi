@@ -1691,16 +1691,24 @@ pub(crate) fn message_row(
 // Inline avatars can exceed a MiB. UniFFI would allocate a separate JVM string per row.
 pub(super) fn row_avatars(
     s: &AppState,
+    channel: Id,
     rows: &[MessageRow],
 ) -> std::collections::HashMap<String, String> {
+    let peer = s.dm_of(channel).map(|dm| &dm.other_pubkey);
     let mut avatars = std::collections::HashMap::new();
     for row in rows {
         for key in std::iter::once(&row.author_pubkey)
             .chain(row.reply.iter().map(|reply| &reply.author_pubkey))
         {
-            if !avatars.contains_key(key)
-                && let Some(avatar) = picture(s, key, false, false)
-            {
+            if avatars.contains_key(key) {
+                continue;
+            }
+            let avatar = if Some(key) == peer {
+                dm_avatar(s, key)
+            } else {
+                picture(s, key, false, false)
+            };
+            if let Some(avatar) = avatar {
                 avatars.insert(key.clone(), avatar);
             }
         }
@@ -1774,7 +1782,7 @@ pub(crate) fn chat_window(
         dm_peer: dm.map(|d| d.other_pubkey.clone()),
         loading: crate::chat_view::history_loading(s, channel_id, dm.is_some(), false),
         syncing: dm.is_some() && s.dm_syncing,
-        avatars: row_avatars(s, &rows),
+        avatars: row_avatars(s, channel_id, &rows),
         rows,
         has_older: if dm.is_some() {
             !s.dm_older.exhausted
@@ -2710,12 +2718,20 @@ mod tests {
     #[test]
     fn dm_avatar_uses_disk_only_until_the_peer_profile_is_known() {
         let peer = "ab".repeat(32);
-        let (mut s, _) = with_dm(&peer);
+        let (mut s, channel) = with_dm(&peer);
         s.accept_dm(&peer);
+        let incoming = Message {
+            channel_id: channel,
+            ..message(&peer, "hello")
+        };
+        s.messages.insert(channel, vec![incoming]);
         let avatar = |s: &AppState| {
-            dms(s, crate::dm_standing::DmStanding::Inbox, 0)[0]
+            let header = dms(s, crate::dm_standing::DmStanding::Inbox, 0)[0]
                 .avatar
-                .clone()
+                .clone();
+            let window = chat_window(s, &Default::default(), channel, None, &NO_BOOKMARKS);
+            assert_eq!(window.avatars.get(&peer), header.as_ref());
+            header
         };
         assert_eq!(avatar(&s), Some(format!("cached-avatar:{peer}")));
         s.profiles.insert(
@@ -2729,6 +2745,27 @@ mod tests {
         assert_eq!(avatar(&s).as_deref(), Some("media:current.png"));
         s.profiles.get_mut(&peer).unwrap().avatar = None;
         assert_eq!(avatar(&s), None);
+    }
+
+    #[test]
+    fn only_a_dm_peers_quote_can_use_their_cached_avatar() {
+        let peer = "ab".repeat(32);
+        let (s, channel) = with_dm(&peer);
+        let reply = Message {
+            channel_id: channel,
+            reply_to: Some(crate::protocol::ReplyRef {
+                message_id: Id::new_v4(),
+                author_pubkey: peer.clone(),
+                author_username: "Pat".into(),
+                excerpt: "hello".into(),
+            }),
+            ..message(&"cd".repeat(32), "reply")
+        };
+        let rows = [message_row(&s, &reply, &NO_BOOKMARKS)];
+        let avatars = row_avatars(&s, channel, &rows);
+        assert_eq!(avatars.len(), 1);
+        assert_eq!(avatars[&peer], format!("cached-avatar:{peer}"));
+        assert!(row_avatars(&s, Id::new_v4(), &rows).is_empty());
     }
 
     #[test]
@@ -3002,7 +3039,7 @@ mod tests {
         };
         let row = message_row(&s, &gif, &NO_BOOKMARKS);
         assert_eq!(row.gif, Some(crate::giphy::embed_url("abc123")));
-        let avatars = row_avatars(&s, &[row.clone(), row]);
+        let avatars = row_avatars(&s, gif.channel_id, &[row.clone(), row]);
         assert_eq!(avatars.len(), 1);
         assert_eq!(avatars["pat"], "media:pat.png");
     }
