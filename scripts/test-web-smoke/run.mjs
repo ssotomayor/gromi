@@ -24,9 +24,11 @@ const relayPort = 19100 + Math.floor(Math.random() * 400);
 const relay = startRelay(relayPort);
 const LIMIT_MS = 180000;
 let failed = 0;
+const only = process.env.SMOKE_ONLY;
 
 // Not spawnSync: the relay lives in this process and has to keep answering.
 function visit(flow, storage, extra = {}) {
+  if (only && only !== flow) return Promise.resolve(false);
   const started = Date.now();
   // --trace-sigint: a page spinning in wasm says where when the limit interrupts it.
   const child = spawn(process.execPath, ['--trace-sigint', '--stack-trace-limit=40', join(here, 'page.mjs'), bundle, join(glue, 'gromi_bg.wasm'), flow], {
@@ -62,6 +64,7 @@ if (await visit('firstVisit', 'one')) {
   await visit('forgotten', 'one');
 }
 await visit('server', 'two');
+await visit('voice', 'three');
 if (await visit('dmListen', 'bob')) {
   const stored = Object.keys(JSON.parse(readFileSync(join(work, 'bob.json'), 'utf8')));
   const bob = stored.map(key => key.match(/\/identities\/([0-9a-f]{64})\.json$/)?.[1]).find(Boolean);

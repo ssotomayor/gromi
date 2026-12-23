@@ -85,8 +85,8 @@ const page = {
   },
   storageKeys: () => Object.keys(window.localStorage),
   find(what) {
-    const all = [...window.document.querySelectorAll('button, a, [role=button], label, option')];
-    const label = el => el.getAttribute('aria-label') || '';
+    const all = [...window.document.querySelectorAll('button, a, [role=button], label, option, [aria-label], [title]')];
+    const label = el => el.getAttribute('aria-label') || el.getAttribute('title') || '';
     return all.find(el => label(el) === what)
       || all.find(el => el.textContent.replace(/\s+/g, ' ').includes(what) || label(el).includes(what));
   },
@@ -144,6 +144,7 @@ const page = {
 
 let failure = null;
 try {
+  flows.setup[flowName]?.(page);
   window.eval(readFileSync(bundle, 'utf8'));
   window.__wasm = readFileSync(wasm);
   // The options object must be the page's own: wasm-bindgen checks its prototype.
