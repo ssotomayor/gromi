@@ -38,6 +38,7 @@ mod no_host {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 use crate::portmap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,6 +105,7 @@ pub fn stun_target(turn_urls: &[String]) -> Option<String> {
     })
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn apply_manual_mapping(
     mapped: &mut Option<portmap::Mapped>,
     reachability: &mut Reachability,

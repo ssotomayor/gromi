@@ -95,9 +95,10 @@ impl RelayClient {
         }
         let audience = push_audience(&base)
             .ok_or_else(|| RelayError::Config("the relay URL has no host".into()))?;
-        let http = reqwest::Client::builder()
-            .timeout(TIMEOUT)
-            .connect_timeout(CONNECT_TIMEOUT)
+        let http = reqwest::Client::builder();
+        #[cfg(not(target_family = "wasm"))]
+        let http = http.timeout(TIMEOUT).connect_timeout(CONNECT_TIMEOUT);
+        let http = http
             .build()
             .map_err(|e| RelayError::Config(e.to_string()))?;
         Ok(Self {

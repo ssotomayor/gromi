@@ -213,10 +213,14 @@ async fn fetch(url: &str, sha256: &str, mime: &str) -> Result<String, String> {
         return Err("not an https image".into());
     }
     let http = reqwest::Client::builder()
-        .timeout(FETCH_TIMEOUT)
         .build()
         .map_err(|e| e.to_string())?;
-    let res = http.get(url).send().await.map_err(|e| e.to_string())?;
+    let res = http
+        .get(url)
+        .timeout(FETCH_TIMEOUT)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
     if !res.status().is_success() {
         return Err(format!("answered {}", res.status()));
     }

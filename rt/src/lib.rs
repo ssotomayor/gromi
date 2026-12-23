@@ -7,4 +7,4 @@ mod task;
 pub mod time;
 pub mod ws;
 
-pub use task::{Task, spawn};
+pub use task::{MaybeSend, Task, spawn};

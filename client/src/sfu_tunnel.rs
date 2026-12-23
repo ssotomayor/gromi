@@ -90,13 +90,6 @@ pub fn quic_opener(conn: iroh::endpoint::Connection) -> Opener {
     })
 }
 
-/// Over plain WebSocket the gateway is a URL, so its `/sfu` is one too.
-pub fn direct_url(gateway_url: &str) -> String {
-    let base = gateway_url.trim_end_matches('/');
-    let base = base.strip_suffix("/gateway").unwrap_or(base);
-    format!("{base}/sfu")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,14 +151,5 @@ mod tests {
         )
         .await;
         assert!(matches!(refused, Ok(Err(_))), "{refused:?}");
-    }
-
-    #[test]
-    fn the_direct_url_replaces_the_gateway_path() {
-        assert_eq!(
-            direct_url("ws://127.0.0.1:9000/gateway"),
-            "ws://127.0.0.1:9000/sfu"
-        );
-        assert_eq!(direct_url("wss://app.example/"), "wss://app.example/sfu");
     }
 }

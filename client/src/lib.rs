@@ -101,6 +101,7 @@ mod headless;
 #[cfg(all(test, not(feature = "ui")))]
 mod headless_tests;
 mod host;
+mod http;
 mod i18n;
 mod identity;
 mod identity_backup;
@@ -168,6 +169,7 @@ mod sfu_tunnel;
 #[cfg(target_os = "windows")]
 mod single_instance;
 mod sound_admin;
+#[cfg_attr(target_family = "wasm", path = "browser/sound_decode.rs")]
 mod sound_decode;
 mod sound_policy;
 mod state;

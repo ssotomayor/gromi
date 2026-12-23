@@ -7,6 +7,7 @@ const PUBLIC_KEY: &str = include_str!("../../release-signing.pub");
 const PORTABLE_MARKER: &str = "PORTABLE";
 const DOWNLOAD_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 
+#[cfg(not(target_family = "wasm"))]
 fn download_client(idle_timeout: Duration) -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
@@ -117,6 +118,7 @@ fn running_appimage() -> Option<std::path::PathBuf> {
     p.is_file().then_some(p)
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub async fn fetch_verified(
     tag: &str,
     asset: &str,

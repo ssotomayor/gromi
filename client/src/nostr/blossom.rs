@@ -99,11 +99,11 @@ pub async fn upload(
     let sha = sha256_hex(&bytes);
     let auth = auth_header(&auth_event(secret, &sha, now));
     let http = reqwest::Client::builder()
-        .timeout(UPLOAD_TIMEOUT)
         .build()
         .map_err(|e| e.to_string())?;
     let res = http
         .put(format!("{server}/upload"))
+        .timeout(UPLOAD_TIMEOUT)
         .header("Authorization", auth)
         .header("Content-Type", mime)
         .body(bytes)

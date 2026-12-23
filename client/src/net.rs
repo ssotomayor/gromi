@@ -360,6 +360,16 @@ pub(crate) async fn probe(mode: &SessionMode) -> Reach {
     }
 }
 
+/// iroh is not part of a page's build: a browser reaches a server over `wss://` only (#731).
+#[cfg(target_family = "wasm")]
+const NO_QUIC: &str = "A browser reaches a server over wss:// only.";
+
+#[cfg(target_family = "wasm")]
+async fn probe_quic(_key: &str, _addrs: &[String]) -> Result<(), String> {
+    Err(NO_QUIC.into())
+}
+
+#[cfg(not(target_family = "wasm"))]
 async fn probe_quic(key: &str, addrs: &[String]) -> Result<(), String> {
     let endpoint_id = crate::quic::parse_endpoint_id(key)?;
     let addrs: Vec<_> = addrs
@@ -372,6 +382,13 @@ async fn probe_quic(key: &str, addrs: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// A page cannot open a TCP connection; the socket it would use says the same.
+#[cfg(target_family = "wasm")]
+async fn probe_tcp(url: &str) -> Result<(), String> {
+    ws::connect(url).await.map(drop).map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_family = "wasm"))]
 async fn probe_tcp(url: &str) -> Result<(), String> {
     let parsed = Url::parse(url).map_err(|e| format!("invalid URL: {e}"))?;
     let host = parsed.host_str().ok_or("no host")?;
@@ -488,8 +505,22 @@ async fn resolve_host(
 /// Long enough for a hole punch through a relay; a LAN answer takes a moment.
 const QUIC_ATTEMPT: std::time::Duration = std::time::Duration::from_secs(15);
 
+#[cfg(not(target_family = "wasm"))]
 const QUIC_HANDSHAKE_URL: &str = "ws://127.0.0.1/gateway";
 
+/// Over plain WebSocket the gateway is a URL, so its `/sfu` is one too.
+fn sfu_url(gateway_url: &str) -> String {
+    let base = gateway_url.trim_end_matches('/');
+    let base = base.strip_suffix("/gateway").unwrap_or(base);
+    format!("{base}/sfu")
+}
+
+#[cfg(target_family = "wasm")]
+async fn dial_quic(_key: &str, _addrs: &[String]) -> Result<(Socket, bool), String> {
+    Err(NO_QUIC.into())
+}
+
+#[cfg(not(target_family = "wasm"))]
 async fn dial_quic(key: &str, addrs: &[String]) -> Result<(Socket, bool), String> {
     let endpoint_id = crate::quic::parse_endpoint_id(key)?;
     let addrs: Vec<_> = addrs
@@ -565,12 +596,13 @@ async fn run(
                 match socket {
                     Socket::Tcp(ws) => {
                         if let Ok(Dial::Socket { url, .. }) = &dial {
-                            state.write().sfu_tunnel_url = Some(crate::sfu_tunnel::direct_url(url));
+                            state.write().sfu_tunnel_url = Some(sfu_url(url));
                         }
                         let outcome = run_session(*ws, params.clone(), origin, state, links).await;
                         state.write().sfu_tunnel_url = None;
                         outcome
                     }
+                    #[cfg(not(target_family = "wasm"))]
                     Socket::Quic(ws, guard) => {
                         let route_task = guard.watch_route(state);
                         let tunnel = match crate::sfu_tunnel::SfuTunnel::open(
@@ -742,6 +774,7 @@ fn apply_host_update(s: &mut AppState, update: gromi_gateway_common::host::HostU
 
 enum Socket {
     Tcp(Box<ws::Socket>),
+    #[cfg(not(target_family = "wasm"))]
     Quic(
         Box<ws::Socket<crate::quic::GatewayIo>>,
         crate::quic::ConnectionGuard,
@@ -778,7 +811,7 @@ where
     S: futures_util::Stream<Item = Result<WsMessage, ws::Error>>
         + futures_util::Sink<WsMessage, Error = ws::Error>
         + Unpin
-        + Send
+        + gromi_rt::MaybeSend
         + 'static,
 {
     let Links {
@@ -2901,6 +2934,15 @@ fn should_play_peer_join(
 #[cfg(all(test, feature = "ui"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sfu_url_replaces_the_gateway_path() {
+        assert_eq!(
+            sfu_url("ws://127.0.0.1:9000/gateway"),
+            "ws://127.0.0.1:9000/sfu"
+        );
+        assert_eq!(sfu_url("wss://app.example/"), "wss://app.example/sfu");
+    }
 
     #[test]
     fn a_guild_emoji_is_keyed_by_its_bare_blob_name() {
