@@ -49,7 +49,7 @@ pub(super) fn EncryptedFile(channel_id: Id, message_id: Id) -> Element {
                                 let Some(path) = crate::file_dialog::save_file(&name).await? else { return Ok(()); };
                                 let data = crate::nostr::dm_image::load_original(&owner, &descriptor).await?;
                                 let bytes = crate::chat_image::data_url_bytes(&data)?;
-                                tokio::task::spawn_blocking(move || super::chat_tools::save_download(&path, &bytes))
+                                gromi_rt::task::spawn_blocking(move || super::chat_tools::save_download(&path, &bytes))
                                     .await.map_err(|e| e.to_string())??;
                                 Ok(())
                             }.await;
@@ -348,7 +348,7 @@ pub(crate) fn FileServerControls(kit: bool) -> Element {
         )
     };
     rsx! {
-        p { class: explain, {crate::i18n::text("Images are encrypted before uploading. Maximum 10 MiB per image. The server must accept encrypted binary files.", &[])} }
+        p { class: explain, {crate::i18n::text("Images are encrypted before upload (10 MiB maximum per image). If an upload fails, Gromi tries your saved servers. Selecting a preset also allows other presets.", &[])} }
         div { class: if kit { row } else { "" },
             select { class: select, aria_label: crate::i18n::text("File server", &[]),
                 onchange: move |event| {

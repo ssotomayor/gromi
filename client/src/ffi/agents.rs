@@ -306,7 +306,7 @@ impl Core {
             let owner = agents.owner.clone();
             let (loaded, key_set) = {
                 let (owner, entry) = (owner, entry.clone());
-                tokio::task::spawn_blocking(move || {
+                gromi_rt::task::spawn_blocking(move || {
                     let look = LookDraft::load(&owner, &entry.look);
                     let key_set = !is_new
                         && crate::agents::store::unseal(&owner, &entry.pubkey)
@@ -572,7 +572,7 @@ impl Core {
             }
             let owner = agents.owner.clone();
             let (key, manifest, event) =
-                tokio::task::spawn_blocking(move || editor::sign_for_consent(&owner, &entry))
+                gromi_rt::task::spawn_blocking(move || editor::sign_for_consent(&owner, &entry))
                     .await
                     .map_err(|e| CoreError::from(e.to_string()))??;
             let mode = inner.session_mode();

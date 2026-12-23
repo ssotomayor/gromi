@@ -55,7 +55,7 @@ pub fn Globe(
                     }
                     Some("globe-resize") => {
                         if let Some(radius) = msg.get("radius").and_then(|v| v.as_f64()) {
-                            match tokio::task::spawn_blocking(move || {
+                            match gromi_rt::task::spawn_blocking(move || {
                                 super::globe_geometry::dots(radius)
                             })
                             .await

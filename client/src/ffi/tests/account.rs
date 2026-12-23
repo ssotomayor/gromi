@@ -28,6 +28,7 @@ async fn rendezvous_listing_fox() -> String {
                 public: true,
                 transport_key: None,
                 transport_addrs: vec!["203.0.113.4:7000".into()],
+                web_urls: Vec::new(),
                 location: Some(crate::protocol::rendezvous::GeoPoint {
                     lat: 40.4,
                     lon: -3.7,

@@ -426,7 +426,7 @@ mod tests {
         // the goodbye has already closed and the read fails before it reaches the close.
         assert!(server.next().await.unwrap().unwrap().is_ping());
         server.flush().await.unwrap();
-        let goodbye = tokio::task::spawn_blocking(|| say_goodbye(Duration::from_secs(2)));
+        let goodbye = gromi_rt::task::spawn_blocking(|| say_goodbye(Duration::from_secs(2)));
         gromi_rt::time::timeout(Duration::from_secs(2), async {
             loop {
                 if let Message::Close(_) = server.next().await.unwrap().unwrap() {

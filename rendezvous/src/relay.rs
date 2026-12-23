@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
-use gromi_protocol::rendezvous::{HostToRendezvous, MAX_NAME_CHARS, Proof, RendezvousToHost};
+use gromi_protocol::rendezvous::{
+    HostToRendezvous, MAX_NAME_CHARS, Proof, RendezvousToHost, web_url,
+};
 
 use crate::Config;
 use crate::registry::{ClaimError, HostEntry, Registry, ReleaseError, validate_name};
@@ -30,6 +32,9 @@ fn is_local(ip: IpAddr) -> bool {
 /// relay a friend should ever be sent to is this coordinator's own.
 const MAX_TRANSPORT_ADDRS: usize = 16;
 const MAX_TRANSPORT_ADDR_CHARS: usize = 256;
+/// A proxy or two in front of one host; a page dials the first.
+const MAX_WEB_URLS: usize = 4;
+const MAX_WEB_URL_CHARS: usize = 256;
 /// An iroh endpoint id is 64 hex characters.
 const MAX_TRANSPORT_KEY_CHARS: usize = 128;
 
@@ -38,6 +43,20 @@ fn admits_transport_addr(addr: &str, peer: Option<IpAddr>, relay_url: Option<&st
         return peer.is_none_or(|peer| socket.ip() == peer || is_local(socket.ip()));
     }
     relay_url.is_some_and(|relay| relay.trim_end_matches('/') == addr.trim_end_matches('/'))
+}
+
+/// In the host's own order, unlike `transport_addrs`: the first is the one dialled.
+fn listed_web_urls(offered: &[String]) -> Vec<String> {
+    let mut listed: Vec<String> = Vec::new();
+    for url in offered.iter().filter_map(|raw| web_url(raw)) {
+        if listed.len() == MAX_WEB_URLS {
+            break;
+        }
+        if url.len() <= MAX_WEB_URL_CHARS && !listed.contains(&url) {
+            listed.push(url);
+        }
+    }
+    listed
 }
 
 pub async fn handle_host_control(
@@ -79,6 +98,7 @@ pub async fn handle_host_control(
                 transport_key,
                 transport_signature,
                 transport_addrs,
+                web_urls,
                 location,
                 audience,
             }) => (
@@ -91,6 +111,7 @@ pub async fn handle_host_control(
                 transport_key,
                 transport_signature,
                 transport_addrs,
+                web_urls,
                 location,
             ),
             Ok(HostToRendezvous::ReleaseName {
@@ -195,6 +216,7 @@ pub async fn handle_host_control(
         transport_key,
         transport_signature,
         transport_addrs,
+        web_urls,
         location,
     ) = register;
 
@@ -227,7 +249,7 @@ pub async fn handle_host_control(
         }
         (Some(key), Some(pk), Some(sig)) => {
             match verify::verify_ownership(Proof::Transport, &audience, &nonce, pk, sig, key) {
-                Ok(()) => Some((key.clone(), transport_addrs)),
+                Ok(()) => Some((key.clone(), transport_addrs, listed_web_urls(&web_urls))),
                 Err(e) => {
                     tracing::warn!(error = %e, "transport key not attested — publishing without it");
                     None
@@ -271,12 +293,17 @@ pub async fn handle_host_control(
             }
         },
     };
+    let (transport_key, transport_addrs, web_urls) = match transport {
+        Some((key, addrs, web_urls)) => (Some(key), addrs, web_urls),
+        None => Default::default(),
+    };
     let host_entry = HostEntry {
         name: display_name,
         description,
         public: publish_public,
-        transport_key: transport.as_ref().map(|(k, _)| k.clone()),
-        transport_addrs: transport.map(|(_, a)| a).unwrap_or_default(),
+        transport_key,
+        transport_addrs,
+        web_urls,
         location,
         address: peer.map(crate::registry::origin),
         owner: None,

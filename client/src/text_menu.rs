@@ -31,7 +31,7 @@ pub fn TextMenu() -> Element {
                     "ok": request["text"].as_str().is_some_and(crate::clipboard::copy_text),
                 }),
                 Some("paste") => {
-                    let result = tokio::task::spawn_blocking(crate::clipboard::read).await;
+                    let result = gromi_rt::task::spawn_blocking(crate::clipboard::read).await;
                     match result {
                         Ok(Ok(value)) => value,
                         _ => json!({ "ok": false }),

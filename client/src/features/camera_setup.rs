@@ -41,7 +41,7 @@ fn CameraSetupDialog() -> Element {
             } else {
                 selected.clone()
             };
-            let modes = tokio::task::spawn_blocking(move || crate::syscamera::modes(id))
+            let modes = gromi_rt::task::spawn_blocking(move || crate::syscamera::modes(id))
                 .await
                 .unwrap_or_else(|_| crate::camera_quality::modes([]));
             (selected, list, modes)
@@ -65,7 +65,7 @@ fn CameraSetupDialog() -> Element {
     use_future(move || async move {
         loop {
             gromi_rt::time::sleep(std::time::Duration::from_secs(3)).await;
-            if let Ok(Ok(list)) = tokio::task::spawn_blocking(crate::syscamera::devices).await
+            if let Ok(Ok(list)) = gromi_rt::task::spawn_blocking(crate::syscamera::devices).await
                 && list != *cameras.peek()
                 && !*submitting.peek()
             {

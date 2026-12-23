@@ -330,6 +330,7 @@ fn decide_mention(
 
 /// For the JNI wrapper's `fetch`: one relay, one `REQ` by id, the first match
 /// or `FETCH_TIMEOUT`, on a runtime of its own. `wss://` only.
+#[cfg(not(target_family = "wasm"))]
 pub fn fetch_event_blocking(id: &str, relay: &str) -> Result<String, String> {
     if !is_event_id(id) {
         return Err("not an event id".into());
@@ -341,6 +342,7 @@ pub fn fetch_event_blocking(id: &str, relay: &str) -> Result<String, String> {
     block_on(fetch_event(id, relay))
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn block_on(
     fetch: impl std::future::Future<Output = Result<String, String>>,
 ) -> Result<String, String> {
@@ -359,6 +361,7 @@ fn block_on(
     })
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub async fn fetch_event(id: &str, relay: &str) -> Result<String, String> {
     use futures_util::{SinkExt, StreamExt};
     use serde_json::Value;

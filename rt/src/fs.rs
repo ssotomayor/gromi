@@ -9,14 +9,22 @@ pub use web::*;
 #[cfg(not(target_family = "wasm"))]
 mod native {
     use std::io;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     pub use std::fs::{
-        create_dir_all, read, read_to_string, remove_dir_all, remove_file, rename, write,
+        File, create_dir_all, read, read_to_string, remove_dir_all, remove_file, rename, write,
     };
 
     pub fn exists(path: impl AsRef<Path>) -> bool {
         path.as_ref().exists()
+    }
+
+    /// What is directly inside, in no order; an entry that cannot be read is left out.
+    pub fn read_dir(dir: impl AsRef<Path>) -> io::Result<Vec<PathBuf>> {
+        Ok(std::fs::read_dir(dir)?
+            .flatten()
+            .map(|entry| entry.path())
+            .collect())
     }
 
     /// Readers see a complete file, with 0600 before any byte lands.
@@ -61,7 +69,7 @@ mod native {
             write_private(&path, b"second").unwrap();
             assert_eq!(read_to_string(&path).unwrap(), "second");
             assert!(exists(&path));
-            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+            assert_eq!(read_dir(&dir).unwrap(), std::slice::from_ref(&path));
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -76,6 +84,7 @@ mod native {
             let dir = std::env::temp_dir().join(format!("gromi-rt-fs-{}", uuid::Uuid::new_v4()));
             assert!(write_private(dir.join("settings.json"), "x").is_err());
             assert!(!exists(&dir));
+            assert_eq!(read_dir(&dir).unwrap_err().kind(), io::ErrorKind::NotFound);
         }
     }
 }
@@ -83,12 +92,77 @@ mod native {
 #[cfg(target_family = "wasm")]
 mod web {
     use std::io;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
     use wasm_bindgen::{JsCast, JsValue};
     use web_sys::Storage;
+
+    thread_local! {
+        static HELD: std::cell::RefCell<std::collections::HashMap<PathBuf, std::rc::Rc<[u8]>>> =
+            std::cell::RefCell::new(std::collections::HashMap::new());
+    }
+
+    /// A page is handed a picked file's bytes, never a path. Held here under one so the
+    /// code that reads a path can; memory only, until `release`.
+    pub fn hold(path: impl Into<PathBuf>, bytes: Vec<u8>) {
+        HELD.with(|held| held.borrow_mut().insert(path.into(), bytes.into()));
+    }
+
+    pub fn release(path: impl AsRef<Path>) {
+        HELD.with(|held| held.borrow_mut().remove(path.as_ref()));
+    }
+
+    pub(crate) fn held(path: &Path) -> Option<std::rc::Rc<[u8]>> {
+        HELD.with(|held| held.borrow().get(path).cloned())
+    }
+
+    /// As much of `std::fs::File` as reading a picked or stored file takes.
+    pub struct File(io::Cursor<std::rc::Rc<[u8]>>);
+
+    pub struct Metadata(u64);
+
+    impl Metadata {
+        pub fn is_file(&self) -> bool {
+            true
+        }
+
+        pub fn len(&self) -> u64 {
+            self.0
+        }
+
+        pub fn is_empty(&self) -> bool {
+            self.0 == 0
+        }
+    }
+
+    impl File {
+        pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
+            let path = path.as_ref();
+            let bytes = match held(path) {
+                Some(bytes) => bytes,
+                None => read(path)?.into(),
+            };
+            Ok(Self(io::Cursor::new(bytes)))
+        }
+
+        pub fn metadata(&self) -> io::Result<Metadata> {
+            Ok(Metadata(self.0.get_ref().len() as u64))
+        }
+    }
+
+    impl io::Read for File {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            self.0.read(buffer)
+        }
+    }
+
+    impl io::Seek for File {
+        fn seek(&mut self, to: io::SeekFrom) -> io::Result<u64> {
+            self.0.seek(to)
+        }
+    }
 
     const PREFIX: &str = "gromi-file:";
     /// One origin gets about 5 MB for everything; a blob here would starve the settings.
@@ -147,6 +221,9 @@ mod web {
 
     pub fn read(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
         let path = path.as_ref();
+        if let Some(bytes) = held(path) {
+            return Ok(bytes.to_vec());
+        }
         let value = stored(path)?.ok_or_else(|| missing(path))?;
         match value.split_at_checked(1) {
             Some(("t", text)) => Ok(text.as_bytes().to_vec()),
@@ -222,6 +299,17 @@ mod web {
                 .map_err(|error| js_error("remove", error))?;
         }
         Ok(())
+    }
+
+    /// The files directly under a folder; one that was never written to is empty, not missing.
+    pub fn read_dir(dir: impl AsRef<Path>) -> io::Result<Vec<PathBuf>> {
+        let dir = dir.as_ref();
+        let inside = key(dir)?.trim_end_matches('/').len() + 1;
+        Ok(keys_under(&storage()?, dir)?
+            .into_iter()
+            .filter(|name| !name[inside..].contains('/'))
+            .map(|name| PathBuf::from(&name[PREFIX.len()..]))
+            .collect())
     }
 
     pub fn exists(path: impl AsRef<Path>) -> bool {

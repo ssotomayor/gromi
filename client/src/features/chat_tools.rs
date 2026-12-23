@@ -419,7 +419,7 @@ pub(super) fn FileAttachment(attachment: Attachment) -> Element {
                         let payload = data.strip_prefix("data:application/octet-stream;base64,").ok_or("Invalid file data")?;
                         let bytes = base64::engine::general_purpose::STANDARD.decode(payload).map_err(|_| "Invalid file data")?;
                         if bytes.len() as u64 != attachment.bytes || bytes.len() > crate::protocol::MAX_GUILD_UPLOAD_BYTES { return Err("Invalid file size".into()); }
-                        tokio::task::spawn_blocking(move || {
+                        gromi_rt::task::spawn_blocking(move || {
                             save_download(&path, &bytes)?;
                             open_download_folder(&path).map_err(|e| format!("The file was saved, but its folder could not be opened: {e}"))
                         }).await.map_err(|e| e.to_string())??;
@@ -485,13 +485,13 @@ pub(super) fn SaveImage(target: super::image_view::Original, name: Option<String
                                 data.ok_or("The file is unavailable or expired.")?
                             }
                         };
-                        let (title, bytes) = tokio::task::spawn_blocking(move || {
+                        let (title, bytes) = gromi_rt::task::spawn_blocking(move || {
                             let bytes = crate::chat_image::data_url_bytes(&data)?;
                             let title = image_title(name.as_deref(), &bytes)?;
                             Ok::<_, String>((title, bytes))
                         }).await.map_err(|e| e.to_string())??;
                         if let Some(path) = crate::file_dialog::save_file(&title).await? {
-                            tokio::task::spawn_blocking(move || save_download(&path, &bytes))
+                            gromi_rt::task::spawn_blocking(move || save_download(&path, &bytes))
                                 .await.map_err(|e| e.to_string())??;
                         }
                         Ok(())
@@ -554,6 +554,14 @@ pub(super) fn attachment_size(bytes: u64) -> String {
     }
 }
 
+/// The browser saves it where its own settings say; `path` is only the name.
+#[cfg(target_family = "wasm")]
+pub(super) fn save_download(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    crate::file_dialog::download(path, bytes);
+    Ok(())
+}
+
+#[cfg(not(target_family = "wasm"))]
 pub(super) fn save_download(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     mark_download(path).map_err(|e| format!("Couldn't mark this download as untrusted: {e}"))?;
@@ -579,6 +587,9 @@ fn download_folder(path: &std::path::Path) -> Result<std::path::PathBuf, String>
 }
 
 fn open_download_folder(path: &std::path::Path) -> Result<(), String> {
+    if cfg!(target_family = "wasm") {
+        return Ok(());
+    }
     open_folder(&download_folder(path)?)
 }
 

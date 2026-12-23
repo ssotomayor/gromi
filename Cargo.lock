@@ -3535,6 +3535,7 @@ dependencies = [
  "blake3",
  "block2",
  "bs58",
+ "bytes",
  "chacha20poly1305",
  "chrono",
  "coreaudio-sys",
@@ -3548,6 +3549,7 @@ dependencies = [
  "emojis",
  "futures-util",
  "generational-box",
+ "getrandom 0.2.17",
  "gromi-agent",
  "gromi-bot",
  "gromi-gateway-common",
@@ -3565,6 +3567,7 @@ dependencies = [
  "image",
  "iroh",
  "jni 0.21.1",
+ "js-sys",
  "keyring",
  "libc",
  "libwebrtc",
@@ -3615,6 +3618,9 @@ dependencies = [
  "uniffi",
  "url",
  "uuid",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
  "webkit2gtk",
  "webrtc-sys",
  "webrtc-sys-build",
@@ -3669,8 +3675,8 @@ dependencies = [
 name = "gromi-gateway-common"
 version = "0.1.0"
 dependencies = [
+ "gromi-rt",
  "iroh",
- "tokio",
  "tracing",
 ]
 

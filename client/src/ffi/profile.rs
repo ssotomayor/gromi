@@ -96,7 +96,7 @@ impl Core {
 }
 
 pub(super) async fn cropped(path: String, shape: Shape, rect: CropRect) -> Answer<String> {
-    let made = tokio::task::spawn_blocking(move || {
+    let made = gromi_rt::task::spawn_blocking(move || {
         let limit = shape.input_limit();
         let src = crate::chat_image::attach_file(std::path::Path::new(&path), limit)?;
         let image = crate::image_edit::decode(&src, limit)?;

@@ -62,11 +62,11 @@ async fn fetch(endpoint: &str, extra: &[(&str, &str)]) -> Result<Vec<Gif>, Strin
     ];
     query.extend_from_slice(extra);
     let res = reqwest::Client::builder()
-        .timeout(TIMEOUT)
         .build()
         .map_err(|e| e.to_string())?
         .get(format!("{API}/{endpoint}"))
         .query(&query)
+        .timeout(TIMEOUT)
         .send()
         .await
         .map_err(|_| "Couldn't reach GIPHY.".to_string())?;

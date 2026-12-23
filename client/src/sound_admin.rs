@@ -42,8 +42,14 @@ pub(crate) fn toggle_favorite(mut settings: Store<ClientSettings>, id: Id) {
     crate::settings::save(&next);
 }
 
+#[cfg(target_family = "wasm")]
+pub(crate) fn checked(_bytes: Vec<u8>) -> Result<(String, f32, Arc<[f32]>), String> {
+    Err("a browser cannot read sound files yet".into())
+}
+
 /// Everything the uploader must know about a file before offering it: its data
 /// URL, its length in seconds and its samples for the preview.
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn checked(bytes: Vec<u8>) -> Result<(String, f32, Arc<[f32]>), String> {
     let max_kb = MAX_SOUND_BYTES / 1024;
     if bytes.len() > MAX_SOUND_BYTES {
@@ -165,7 +171,7 @@ pub(crate) async fn preview_stored(mut state: Store<AppState>, sound: GuildSound
         return;
     };
     let decoded =
-        tokio::task::spawn_blocking(move || crate::sound_decode::decoded(&address, &data_url))
+        gromi_rt::task::spawn_blocking(move || crate::sound_decode::decoded(&address, &data_url))
             .await;
     match decoded {
         Ok(Ok(pcm)) => preview(&state.peek(), pcm),

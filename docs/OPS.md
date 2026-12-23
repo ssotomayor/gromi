@@ -39,8 +39,9 @@ when it exists; a misspelt key or table is refused at start. `LIVEKIT_PORT` is a
 | `GROMI_DATA_DIR` | `./gromi-data` | SQLite, media blobs, `livekit-keys`, `quic-secret` (the key in the share string; back it up or friends re-add you) |
 | `GROMI_MEDIA_MAX_BYTES` | `2 GiB` | cap on `<data dir>/media`; uploads are refused past it. ⚙ |
 | `GROMI_OPERATORS` | — | comma-separated hex pubkeys who own the system guilds, the seeded Lobby among them: every owner right but transfer and leave, and delete only while another guild is the server default. `setup` requires one for a server |
-| `GROMI_PUBLIC_HOSTS` | — | comma-separated `host`, `host:port` or URLs clients dial (a DNS name, a reverse proxy). Loopback and every interface IP are always accepted; a login signed for any other address is refused |
+| `GROMI_PUBLIC_HOSTS` | — | comma-separated `host`, `host:port` or URLs clients dial (a DNS name, a reverse proxy). Loopback and every interface IP are always accepted; a login signed for any other address is refused. A `wss://` entry is also listed on every `GROMI_PUBLISH_TO` rendezvous, the first four of them, so the web client can join from the list or by name; it dials the first |
 | `GROMI_TRUSTED_PROXIES` | — (trust nobody) | comma-separated IPs whose `X-Forwarded-For` names the client — the TLS proxy's address as the gateway sees it, usually `127.0.0.1`. Without it every proxied client shares the proxy's per-address socket share (32), so one client can lock out the rest; a header from any other peer is ignored. The proxy must set it: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. Under Docker the proxy arrives from the bridge's gateway (the `peer_ip` in the gateway's "upgrade requested" log), and trusting it is safe only when 9000 is published on `127.0.0.1` alone, or anyone reaching 9000 directly could name any client |
+| `GROMI_WEB_ORIGINS` | — (refuse every page) | comma-separated origins of web clients that may connect, exactly as a browser sends them: `https://app.example`, no path, no wildcard; `http://` only for this machine. A request carrying any other `Origin` gets 403 |
 | `LIVEKIT_URL` | derived per-connection | SFU URL handed to clients |
 | `LIVEKIT_API_KEY` / `_SECRET` | generated into `<data dir>/livekit-keys` on first run | set only for an external SFU (`LIVEKIT_URL`); must match it |
 | `LIVEKIT_PORT` | `7880` | port used when deriving the URL (the bundled SFU always binds 7880) |
@@ -62,6 +63,7 @@ when it exists; a misspelt key or table is refused at start. `LIVEKIT_PORT` is a
 | Rendezvous admission (fixed) | 1,024 HTTP connections, 32 per IPv4 or IPv6 /64 | 10 s header deadline. Each origin gets 30 requests/min each for `/discover`, `/config`, `/resolve` and 10/min for `/control`. Each budget tracks up to 8,192 origins. Upgraded control sockets keep their slot. |
 | iroh relay (fixed) | 512 connections | 2 MiB/s per sender, 4 MiB burst |
 | `GROMI_RENDEZVOUS_ADDR` | `0.0.0.0:7700` | HTTP bind: `/control`, `/discover`, `/resolve`, `/config`, `/voice-token`, `/voice-evict` |
+| `GROMI_RENDEZVOUS_PROXY_ADDR` | — | a second bind for a TLS proxy on the same machine, so an `https://` page can use the rendezvous at `wss://<host>` (443). Each request's last `X-Forwarded-For` hop is the client; one without it gets 400. Only the proxy may reach it, or anyone could name any client: under compose it is `7703`, published on `127.0.0.1` alone |
 | `GROMI_RENDEZVOUS_DATA_DIR` | `./rendezvous-data` | name reservations, `reservations.db` (SQLite) |
 | `GROMI_RENDEZVOUS_PUBLIC_HOSTS` | — | comma-separated host names (or URLs) hosts dial this rendezvous by; loopback and interface addresses always count. A host's ownership signature names the host it dialled, and one naming anything else is refused, so a rendezvous reached by DNS name refuses every named host until this lists it. Compose fills it from `PUBLIC_HOST` |
 | `GROMI_RENDEZVOUS_RELAY_ADDR` | `0.0.0.0:7701` | iroh relay bind, the one that carries ciphertext for hosts behind NAT |
@@ -107,7 +109,7 @@ peer's IP, and a proxy makes every host the same peer.
 | `GROMI_CONFIG_DIR` | OS config dir | identity, settings, release log; a pre-rename `dioxusfun` folder is moved here once |
 | `GROMI_WEBVIEW_DEBUG_PORT` | off | Windows Debug only: opt-in loopback WebView diagnostics on a nonzero TCP port; release builds ignore it |
 | `GROMI_VAULT` | chosen on first run | `keychain` or `file`: where the passphrase that locks key files lives; a value that disagrees with `vault.backend` is refused |
-| `GROMI_RENDEZVOUS_URL` | `ws://rendezvous.usegromi.xyz:7700` | presets the rendezvous; plain `ws://` because the rendezvous is never behind TLS |
+| `GROMI_RENDEZVOUS_URL` | `ws://rendezvous.usegromi.xyz:7700` | presets the rendezvous; plain `ws://`, since most run without TLS. An `https://` page asks a `ws://<host>:7700` rendezvous at `https://<host>` instead |
 | `GROMI_DM_ICE_SERVERS` | `[{"urls":["stun:stun.cloudflare.com:3478"]}]` | JSON list of STUN/TURN servers for private DM calls; each entry accepts `urls`, `username`, `password`. Credentials stay local and are never sent through Nostr |
 | `GROMI_DM_RELAY_ONLY` | off | `1` requires a configured TURN server and excludes direct media connections |
 | `GIPHY_API_KEY` | the build's | GIF picker key. Read at compile time (CI secret `GIPHY_API_KEY`) and overridden at run time; unset in both hides the GIF button. A job reads secrets when it starts, so a run already going when the secret is set ships without it; CI has no manual trigger, the next push to master builds it in. Searches go from the client to GIPHY; readers fetch the GIF from GIPHY too |
@@ -374,7 +376,7 @@ toolchain and cannot build, so `out/` is produced elsewhere and synced in.
 |---|---|---|
 | `usegromi.xyz`, `www` | the site, HTTPS | nginx vhost `usegromi.xyz`, root `/var/www/discordia.world`, certbot cert `usegromi.xyz`, `error_page 404 /404.html`, `/_next/static/` immutable for a year |
 | `app.usegromi.xyz` | `wss://` gateway proxy to 127.0.0.1:9000 | nginx vhost `app.usegromi.xyz`, WebSocket upgrade, 1 h timeouts, `X-Forwarded-For` set; the gateway runs with `GROMI_TRUSTED_PROXIES=127.0.0.1` |
-| `rendezvous.usegromi.xyz` | plain `ws://…:7700`, no proxy, no TLS | bare A record; the rendezvous must see real peer addresses |
+| `rendezvous.usegromi.xyz` | plain `ws://…:7700` for the apps and hosts; `wss://` on 443 for web pages | 7700 is direct, no proxy, so the rendezvous sees real peer addresses; 443 is an nginx vhost to `127.0.0.1:7703` (`GROMI_RENDEZVOUS_PROXY_ADDR`), `X-Forwarded-For` set, WebSocket upgrade |
 | `push.usegromi.xyz` | the push relay, HTTPS | nginx vhost to 127.0.0.1:7720, `X-Forwarded-For` set; the relay trusts the bridge gateway it arrives from |
 
 DNS is Cloudflare, every record **DNS only**: a proxied record breaks the rendezvous, QUIC and the `wss://` login.
@@ -410,7 +412,7 @@ devcontainer up --workspace-folder . --remove-existing-container   # after editi
 | Claude skills, hooks, memory, transcripts | bound from `~/.claude` | credentials are **not** — `claude /login` in the container |
 | `/effort` | fails with `EBUSY` | `~/.claude/settings.json` is a read-only *single-file* bind. `rename()` over a mountpoint is EBUSY whatever the mode, so `:rw` would not help — the `:ro` is what stops the agent disarming its own deny list and guard hook. Use `claude --effort <level>`, or `effortLevel` in `.claude/settings.local.json` |
 | `target/` | named volume | the host's is 50GB of Mach-O |
-| `dx` | pinned to `DIOXUS_CLI_VERSION` in `ci.yml` | bump both, plus `linux-client.yml`'s and the literal in `windows-release.yml` |
+| `dx` | pinned to `DIOXUS_CLI_VERSION` in `ci.yml` | bump both, plus `linux-client.yml`'s, `web-client.yml`'s and the literal in `windows-release.yml` |
 | Client | compiles, never runs | no display for wry, no audio device, screen capture is Windows/macOS-only |
 | SFU | `LIVEKIT_BUNDLE_SKIP=1`, autospawn off | unset to build a server that embeds one |
 | Site | `cd site && npm run dev` on 3100, `npm run build && npm run preview` on 8787 | the only ports compose publishes to the host, loopback only; recreate the container after editing `.devcontainer/` |
@@ -423,6 +425,7 @@ devcontainer up --workspace-folder . --remove-existing-container   # after editi
 | Windows | Server, client installer and portable ZIP |
 | macOS ARM64 | Server and client DMG |
 | Android ARM64 | Client APK |
+| Web | None: `web-client.yml` builds the page as an artifact on request — [Testing the web client](#testing-the-web-client) |
 
 Each asset keeps its minisign signature. Existing Linux installations remain usable; the server keeps receiving releases.
 
@@ -442,15 +445,55 @@ chmod +x Gromi-linux-x86_64.AppImage
 | To report | Where |
 |---|---|
 | What the machine offers: session, GPU driver, WebKitGTK, portal interfaces, Secret Service, tray host, PipeWire, default audio devices | `--probe` (`client/src/linux_probe.rs`) |
-| What the bundled WebKitGTK page can do (WebRTC, capture, encoded transforms) | the `webview:` line in `~/.config/gromi/logs/gromi.log`, written at every start |
+| What the bundled WebKitGTK page can do (WebRTC, capture, encoded transforms) | the `webview:` line in `~/.config/gromi/logs/gromi.log`, written at every start; the `webkit:` line before it says whether the settings took |
 
 | If | Try |
 |---|---|
 | "AppImages require FUSE to run" | `--appimage-extract-and-run`, or install `fuse2` |
 | A blank or crashing window | `WEBKIT_DISABLE_DMABUF_RENDERER=1`, then `WEBKIT_DISABLE_COMPOSITING_MODE=1`; report which one helped |
+| A crash when someone shares a screen or a camera, or when you do | `GROMI_WEBKIT_WEBRTC=0`: leaves WebKitGTK's WebRTC off, as it ships. The app turns it on (`client/src/linux_webview.rs`), which no run has tried yet |
 | No Secret Service on the session bus | `GROMI_VAULT=file` **before the first run** (trap 23) |
 
 Untested on a real desktop until #730's phase 2; the second table is what WebKitGTK usually needs, not what we measured.
+
+## Testing the web client
+
+No release carries a web client yet (#731). `.github/workflows/web-client.yml` runs when asked: label a pull request `web`, or run the workflow by hand on a branch.
+
+| Job | Gives |
+|---|---|
+| `smoke` | `scripts/test-web-smoke.sh`: the linked page in jsdom against a local gateway and relay — choose a passphrase, come back, forget it, join a server and send a message, join a call (against a stand-in call library: the join, the key, mute and leave, no sound), send and receive a DM, sign the same key in from a new browser and still see its picture. Finds a panic or a hang; sees nothing visual |
+| `bundle` | `Gromi-web.tar.gz`: `scripts/web-bundle.sh`, the static page `dx bundle --web --release` makes plus its install manifest and icons (`client/web/`) |
+
+```bash
+gh run download <run id> -n Gromi-web               # or the run page's Artifacts
+mkdir gromi-web && tar -xzf Gromi-web.tar.gz -C gromi-web
+python3 -m http.server 8080 --directory gromi-web   # then open http://localhost:8080
+```
+
+| The page needs | Because |
+|---|---|
+| A server on `wss://`, or `ws://` on this machine | a page cannot dial `quic://`. A name, a code or the public list works for a server that publishes a `wss://` entry of `GROMI_PUBLIC_HOSTS`; any other is refused with "this server offers no web address" |
+| That server started with `GROMI_WEB_ORIGINS` naming the page, here `http://localhost:8080` | a gateway refuses every other page (trap 4). The page says "this server does not accept this web page" when the proxy is in `GROMI_TRUSTED_PROXIES`; otherwise only that it could not connect |
+| Its passphrase at every visit | the keys are sealed in the browser's storage under it (trap 23) |
+| For calls from an `https://` page, an SFU on `wss://`: the gateway's own `/sfu` behind the same TLS proxy, or `LIVEKIT_URL` | a TLS page may not open `ws://` off this machine; media still needs the SFU's UDP ports or TURN |
+| The microphone permission, and one click before sound plays | the browser's rules, not ours |
+
+Locally the smoke script needs `wasm-bindgen-cli` at `Cargo.lock`'s version on `PATH`, and Node 22. No browser has run the page: the first one to open it is the test.
+
+### Hosting it
+
+Nothing publishes the page; it is a folder of static files. Where it is served decides who is trusted:
+
+| Rule | Because |
+|---|---|
+| Its own origin, with nothing else on it | a held key is sealed in that origin's storage, and any other script served there can read the storage and drive the page. Not a path under the site |
+| `https://` | a browser gives a page no microphone, no install and no `crypto.subtle` without it |
+| `.wasm` as `application/wasm`, compressed; `index.html` not cached, `assets/` cached for good | the wasm is ~19 MB raw and streams only under that type; dx names every asset by its hash, and `index.html` is what points at the new ones |
+| No service worker | an update is a reload (`Reload the page to update.`); a cached shell would keep serving old code to a page that holds a key |
+| Every server it should reach names the origin in `GROMI_WEB_ORIGINS` and is on `wss://` | traps 4 and 15 |
+
+From an `https://` page the public list, server names and friend codes need the rendezvous on TLS at port 443 (`GROMI_RENDEZVOUS_PROXY_ADDR`). A page does not hold the phone's attention lease (#752); DM calls and app sounds are #750; signers are #744; pictures are fetched again at every visit (#746).
 
 ## Android release APK
 

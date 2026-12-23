@@ -188,6 +188,7 @@ pub(crate) fn BlobServerControls(kit: bool) -> Element {
 
 /// Every name a host has launched under stays reserved until a day after its
 /// last session, and a key holds only a few: this is where one is let go early.
+#[cfg(feature = "selfhost")]
 #[component]
 pub(crate) fn ReservedNames(
     rendezvous_url: ReadSignal<String>,

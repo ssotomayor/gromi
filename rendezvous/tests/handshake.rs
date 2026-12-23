@@ -935,3 +935,90 @@ async fn a_registration_is_held_to_the_size_of_a_real_host() {
         "a key no endpoint has was published"
     );
 }
+
+/// Listed beside an attested key and in the host's order, since a page dials the
+/// first; whatever is not `wss://` would send that page somewhere it cannot trust.
+#[tokio::test]
+async fn a_hosts_web_addresses_are_listed_and_held_to_a_handful_of_wss_urls() {
+    let (base, registry) = spawn_with(Config::default()).await;
+    let http = base.replace("ws://", "http://");
+    let (secret, pubkey) = identity(33);
+    let key = "k".repeat(64);
+    let frame = |nonce: &str, attested: bool, web_urls: serde_json::Value| {
+        let claimed = if attested {
+            key.as_str()
+        } else {
+            "another key"
+        };
+        let proof = sign_as(Proof::Transport, AUDIENCE, &secret, nonce, &pubkey, claimed);
+        serde_json::json!({
+            "op": "register",
+            "d": { "audience": AUDIENCE,
+                "name": "Webbed", "pubkey": pubkey, "signature": sign(&secret, nonce, &pubkey, "Webbed"),
+                "publish_public": true,
+                "transport_key": key, "transport_signature": proof,
+                "transport_addrs": ["127.0.0.1:41234"],
+                "web_urls": web_urls,
+            }
+        })
+        .to_string()
+    };
+
+    let mut offered: Vec<String> = [
+        "ws://plain.example",
+        "https://site.example",
+        "bare.example",
+        "wss://zebra.example/",
+        "wss://apple.example:8443",
+        "wss://ZEBRA.example",
+    ]
+    .map(String::from)
+    .to_vec();
+    offered.push(format!("wss://{}.example", "a.".repeat(200)));
+    offered.extend((0..40).map(|n| format!("wss://extra-{n}.example")));
+    let (mut ws, nonce) = connect_control(&base).await;
+    ws.send(Message::Text(frame(
+        &nonce,
+        true,
+        serde_json::json!(offered),
+    )))
+    .await
+    .unwrap();
+    assert_eq!(next_json(&mut ws).await["op"], "registered");
+    let listed = [
+        "wss://zebra.example",
+        "wss://apple.example:8443",
+        "wss://extra-0.example",
+        "wss://extra-1.example",
+    ];
+    let resolved: DiscoverEntry = reqwest::get(format!("{http}/resolve/webbed"))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(resolved.web_urls, listed);
+    let discovered: Vec<DiscoverEntry> = reqwest::get(format!("{http}/discover"))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(discovered[0].web_urls, listed);
+    drop(ws);
+    wait_until_unregistered(&registry, "webbed").await;
+
+    let (mut ws, nonce) = connect_control(&base).await;
+    ws.send(Message::Text(frame(
+        &nonce,
+        false,
+        serde_json::json!(["wss://zebra.example"]),
+    )))
+    .await
+    .unwrap();
+    assert_eq!(next_json(&mut ws).await["op"], "registered");
+    assert!(
+        registry.lookup("webbed").unwrap().web_urls.is_empty(),
+        "listed without an attested key"
+    );
+}

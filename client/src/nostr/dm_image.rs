@@ -10,6 +10,9 @@ use zeroize::{Zeroize, Zeroizing};
 
 use super::{blossom, event, nip44};
 
+mod servers;
+use servers::{AttemptError, Servers};
+
 pub const KIND: u16 = 15;
 pub const MAX_BYTES: usize = crate::chat_image::MAX_DM_BYTES;
 pub const MAX_CIPHER_BYTES: usize = MAX_BYTES + 16;
@@ -550,6 +553,17 @@ fn network_interrupted(reason: &str) -> bool {
     )
 }
 
+/// A page cannot resolve a name or pin an address: `fetch` dials, and the browser's
+/// own rules stand between a page and a private network (#731).
+#[cfg(target_family = "wasm")]
+async fn client(url: &url::Url) -> Result<reqwest::Client, String> {
+    url.host_str().ok_or("Missing file server.")?;
+    reqwest::Client::builder()
+        .build()
+        .map_err(|_| "Could not create file connection.".into())
+}
+
+#[cfg(not(target_family = "wasm"))]
 async fn client(url: &url::Url) -> Result<reqwest::Client, String> {
     let host = url
         .host_str()
@@ -577,15 +591,12 @@ async fn client(url: &url::Url) -> Result<reqwest::Client, String> {
         .map_err(|_| "Could not create file connection.".into())
 }
 
-pub async fn upload(
+async fn upload(
     server: &str,
     secret: &secp256k1::SecretKey,
-    bytes: Vec<u8>,
+    bytes: bytes::Bytes,
     hash: &str,
-) -> Result<String, String> {
-    if bytes.len() > MAX_CIPHER_BYTES || blossom::sha256_hex(&bytes) != hash {
-        return Err("Invalid encrypted upload.".into());
-    }
+) -> Result<String, AttemptError> {
     let url = public_url(&format!("{}/upload", server.trim_end_matches('/')))?;
     let header = authorization(secret, &url, hash, "upload")?;
     let expected_size = bytes.len();
@@ -609,14 +620,16 @@ pub async fn upload(
         response = retry.send().await.map_err(|error| unsent(&error))?;
     }
     if !response.status().is_success() {
-        return Err(upload_error(response.status().as_u16()));
+        return Err(AttemptError::Http(response.status().as_u16()));
     }
     let body = bounded_body(response, 16 * 1024).await?;
-    let raw = std::str::from_utf8(&body).map_err(|_| "Invalid upload response.")?;
+    let raw = std::str::from_utf8(&body).map_err(|_| "Invalid upload response.".to_owned())?;
     let descriptor: serde_json::Value =
-        serde_json::from_str(raw).map_err(|_| "Invalid upload response.")?;
+        serde_json::from_str(raw).map_err(|_| "Invalid upload response.".to_owned())?;
     if descriptor.get("size").and_then(|value| value.as_u64()) != Some(expected_size as u64) {
-        return Err("The file server reported a different size.".into());
+        return Err(AttemptError::Other(
+            "The file server reported a different size.".into(),
+        ));
     }
     let url = blossom::blob_url(raw, hash)?;
     public_url(&url)?;
@@ -630,7 +643,9 @@ fn transient_upload(status: u16) -> bool {
 fn upload_error(status: u16) -> String {
     let reason = match status {
         413 => "The file server does not accept attachments of this size.",
-        415 => "This server does not accept encrypted attachments. Choose another server.",
+        415 => {
+            "No available server accepts encrypted attachments. Add another file server or retry later."
+        }
         401 | 403 => "The file server refused access.",
         402 => "This file server requires payment. Choose another server.",
         429 => "The file server is busy. Retry later.",
@@ -647,7 +662,12 @@ fn unsent(error: &reqwest::Error) -> String {
         cause = next.source();
     }
     tracing::warn!(%reason, "encrypted image upload did not reach the file server");
-    if error.is_connect() {
+    #[cfg(not(target_family = "wasm"))]
+    let unreachable = error.is_connect();
+    // `fetch` reports every failure to connect as one opaque request error.
+    #[cfg(target_family = "wasm")]
+    let unreachable = error.is_request();
+    if unreachable {
         CONNECT_FAILED
     } else if error.is_timeout() {
         UPLOAD_TIMEOUT
@@ -692,10 +712,11 @@ fn authorization(
     ))
 }
 
-async fn bounded_body(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>, String> {
+async fn bounded_body(response: reqwest::Response, limit: usize) -> Result<Vec<u8>, String> {
     if response.content_length().is_some_and(|n| n > limit as u64) {
         return Err("File response too large.".into());
     }
+    let mut response = crate::http::Body::of(response);
     let mut bytes = Vec::new();
     while let Some(chunk) = response
         .chunk()
@@ -855,46 +876,50 @@ pub async fn receive(owner: &str, image: &Descriptor) -> Result<String, String> 
     image.validate()?;
     let cache = cache_root(owner)?.join("cache");
     let thumb_path = cache.join(format!("{}.preview-v2.thumb", image.hash));
-    if tokio::fs::metadata(&thumb_path).await.is_ok_and(|m| {
-        m.is_file()
-            && m.modified()
-                .ok()
-                .and_then(|at| at.elapsed().ok())
-                .is_some_and(|age| age <= CACHE_TTL)
-    }) && let Ok(bytes) = tokio::fs::read(&thumb_path).await
+    if gromi_rt::async_fs::metadata(&thumb_path)
+        .await
+        .is_ok_and(|m| {
+            m.is_file()
+                && m.modified()
+                    .ok()
+                    .and_then(|at| at.elapsed().ok())
+                    .is_some_and(|age| age <= CACHE_TTL)
+        })
+        && let Ok(bytes) = gromi_rt::async_fs::read(&thumb_path).await
     {
         let metadata = image.clone();
         if let Ok(Ok(data)) =
-            tokio::task::spawn_blocking(move || metadata.decrypt_thumb(&bytes)).await
+            gromi_rt::task::spawn_blocking(move || metadata.decrypt_thumb(&bytes)).await
         {
             return Ok(data);
         }
     }
     let path = cache.join(format!("{}.bin", image.hash));
-    let bytes = if tokio::fs::metadata(&path).await.is_ok_and(|m| {
+    let bytes = if gromi_rt::async_fs::metadata(&path).await.is_ok_and(|m| {
         m.len() <= MAX_CIPHER_BYTES as u64
             && (image.size == 0 || m.len() == image.size as u64)
             && m.modified()
                 .ok()
                 .and_then(|at| at.elapsed().ok())
                 .is_some_and(|age| age <= CACHE_TTL)
-    }) && let Ok(bytes) = tokio::fs::read(&path).await
+    }) && let Ok(bytes) = gromi_rt::async_fs::read(&path).await
     {
         bytes
     } else {
         let downloaded = download_ciphertext(image).await?;
-        if tokio::fs::create_dir_all(&cache).await.is_ok() {
+        if gromi_rt::async_fs::create_dir_all(&cache).await.is_ok() {
             let cache_ref = cache.clone();
             let path_ref = path.clone();
             let dl_bytes = downloaded.clone();
-            let _ =
-                tokio::task::spawn_blocking(move || cache_store(&cache_ref, &path_ref, &dl_bytes))
-                    .await;
+            let _ = gromi_rt::task::spawn_blocking(move || {
+                cache_store(&cache_ref, &path_ref, &dl_bytes)
+            })
+            .await;
         }
         downloaded
     };
     let metadata = image.clone();
-    let (thumb_url, thumb_enc) = tokio::task::spawn_blocking(move || {
+    let (thumb_url, thumb_enc) = gromi_rt::task::spawn_blocking(move || {
         let (plain, _orig) = metadata.decrypt_raw(&bytes)?;
         let thumb_url = crate::chat_image::thumbnail_data_url(&plain)?;
         let thumb_enc = metadata.encrypt_thumb(thumb_url.as_bytes())?;
@@ -903,11 +928,11 @@ pub async fn receive(owner: &str, image: &Descriptor) -> Result<String, String> 
     .await
     .map_err(|_| "Could not decode image.")??;
 
-    if tokio::fs::create_dir_all(&cache).await.is_ok() {
+    if gromi_rt::async_fs::create_dir_all(&cache).await.is_ok() {
         let cache_ref = cache.clone();
         let thumb_ref = thumb_path.clone();
         let _ =
-            tokio::task::spawn_blocking(move || cache_store(&cache_ref, &thumb_ref, &thumb_enc))
+            gromi_rt::task::spawn_blocking(move || cache_store(&cache_ref, &thumb_ref, &thumb_enc))
                 .await;
     }
     Ok(thumb_url)
@@ -925,18 +950,20 @@ pub(crate) async fn receive_uploaded_preview(
     preview.validate()?;
     let cache = cache_root(owner)?.join("cache");
     let path = cache.join(format!("{}.bin", preview.hash));
-    let cached = tokio::fs::metadata(&path).await.is_ok_and(|metadata| {
-        metadata.is_file()
-            && metadata.len() <= MAX_CIPHER_BYTES as u64
-            && metadata.len() == preview.size as u64
-            && metadata
-                .modified()
-                .ok()
-                .and_then(|at| at.elapsed().ok())
-                .is_some_and(|age| age <= CACHE_TTL)
-    });
+    let cached = gromi_rt::async_fs::metadata(&path)
+        .await
+        .is_ok_and(|metadata| {
+            metadata.is_file()
+                && metadata.len() <= MAX_CIPHER_BYTES as u64
+                && metadata.len() == preview.size as u64
+                && metadata
+                    .modified()
+                    .ok()
+                    .and_then(|at| at.elapsed().ok())
+                    .is_some_and(|age| age <= CACHE_TTL)
+        });
     let bytes = if cached {
-        tokio::fs::read(&path).await.ok()
+        gromi_rt::async_fs::read(&path).await.ok()
     } else {
         None
     };
@@ -944,19 +971,20 @@ pub(crate) async fn receive_uploaded_preview(
         Some(bytes) => bytes,
         None => {
             let downloaded = download_ciphertext(preview).await?;
-            if tokio::fs::create_dir_all(&cache).await.is_ok() {
+            if gromi_rt::async_fs::create_dir_all(&cache).await.is_ok() {
                 let cache_ref = cache.clone();
                 let path_ref = path.clone();
                 let saved = downloaded.clone();
-                let _ =
-                    tokio::task::spawn_blocking(move || cache_store(&cache_ref, &path_ref, &saved))
-                        .await;
+                let _ = gromi_rt::task::spawn_blocking(move || {
+                    cache_store(&cache_ref, &path_ref, &saved)
+                })
+                .await;
             }
             downloaded
         }
     };
     let descriptor = preview.clone();
-    tokio::task::spawn_blocking(move || descriptor.decrypt_preview(&bytes))
+    gromi_rt::task::spawn_blocking(move || descriptor.decrypt_preview(&bytes))
         .await
         .map_err(|_| "Could not decode image.")?
 }
@@ -966,7 +994,7 @@ pub async fn open_once(image: &Descriptor) -> Result<String, String> {
     image.validate()?;
     let bytes = download_ciphertext(image).await?;
     let metadata = image.clone();
-    tokio::task::spawn_blocking(move || metadata.decrypt(&bytes))
+    gromi_rt::task::spawn_blocking(move || metadata.decrypt(&bytes))
         .await
         .map_err(|_| "Could not decode image.")?
 }
@@ -980,30 +1008,31 @@ pub async fn load_original(owner: &str, image: &Descriptor) -> Result<String, St
     image.validate()?;
     let cache = cache_root(owner)?.join("cache");
     let path = cache.join(format!("{}.bin", image.hash));
-    let bytes = if tokio::fs::metadata(&path).await.is_ok_and(|m| {
+    let bytes = if gromi_rt::async_fs::metadata(&path).await.is_ok_and(|m| {
         m.len() <= MAX_CIPHER_BYTES as u64
             && (image.size == 0 || m.len() == image.size as u64)
             && m.modified()
                 .ok()
                 .and_then(|at| at.elapsed().ok())
                 .is_some_and(|age| age <= CACHE_TTL)
-    }) && let Ok(bytes) = tokio::fs::read(&path).await
+    }) && let Ok(bytes) = gromi_rt::async_fs::read(&path).await
     {
         bytes
     } else {
         let downloaded = download_ciphertext(image).await?;
-        if tokio::fs::create_dir_all(&cache).await.is_ok() {
+        if gromi_rt::async_fs::create_dir_all(&cache).await.is_ok() {
             let cache_ref = cache.clone();
             let path_ref = path.clone();
             let dl_bytes = downloaded.clone();
-            let _ =
-                tokio::task::spawn_blocking(move || cache_store(&cache_ref, &path_ref, &dl_bytes))
-                    .await;
+            let _ = gromi_rt::task::spawn_blocking(move || {
+                cache_store(&cache_ref, &path_ref, &dl_bytes)
+            })
+            .await;
         }
         downloaded
     };
     let metadata = image.clone();
-    tokio::task::spawn_blocking(move || metadata.decrypt(&bytes))
+    gromi_rt::task::spawn_blocking(move || metadata.decrypt(&bytes))
         .await
         .map_err(|_| "Could not decode image.")?
 }
@@ -1141,7 +1170,7 @@ impl Job {
     async fn upload(
         &mut self,
         secret: &secp256k1::SecretKey,
-        backups: &[String],
+        servers: &Servers,
         progress: &tokio::sync::mpsc::UnboundedSender<(String, UploadEvent)>,
     ) -> Result<(), String> {
         let owner = event::xonly_hex(secret);
@@ -1154,48 +1183,20 @@ impl Job {
         {
             let preview_path = path.with_extension("preview-bin");
             let bytes = read_pending_blob(&preview_path, preview.size).await?;
-            preview.url =
-                upload_with_backups(&self.server, backups, secret, bytes, &preview.hash).await?;
+            preview.url = servers.upload(secret, bytes, &preview.hash).await?;
         }
         if self.checkpoint() == UploadStage::PreviewSaved {
             self.save(secret)?;
             let _ = progress.send((self.id.clone(), UploadEvent::Preview(self.clone())));
         }
         let bytes = read_pending_blob(&path.with_extension("bin"), self.image.size).await?;
-        self.image.url =
-            upload_with_backups(&self.server, backups, secret, bytes, &self.image.hash).await?;
+        self.image.url = servers.upload(secret, bytes, &self.image.hash).await?;
         self.save(secret)
     }
 }
 
-async fn upload_with_backups(
-    preferred: &str,
-    backups: &[String],
-    secret: &secp256k1::SecretKey,
-    bytes: Vec<u8>,
-    hash: &str,
-) -> Result<String, String> {
-    let mut unique = vec![preferred.trim_end_matches('/')];
-    for backup in backups.iter().take(8) {
-        let server = backup.trim_end_matches('/');
-        if !unique.contains(&server) {
-            unique.push(server);
-        }
-    }
-    let mut servers = unique.into_iter().peekable();
-    while let Some(server) = servers.next() {
-        if servers.peek().is_none() {
-            return upload(server, secret, bytes, hash).await;
-        }
-        if let Ok(url) = upload(server, secret, bytes.clone(), hash).await {
-            return Ok(url);
-        }
-    }
-    Err("No file server is configured.".into())
-}
-
 async fn read_pending_blob(path: &std::path::Path, expected: usize) -> Result<Vec<u8>, String> {
-    if tokio::fs::metadata(path)
+    if gromi_rt::async_fs::metadata(path)
         .await
         .map_err(|_| "Pending image is missing.")?
         .len()
@@ -1203,7 +1204,7 @@ async fn read_pending_blob(path: &std::path::Path, expected: usize) -> Result<Ve
     {
         return Err("Pending image size does not match.".into());
     }
-    tokio::fs::read(path)
+    gromi_rt::async_fs::read(path)
         .await
         .map_err(|_| "Could not read pending image.".into())
 }
@@ -1657,9 +1658,10 @@ pub fn finish_load(
 
 #[derive(Default)]
 pub struct Queue {
+    providers: servers::History,
     pub jobs: std::collections::HashMap<String, Job>,
     pub failed: std::collections::HashSet<String>,
-    tasks: std::collections::HashMap<String, tokio::task::JoinHandle<()>>,
+    tasks: std::collections::HashMap<String, gromi_rt::Task>,
 }
 
 impl Drop for Queue {
@@ -1710,10 +1712,11 @@ impl Queue {
             return false;
         }
         self.failed.remove(key);
-        if let Some(server) = preferred
-            && let Some(job) = self.jobs.get_mut(key)
-        {
-            job.server = server.to_owned();
+        if let Some(job) = self.jobs.get_mut(key) {
+            if let Some(server) = preferred {
+                job.server = server.to_owned();
+            }
+            self.providers.retry(&job.server);
         }
         true
     }
@@ -1753,12 +1756,12 @@ impl Queue {
             }
             let key = job.id.clone();
             let result = tx.clone();
-            let backups = backups.to_vec();
+            let servers = self.providers.plan(&job.server, backups);
             self.tasks.insert(
                 key.clone(),
-                tokio::spawn(async move {
+                gromi_rt::spawn(async move {
                     let mut job = job;
-                    let uploaded = job.upload(&secret, &backups, &result).await;
+                    let uploaded = job.upload(&secret, &servers, &result).await;
                     // Android may suspend DNS or sockets on Home. Keep the same job cancellable
                     // and retry only the encrypted upload, before any message reaches the relays.
                     #[cfg(target_os = "android")]
@@ -1774,7 +1777,7 @@ impl Queue {
                             Ok(true)
                         ) {
                         gromi_rt::time::sleep(Duration::from_secs(1)).await;
-                        job.upload(&secret, &backups, &result).await
+                        job.upload(&secret, &servers, &result).await
                     } else {
                         uploaded
                     };
@@ -1826,18 +1829,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn failover_reuses_ciphertext_and_stops_at_the_first_verified_success() {
+        let (image, encrypted) = encrypt(PNG).unwrap();
+        let [backup, unused, _, preferred, _] = blossom::PRESETS;
+        let history = servers::History::default();
+        let mut calls = Vec::new();
+        for _ in 0..2 {
+            let servers = history.plan(preferred, &[]);
+            let url = servers
+                .send(encrypted.clone(), &image.hash, |server, body| {
+                    calls.push(server.to_owned());
+                    assert_eq!(body.as_ref(), encrypted.as_slice());
+                    assert_eq!(image.decrypt(&body).unwrap(), PNG);
+                    assert_ne!(server, unused);
+                    std::future::ready(if server == preferred {
+                        Err(AttemptError::Http(415))
+                    } else {
+                        Ok(format!("{server}/{}", image.hash))
+                    })
+                })
+                .await
+                .unwrap();
+            assert_eq!(url, format!("{backup}/{}", image.hash));
+        }
+        assert_eq!(calls, [preferred, backup, backup]);
+    }
+
+    #[tokio::test]
     async fn rejected_preferred_file_server_reaches_the_configured_backup() {
         let secret = secp256k1::SecretKey::from_slice(&[7; 32]).unwrap();
         let (image, bytes) = encrypt(PNG).unwrap();
-        let error = upload_with_backups(
-            "https://localhost",
-            &["https://127.0.0.1".into()],
-            &secret,
-            bytes,
-            &image.hash,
-        )
-        .await
-        .unwrap_err();
+        let error = servers::History::default()
+            .plan("https://localhost", &["https://127.0.0.1".into()])
+            .upload(&secret, bytes, &image.hash)
+            .await
+            .unwrap_err();
         assert_eq!(error, "Private file server addresses are not allowed.");
     }
 
@@ -2108,7 +2134,9 @@ mod tests {
         let (mut descriptor, ciphertext) = encrypt(PNG).unwrap();
         descriptor.url = format!("https://example.invalid/{}", descriptor.hash);
         let directory = cache_root(&owner).unwrap().join("cache");
-        tokio::fs::create_dir_all(&directory).await.unwrap();
+        gromi_rt::async_fs::create_dir_all(&directory)
+            .await
+            .unwrap();
         let original = directory.join(format!("{}.bin", descriptor.hash));
         tokio::fs::write(&original, ciphertext).await.unwrap();
         let obsolete = directory.join(format!("{}.thumb", descriptor.hash));
@@ -2565,7 +2593,7 @@ mod tests {
         for server in servers {
             let (mut image, ciphertext) = encrypt(PNG).unwrap();
             let started = gromi_rt::clock::Instant::now();
-            let result = match upload(&server, &secret, ciphertext, &image.hash.clone()).await {
+            let result = match upload(&server, &secret, ciphertext.into(), &image.hash).await {
                 Ok(url) => {
                     image.url = url;
                     open_once(&image).await.map(|data| {
@@ -2576,7 +2604,7 @@ mod tests {
                         }
                     })
                 }
-                Err(error) => Err(error),
+                Err(error) => Err(error.message()),
             };
             println!("{server}: {result:?} after {:?}", started.elapsed());
         }

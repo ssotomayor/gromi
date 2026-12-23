@@ -267,6 +267,18 @@ pub(crate) fn newest_of(held: Update, found: Result<CheckResult, String>) -> Upd
 
 /// The verified download of the newest release, painting progress as the bar does; `None`
 /// when cancelled. `offer` may be days old, so `superseded` hears a later one being fetched.
+/// A page is replaced by reloading it; there is nothing to download.
+#[cfg(target_family = "wasm")]
+pub(crate) async fn fetch(
+    _offer: Update,
+    _cancelled: tokio::sync::oneshot::Receiver<()>,
+    _superseded: impl FnMut(Update),
+    _paint: impl FnMut(u64, Option<u64>),
+) -> Option<Result<PathBuf, String>> {
+    Some(Err("Reload the page to update.".into()))
+}
+
+#[cfg(not(target_family = "wasm"))]
 pub(crate) async fn fetch(
     offer: Update,
     cancelled: tokio::sync::oneshot::Receiver<()>,

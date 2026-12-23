@@ -176,9 +176,16 @@ impl CodecCapabilities {
     }
 }
 
+/// The browser chooses its own encoder, so there is nothing to offer a choice between.
+#[cfg(target_family = "wasm")]
+pub(crate) async fn codec_capabilities() -> Result<CodecCapabilities, String> {
+    Err("The browser chooses the video encoder.".into())
+}
+
+#[cfg(not(target_family = "wasm"))]
 pub(crate) async fn codec_capabilities() -> Result<CodecCapabilities, String> {
     static CAPS: std::sync::OnceLock<CodecCapabilities> = std::sync::OnceLock::new();
-    tokio::task::spawn_blocking(|| {
+    gromi_rt::task::spawn_blocking(|| {
         CAPS.get_or_init(|| {
             use webrtc_sys::webrtc::ffi::{VideoEncoderBackend, video_encoder_codec_list};
             CodecCapabilities {
@@ -473,7 +480,7 @@ pub async fn thumbnail(target: Target) -> Result<String, String> {
             .acquire_owned()
             .await
             .map_err(|e| e.to_string())?;
-        tokio::task::spawn_blocking(move || {
+        gromi_rt::task::spawn_blocking(move || {
             let _permit = permit;
             capture_thumbnail(target)
         })

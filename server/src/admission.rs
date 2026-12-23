@@ -39,12 +39,61 @@ pub struct Admission {
     /// Peers whose `X-Forwarded-For` names the real client
     /// (`GROMI_TRUSTED_PROXIES`). Nobody's, by default.
     pub trusted_proxies: Vec<IpAddr>,
+    /// Pages that may open a gateway socket, each as `page_origin` wrote it
+    /// (`GROMI_WEB_ORIGINS`). None, by default: every page is refused.
+    pub web_origins: Vec<String>,
     pub limits: Limits,
+}
+
+/// An origin as a browser sends it: scheme, host, and a port only when it is not the
+/// scheme's own. Plain `http` is a page on this machine or nothing.
+pub fn page_origin(raw: &str) -> Result<String, String> {
+    let origin = raw.trim().to_ascii_lowercase();
+    let refuse = |why: &str| Err(format!("'{raw}' is not a page origin: {why}"));
+    let (scheme, rest) = match origin.split_once("://") {
+        Some((scheme @ ("https" | "http"), rest)) => (scheme, rest),
+        _ => return refuse("it must start with https://"),
+    };
+    let (host, port) = if let Some(v6) = rest.strip_prefix('[') {
+        match v6.split_once(']') {
+            Some((host, port)) if host.parse::<std::net::Ipv6Addr>().is_ok() => (host, port),
+            _ => return refuse("the address in brackets is not IPv6"),
+        }
+    } else {
+        rest.split_at(rest.find(':').unwrap_or(rest.len()))
+    };
+    let named = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-');
+    if host.is_empty() || !host.chars().all(|c| named(c) || c == ':') {
+        return refuse("write scheme://host[:port] and nothing after it");
+    }
+    let numbered = |port: &str| {
+        port.strip_prefix(':')
+            .is_some_and(|p| p.parse::<u16>().is_ok())
+    };
+    if !(port.is_empty() || numbered(port)) {
+        return refuse("the port is not a number");
+    }
+    let loopback = host == "localhost" || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
+    if scheme == "http" && !loopback {
+        return refuse("http is accepted only for this machine");
+    }
+    let own_port = if scheme == "https" { ":443" } else { ":80" };
+    Ok(format!(
+        "{scheme}://{}",
+        rest.strip_suffix(own_port).unwrap_or(rest)
+    ))
 }
 
 impl Admission {
     pub fn trusts(&self, peer: IpAddr) -> bool {
         self.trusted_proxies.contains(&peer)
+    }
+
+    /// Whether an `Origin` header names a page the operator let in. Exact, never a suffix.
+    pub fn accepts_page(&self, origin: &str) -> bool {
+        self.web_origins
+            .iter()
+            .any(|named| named.eq_ignore_ascii_case(origin))
     }
 
     /// The client behind `peer`: the right-most forwarded hop that is not itself
@@ -179,6 +228,59 @@ impl<K: std::hash::Hash + Eq> Drop for Slot<K> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_origin_is_written_as_a_browser_sends_it() {
+        for (written, sent) in [
+            ("https://app.example", "https://app.example"),
+            (" HTTPS://App.Example:443 ", "https://app.example"),
+            ("https://app.example:8443", "https://app.example:8443"),
+            ("http://localhost:8080", "http://localhost:8080"),
+            ("http://127.0.0.1:80", "http://127.0.0.1"),
+            ("http://[::1]:8080", "http://[::1]:8080"),
+        ] {
+            assert_eq!(page_origin(written).as_deref(), Ok(sent), "{written}");
+        }
+        for refused in [
+            "",
+            "*",
+            "https://*",
+            "https://*.example",
+            "app.example",
+            "https://",
+            "https://app.example/",
+            "https://app.example/path",
+            "https://user@app.example",
+            "https://app.example:port",
+            "http://app.example",
+            "http://192.168.1.5:8080",
+            "wss://app.example",
+            "null",
+        ] {
+            assert!(page_origin(refused).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn only_a_named_page_is_accepted_and_none_is_named_by_default() {
+        assert!(!Admission::default().accepts_page("https://app.example"));
+        let admission = Admission {
+            web_origins: vec![page_origin("https://app.example").unwrap()],
+            ..Default::default()
+        };
+        assert!(admission.accepts_page("https://app.example"));
+        for stranger in [
+            "https://evil.example",
+            "https://app.example.evil.example",
+            "https://sub.app.example",
+            "http://app.example",
+            "https://app.example:8443",
+            "null",
+            "",
+        ] {
+            assert!(!admission.accepts_page(stranger), "{stranger}");
+        }
+    }
 
     #[test]
     fn a_forwarded_address_counts_only_from_a_trusted_peer() {

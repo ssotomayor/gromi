@@ -51,6 +51,9 @@ import com.gromi.app.ui.components.trackPress
 import com.gromi.app.ui.voice.estimatedReception
 import com.gromi.app.ui.voice.opensVoiceMenu
 
+/** Its buttons share it, so an occupant with one is no taller than the rest. */
+private val OccupantRowHeight = 26.dp
+
 /**
  * `VoiceChannelRow`: green while I am in it, where a tap does nothing — leaving is the hang-up
  * button's. Its occupants hang under it.
@@ -78,7 +81,7 @@ fun VoiceChannelRow(
             Row(
                 Modifier
                     .weight(1f)
-                    .heightIn(min = TouchTarget)
+                    .heightIn(min = ChannelRowHeight)
                     .clip(shape)
                     .background(if (connected) colorMix(colors.up, 0.12f, Color.Transparent, 0f) else Color.Transparent)
                     .trackPress(press)
@@ -107,7 +110,7 @@ fun VoiceChannelRow(
             }
         }
         if (occupants.isNotEmpty()) {
-            Column(Modifier.padding(start = 20.dp, top = 2.dp)) {
+            Column(Modifier.padding(start = 20.dp)) {
                 for (occupant in occupants) {
                     key(occupant.pubkey) {
                         VoiceOccupantRow(occupant, inThisCall, occupantActions)
@@ -142,7 +145,7 @@ private fun VoiceOccupantRow(occupant: VoiceOccupant, inThisCall: Boolean, actio
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 36.dp)
+            .heightIn(min = OccupantRowHeight)
             .clip(RoundedCornerShape(4.dp))
             .trackPress(press)
             .combinedClickable(
@@ -231,10 +234,10 @@ private fun StateIcon(icon: ImageVector, description: String, tint: Color) {
 }
 
 @Composable
-fun SmallIconButton(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+private fun SmallIconButton(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
     Box(
         Modifier
-            .sizeIn(minWidth = TouchTarget, minHeight = TouchTarget)
+            .sizeIn(minWidth = TouchTarget, minHeight = ChannelRowHeight)
             .clip(RoundedCornerShape(8.dp))
             .clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -248,7 +251,7 @@ private fun WatchButton(icon: ImageVector, label: String, watching: Boolean, ena
     val colors = Gromi.colors
     Box(
         Modifier
-            .sizeIn(minWidth = TouchTarget, minHeight = TouchTarget)
+            .sizeIn(minWidth = TouchTarget, minHeight = OccupantRowHeight)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
@@ -272,7 +275,7 @@ private fun AnchoredIconButton(icon: ImageVector, label: String, tint: Color, on
     val press = remember { PressPoint() }
     Box(
         Modifier
-            .sizeIn(minWidth = TouchTarget, minHeight = TouchTarget)
+            .sizeIn(minWidth = TouchTarget, minHeight = OccupantRowHeight)
             .clip(RoundedCornerShape(8.dp))
             .trackPress(press)
             .clickable(role = Role.Button, onClickLabel = label) { press.inRoot()?.let(onClick) },

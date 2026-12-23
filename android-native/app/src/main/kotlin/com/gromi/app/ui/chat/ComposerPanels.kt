@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
@@ -36,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -48,7 +46,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -62,14 +59,10 @@ import com.gromi.app.i18n.t
 import com.gromi.app.media.PictureSource
 import com.gromi.app.model.AttachmentDraft
 import com.gromi.app.model.Gif
-import com.gromi.app.model.Sticker
-import com.gromi.app.model.StickerShelf
 import com.gromi.app.theme.Gromi
-import com.gromi.app.ui.components.PrimaryButton
 import com.gromi.app.ui.components.DxIcons
 import com.gromi.app.ui.components.DxTextField
 import com.gromi.app.ui.components.Picture
-import com.gromi.app.ui.components.PictureState
 import com.gromi.app.ui.components.TouchTarget
 import kotlinx.coroutines.delay
 
@@ -175,167 +168,6 @@ private fun GifCell(gif: Gif, onPick: (Gif) -> Unit) {
     }
 }
 
-/** What the sticker panel asks of the page. */
-class StickerActions(
-    val onSend: (Sticker) -> Unit,
-    val onDelete: (Sticker) -> Unit,
-    val onPickImage: () -> Unit,
-    val onName: (String) -> Unit,
-    val onCreate: () -> Unit,
-)
-
-/** A new sticker being put together: its name, the picked picture, and why it was refused. */
-data class StickerDraft(val name: String = "", val path: String? = null, val error: String? = null)
-
-/** A picked sticker picture in the crop editor: its size and the guild's limit decide "Use as is". */
-data class StickerCrop(val path: String, val bytes: Long, val limit: Long)
-
-/**
- * `StickerPicker`: the guild's stickers to send, and for a manager, delete and add. A picked picture
- * goes through the crop editor, which the workspace mounts above everything.
- */
-@Composable
-fun StickerPicker(shelf: StickerShelf, draft: StickerDraft, actions: StickerActions, onClose: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = Gromi.colors
-    val i18n = LocalI18n.current
-    val screen = LocalConfiguration.current
-    Column(
-        modifier
-            .width((screen.screenWidthDp - 24).dp.let { min(it, 480.dp) })
-            .heightIn(max = (screen.screenHeightDp * 0.7f).dp)
-            .popoverFrame(colors.panelSolid, colors.border, 12.dp),
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .drawBehind { drawRect(colors.border, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = size.copy(height = 1.dp.toPx())) }
-                .padding(start = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(t("Stickers").uppercase(), color = colors.textDim, fontSize = 11.sp, letterSpacing = 0.05.em, modifier = Modifier.weight(1f).semantics { heading() })
-            SquareButton(DxIcons.Close, t("Close"), onClose)
-        }
-        Column(
-            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            draft.error?.let { Text(i18n.message(it), color = colors.danger, fontSize = 12.sp) }
-            if (shelf.stickers.isEmpty()) {
-                Text(t("No stickers yet."), color = colors.textDim, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp))
-            }
-            StickerGrid(shelf, actions)
-            if (shelf.canManage) NewSticker(draft, actions)
-        }
-    }
-}
-
-/** `grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr))`. */
-@Composable
-private fun StickerGrid(shelf: StickerShelf, actions: StickerActions) {
-    val width = LocalConfiguration.current.screenWidthDp - 24 - 24
-    val columns = ((width + 8) / (88 + 8)).coerceAtLeast(1)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (row in shelf.stickers.chunked(columns)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (sticker in row) Box(Modifier.weight(1f)) { StickerCell(sticker, shelf.canManage, actions) }
-                repeat(columns - row.size) { Box(Modifier.weight(1f)) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StickerCell(sticker: Sticker, canManage: Boolean, actions: StickerActions) {
-    val colors = Gromi.colors
-    val source = remember(sticker.media) { PictureSource.of(sticker.media) }
-    var shown by remember(source) { mutableStateOf(false) }
-    val shape = RoundedCornerShape(8.dp)
-    Box {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(shape)
-                .background(colors.panel2)
-                .border(1.dp, colors.border, shape)
-                .clickable(role = Role.Button, onClickLabel = ":${sticker.shortcode}:") { actions.onSend(sticker) }
-                .padding(6.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (!shown) Text(sticker.shortcode, color = colors.textDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Picture(source, sticker.shortcode, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) { shown = it is PictureState.Ready }
-        }
-        if (canManage) {
-            val delete = t("Delete sticker")
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .size(TouchTarget)
-                    .clickable(role = Role.Button, onClickLabel = delete) { actions.onDelete(sticker) }
-                    .semantics { contentDescription = delete },
-                contentAlignment = Alignment.TopEnd,
-            ) {
-                Box(
-                    Modifier
-                        .padding(4.dp)
-                        .size(20.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.panelSolid)
-                        .border(1.dp, colors.border, RoundedCornerShape(4.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(DxIcons.Close, contentDescription = null, tint = colors.textDim, modifier = Modifier.size(12.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NewSticker(draft: StickerDraft, actions: StickerActions) {
-    val colors = Gromi.colors
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .drawBehind { drawRect(colors.border, size = size.copy(height = 1.dp.toPx())) }
-            .padding(top = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        draft.path?.let { path ->
-            Picture(PictureSource.Local(path), null, Modifier.size(32.dp).clip(RoundedCornerShape(4.dp)), contentScale = ContentScale.Fit)
-        }
-        DxTextField(
-            value = draft.name,
-            onValueChange = { actions.onName(it.take(MAX_STICKER_NAME)) },
-            placeholder = t("New sticker name"),
-            fontSize = 12f,
-            modifier = Modifier.weight(1f),
-        )
-        Box(
-            Modifier
-                .heightIn(min = TouchTarget)
-                .clip(RoundedCornerShape(8.dp))
-                .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-                .clickable(role = Role.Button, onClick = actions.onPickImage)
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(t("Image…"), color = colors.textMuted, fontSize = 12.sp)
-        }
-        PrimaryButton(
-            t("Add"),
-            enabled = draft.path != null && draft.name.isNotBlank(),
-            onClick = actions.onCreate,
-            modifier = Modifier.widthIn(max = 72.dp),
-        )
-    }
-}
-
-/** The new-sticker field's `maxlength`. */
-private const val MAX_STICKER_NAME = 32
-
 @Composable
 fun AttachMenu(
     files: Boolean,
@@ -372,19 +204,6 @@ private fun AttachItem(icon: ImageVector, label: String, onClick: () -> Unit) {
     ) {
         Icon(icon, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
         Text(label, color = colors.textMuted, fontSize = 12.sp)
-    }
-}
-
-@Composable
-private fun SquareButton(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(TouchTarget)
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = null, tint = Gromi.colors.textMuted, modifier = Modifier.size(16.dp))
     }
 }
 

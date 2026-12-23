@@ -38,6 +38,7 @@ mod no_host {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 use crate::portmap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,6 +105,7 @@ pub fn stun_target(turn_urls: &[String]) -> Option<String> {
     })
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn apply_manual_mapping(
     mapped: &mut Option<portmap::Mapped>,
     reachability: &mut Reachability,
@@ -135,6 +137,7 @@ pub fn public_address(ip: IpAddr) -> bool {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn local_ipv4() -> Option<Ipv4Addr> {
     match local_ip_address::local_ip().ok()? {
         IpAddr::V4(v4) if !v4.is_loopback() && !v4.is_unspecified() => Some(v4),

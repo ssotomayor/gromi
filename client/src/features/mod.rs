@@ -7,6 +7,7 @@ pub mod activities;
 #[cfg(feature = "ui")]
 pub mod add_server;
 #[cfg(feature = "ui")]
+#[cfg_attr(target_family = "wasm", path = "../browser/agents_ui.rs")]
 pub mod agents;
 #[cfg(feature = "ui")]
 pub mod app_notices;
@@ -42,6 +43,7 @@ pub mod discord_import;
 mod dismiss;
 #[cfg(feature = "ui")]
 pub mod dm_call;
+#[cfg_attr(target_family = "wasm", path = "../browser/dm_call_actor.rs")]
 pub(crate) mod dm_call_actor;
 pub(crate) mod dm_call_view;
 #[cfg(feature = "ui")]
@@ -51,6 +53,7 @@ pub(crate) mod dm_menu;
 #[cfg(feature = "ui")]
 mod dm_requests;
 #[cfg(feature = "ui")]
+#[cfg_attr(target_family = "wasm", path = "../browser/dm_transfer_ui.rs")]
 mod dm_transfer;
 #[cfg(feature = "ui")]
 mod events;
@@ -79,7 +82,7 @@ pub mod guild_settings;
 pub mod guilds;
 #[cfg(feature = "ui")]
 pub mod home;
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", feature = "selfhost"))]
 mod host_connections;
 #[cfg(feature = "ui")]
 pub mod icons;
@@ -151,6 +154,7 @@ pub mod stickers;
 #[cfg(feature = "ui")]
 mod stream_layout;
 #[cfg(feature = "ui")]
+#[cfg_attr(target_family = "wasm", path = "../browser/stream_viewer.rs")]
 mod stream_viewer;
 #[cfg(feature = "ui")]
 pub mod tooltip;
@@ -160,10 +164,13 @@ pub mod topology;
 #[cfg(test)]
 mod ui_update_bench;
 pub(crate) mod video_lifecycle;
+#[cfg_attr(target_family = "wasm", path = "../browser/voice.rs")]
 pub mod voice;
 #[cfg(feature = "ui")]
 mod voice_drag;
+#[cfg(not(target_family = "wasm"))]
 mod voice_drift;
+#[cfg(not(target_family = "wasm"))]
 mod voice_endpoints;
 #[cfg(feature = "ui")]
 mod voice_invite;
@@ -172,10 +179,16 @@ pub(crate) use voice_invite_link::{
     INVITE_LIFETIME_SECS, VoiceInviteInfo, is_expired_message, message_expiry, parse_voice_invite,
     strip_voice_invite,
 };
+#[cfg(all(feature = "ui", target_family = "wasm"))]
+#[path = "../browser/unlock.rs"]
+pub mod unlock;
 #[cfg(feature = "ui")]
 pub mod voice_menu;
+#[cfg(not(target_family = "wasm"))]
 mod voice_playback_recovery;
+#[cfg(not(target_family = "wasm"))]
 mod voice_subscriptions;
+#[cfg(not(target_family = "wasm"))]
 mod voice_video_protection;
 #[cfg(feature = "ui")]
 pub mod workspace;

@@ -1798,13 +1798,67 @@ fn source_resolution_notice(width: u32, height: u32, quality: &str) -> Option<St
     ))
 }
 
-pub(crate) fn window_active(window: &crate::platform::DesktopContext) -> bool {
+#[cfg(not(target_family = "wasm"))]
+pub(crate) type AppWindow = crate::platform::DesktopContext;
+
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn use_app_window() -> AppWindow {
+    crate::platform::use_window()
+}
+
+/// A tab in the window's place: all it can say is whether it is visible and focused.
+#[cfg(target_family = "wasm")]
+#[derive(Clone)]
+pub(crate) struct AppWindow;
+
+#[cfg(target_family = "wasm")]
+pub(crate) fn use_app_window() -> AppWindow {
+    AppWindow
+}
+
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn window_active(window: &AppWindow) -> bool {
     window.window.is_focused() && window.window.is_visible() && !window.window.is_minimized()
 }
 
 /// The same without the focus requirement: a background stream window still decodes.
-pub(crate) fn window_shown(window: &crate::platform::DesktopContext) -> bool {
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn window_shown(window: &AppWindow) -> bool {
     window.window.is_visible() && !window.window.is_minimized()
+}
+
+#[cfg(target_family = "wasm")]
+pub(crate) fn window_active(window: &AppWindow) -> bool {
+    window_shown(window) && page().is_some_and(|page| page.has_focus().unwrap_or(false))
+}
+
+#[cfg(target_family = "wasm")]
+pub(crate) fn window_shown(_window: &AppWindow) -> bool {
+    page().is_some_and(|page| !page.hidden())
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn viewport_size(window: &AppWindow) -> (f64, f64) {
+    let size = window
+        .window
+        .inner_size()
+        .to_logical::<f64>(window.window.scale_factor());
+    (size.width, size.height)
+}
+
+#[cfg(target_family = "wasm")]
+fn viewport_size(_window: &AppWindow) -> (f64, f64) {
+    let side = |value: Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>| {
+        value.ok().and_then(|v| v.as_f64()).unwrap_or(0.0)
+    };
+    web_sys::window().map_or((0.0, 0.0), |window| {
+        (side(window.inner_width()), side(window.inner_height()))
+    })
+}
+
+#[cfg(target_family = "wasm")]
+fn page() -> Option<web_sys::Document> {
+    web_sys::window().and_then(|window| window.document())
 }
 
 /// The list as `RTCIceServer[]`; the wire type already uses those field names.
@@ -1833,7 +1887,7 @@ pub fn stream_sink_js(device: Option<&str>) -> String {
 
 #[component]
 pub fn ScreenShareBridge() -> Element {
-    let visibility_window = crate::platform::use_window();
+    let visibility_window = use_app_window();
     let state = use_app_state();
     use_future(move || {
         let window = visibility_window.clone();
@@ -2011,6 +2065,10 @@ pub fn ScreenShareBridge() -> Element {
             );
             match eval.recv::<bool>().await {
                 Ok(true) => s.write().screen_capture_available = true,
+                // A phone's browser has no screen capture, and nothing to install would add it.
+                Ok(false) if cfg!(target_family = "wasm") => {
+                    s.write().screen_capture_available = false;
+                }
                 Ok(false) => {
                     s.write().screen_capture_available = false;
                     s.write().error_toast = Some(
@@ -2577,7 +2635,7 @@ pub fn ScreenSelfPreview(
     let visible = use_memo(use_reactive((&visible,), |(visible,)| visible));
     let mut state = use_app_state();
     let settings = use_context::<Signal<crate::settings::ClientSettings>>();
-    let window = crate::platform::use_window();
+    let window = use_app_window();
 
     let [x, y, w, h] = use_hook(|| {
         let [x, y, w, h] = dock
@@ -2586,13 +2644,10 @@ pub fn ScreenSelfPreview(
         if dock.is_none() {
             return [x, y, w, h];
         }
-        let viewport = window
-            .window
-            .inner_size()
-            .to_logical::<f64>(window.window.scale_factor());
+        let (width, height) = viewport_size(&window);
         [
-            x.clamp(0.0, (viewport.width - w).max(0.0)),
-            y.clamp(0.0, (viewport.height - h).max(0.0)),
+            x.clamp(0.0, (width - w).max(0.0)),
+            y.clamp(0.0, (height - h).max(0.0)),
             w,
             h,
         ]
@@ -2634,29 +2689,9 @@ pub fn ScreenSelfPreview(
             .unwrap_or(0)
     });
 
-    let mut preview_active = use_signal(|| window_active(&window));
-    let window_id = window.window.id();
-    crate::platform::use_wry_event_handler(move |event, _| {
-        use crate::platform::tao::event::{Event, WindowEvent};
-        if let Event::WindowEvent {
-            window_id: id,
-            event,
-            ..
-        } = event
-            && *id == window_id
-        {
-            let active = match event {
-                WindowEvent::Focused(focused) => Some(*focused && window_shown(&window)),
-                WindowEvent::Resized(_) => Some(window_active(&window)),
-                _ => None,
-            };
-            if let Some(active) = active
-                && active != *preview_active.peek()
-            {
-                preview_active.set(active);
-            }
-        }
-    });
+    let preview_active = use_signal(|| window_active(&window));
+    #[cfg(not(target_family = "wasm"))]
+    use_preview_follows_window(window, preview_active);
     let mut preview_task = use_signal(|| None::<dioxus::core::Task>);
     let mut applied_preview = use_signal(|| None::<(Option<String>, bool)>);
     use_effect(move || {
@@ -2987,6 +3022,7 @@ fn stream_tile_style(
     )
 }
 
+#[cfg_attr(target_family = "wasm", allow(unused_variables, unused_mut))]
 fn use_stream_drag(commit_on_release: bool) -> Signal<Option<Drag>> {
     let mut drag = use_signal(|| None::<Drag>);
     #[cfg(target_os = "windows")]
@@ -3009,35 +3045,39 @@ fn use_stream_drag(commit_on_release: bool) -> Signal<Option<Drag>> {
             }
         });
     });
-    let window_id = crate::platform::use_window().window.id();
-    crate::platform::use_wry_event_handler(move |event, _| {
-        use crate::platform::tao::event::{ElementState, Event, WindowEvent};
-        use crate::platform::tao::keyboard::Key;
-        if let Event::WindowEvent {
-            window_id: id,
-            event,
-            ..
-        } = event
-            && *id == window_id
-            && drag.peek().is_some()
-        {
-            let cancel = match event {
-                WindowEvent::Focused(false) | WindowEvent::CursorLeft { .. } => true,
-                WindowEvent::MouseInput {
-                    state: ElementState::Released,
-                    button: crate::platform::tao::event::MouseButton::Left,
-                    ..
-                } => !commit_on_release,
-                WindowEvent::KeyboardInput { event, .. } => {
-                    event.state == ElementState::Pressed && event.logical_key == Key::Escape
+    // In a page the drag ends on the pointer events the element itself gets.
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let window_id = crate::platform::use_window().window.id();
+        crate::platform::use_wry_event_handler(move |event, _| {
+            use crate::platform::tao::event::{ElementState, Event, WindowEvent};
+            use crate::platform::tao::keyboard::Key;
+            if let Event::WindowEvent {
+                window_id: id,
+                event,
+                ..
+            } = event
+                && *id == window_id
+                && drag.peek().is_some()
+            {
+                let cancel = match event {
+                    WindowEvent::Focused(false) | WindowEvent::CursorLeft { .. } => true,
+                    WindowEvent::MouseInput {
+                        state: ElementState::Released,
+                        button: crate::platform::tao::event::MouseButton::Left,
+                        ..
+                    } => !commit_on_release,
+                    WindowEvent::KeyboardInput { event, .. } => {
+                        event.state == ElementState::Pressed && event.logical_key == Key::Escape
+                    }
+                    _ => false,
+                };
+                if cancel {
+                    drag.set(None);
                 }
-                _ => false,
-            };
-            if cancel {
-                drag.set(None);
             }
-        }
-    });
+        });
+    }
     drag
 }
 
@@ -3057,15 +3097,41 @@ fn primary_mouse_button_down() -> bool {
     }
 }
 
-#[component]
-pub fn ScreenWatchWindow() -> Element {
-    let state = use_app_state();
-    let popouts = use_context::<super::stream_viewer::Popouts>();
-    let viewing = use_memo(move || state.read().screen_viewing.clone());
-    let mut view = use_signal(InlineView::default);
-    super::stream_viewer::use_fullscreen_escape(use_callback(move |_| {
-        view.set(InlineView::Mosaic);
-    }));
+pub(super) fn grid_style(count: usize, width: f64, height: f64) -> String {
+    let count = count.max(1);
+    let mut best = (1, count, 0.0_f64);
+    for cols in 1..=count.min(4) {
+        let rows = count.div_ceil(cols);
+        let tile_w = (width - 8.0 * (cols - 1) as f64) / cols as f64;
+        let tile_h = ((height - 8.0 * (rows - 1) as f64) / rows as f64 - 82.0).max(0.0);
+        let video_w = tile_w.min(tile_h * 16.0 / 9.0);
+        let area = video_w * video_w * 9.0 / 16.0;
+        if area > best.2 {
+            best = (cols, rows, area);
+        }
+    }
+    format!(
+        "grid-template-columns:repeat({},minmax(0,1fr));grid-template-rows:repeat({},minmax(0,1fr));",
+        best.0, best.1
+    )
+}
+
+pub(super) fn use_fullscreen_escape(on_escape: EventHandler<()>) {
+    use_drop(|| {
+        document::eval("window.__dxfStreamEscapeOff?.();");
+    });
+    use_future(move || async move {
+        // Keyboard input focused in the WebView may never reach Tao's window handler.
+        let mut eval = document::eval(include_str!("../../assets/stream-fullscreen-keys.js"));
+        while eval.recv::<()>().await.is_ok() {
+            on_escape.call(());
+        }
+    });
+}
+
+/// Borderless fullscreen while a stream is expanded, and the window's own state back after.
+#[cfg(not(target_family = "wasm"))]
+fn use_window_fullscreen(mut view: Signal<InlineView>) {
     let mut was_fullscreen = use_signal(|| false);
     let window = crate::platform::use_window();
     let original_fullscreen = use_hook({
@@ -3073,7 +3139,6 @@ pub fn ScreenWatchWindow() -> Element {
         move || window.window.fullscreen()
     });
     let fullscreen_window = window.clone();
-    let mut size = use_signal(|| (800.0, 500.0));
     let restore_fullscreen = original_fullscreen.clone();
     use_effect(move || {
         let active = view.read().is_fullscreen();
@@ -3101,16 +3166,60 @@ pub fn ScreenWatchWindow() -> Element {
             view.set(InlineView::Mosaic);
         }
     });
-    use_effect(move || {
-        let next = view.peek().reconciled(&viewing.read());
-        if *view.peek() != next {
-            view.set(next);
-        }
-    });
     let close_window = window.clone();
     use_drop(move || {
         if *was_fullscreen.peek() {
             close_window.window.set_fullscreen(original_fullscreen);
+        }
+    });
+}
+
+/// An expanded stream fills the tab; the browser's fullscreen is the person's own key.
+#[cfg(target_family = "wasm")]
+fn use_window_fullscreen(_view: Signal<InlineView>) {}
+
+/// The own-share preview decodes only while the window showing it is in front.
+#[cfg(not(target_family = "wasm"))]
+fn use_preview_follows_window(window: AppWindow, mut preview_active: Signal<bool>) {
+    let window_id = window.window.id();
+    crate::platform::use_wry_event_handler(move |event, _| {
+        use crate::platform::tao::event::{Event, WindowEvent};
+        if let Event::WindowEvent {
+            window_id: id,
+            event,
+            ..
+        } = event
+            && *id == window_id
+        {
+            let active = match event {
+                WindowEvent::Focused(focused) => Some(*focused && window_shown(&window)),
+                WindowEvent::Resized(_) => Some(window_active(&window)),
+                _ => None,
+            };
+            if let Some(active) = active
+                && active != *preview_active.peek()
+            {
+                preview_active.set(active);
+            }
+        }
+    });
+}
+
+#[component]
+pub fn ScreenWatchWindow() -> Element {
+    let state = use_app_state();
+    let popouts = use_context::<super::stream_viewer::Popouts>();
+    let viewing = use_memo(move || state.read().screen_viewing.clone());
+    let mut view = use_signal(InlineView::default);
+    use_fullscreen_escape(use_callback(move |_| {
+        view.set(InlineView::Mosaic);
+    }));
+    use_window_fullscreen(view);
+    let mut size = use_signal(|| (800.0, 500.0));
+    use_effect(move || {
+        let next = view.peek().reconciled(&viewing.read());
+        if *view.peek() != next {
+            view.set(next);
         }
     });
 
@@ -3125,8 +3234,7 @@ pub fn ScreenWatchWindow() -> Element {
     let selected = shown.selected().cloned();
     let expanded = shown.is_fullscreen();
     let (width, height) = size();
-    let grid =
-        super::stream_viewer::grid_style(if selected.is_some() { 1 } else { count }, width, height);
+    let grid = grid_style(if selected.is_some() { 1 } else { count }, width, height);
     rsx! {
         if count > 0 { dioxus_grid_layout::GridItem { id: "streams", x: 3, y: 0, w: 7, h: 19,
             min_w: 3, min_h: 6, overlay: expanded,
@@ -3192,7 +3300,7 @@ fn ScreenWatchTile(
     let mut sender_details = use_signal(String::new);
     let mut quality_reason = use_signal(String::new);
     let mut health_reason = use_signal(String::new);
-    let window = crate::platform::use_window();
+    let window = use_app_window();
     use_future(move || {
         let identity = js_str(&stats_pk);
         let window = window.clone();

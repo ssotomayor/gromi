@@ -101,7 +101,7 @@ jobs:
           fi
           if [ "$lock" != "$DIOXUS_CLI_VERSION" ]; then
             echo "DIOXUS_CLI_VERSION is $DIOXUS_CLI_VERSION but Cargo.lock resolves dioxus $lock."
-            echo "Bump the pin in ci.yml AND linux-client.yml, and the literal in windows-release.yml."
+            echo "Bump the pin in ci.yml, linux-client.yml AND web-client.yml, and the literal in windows-release.yml."
             exit 1
           fi
           echo "dx pin and Cargo.lock agree at $lock"
@@ -122,7 +122,9 @@ jobs:
         run: cargo clippy -p gromi-protocol -p gromi-nostr -p gromi-rt -p gromi-gateway-common -p gromi-server -p gromi-bot -p gromi-agent -p gromi-rendezvous -p gromi-push-relay -p uniffi-bindgen --all-targets -- -D warnings
 
       - name: Clippy (what a browser client shares, wasm)
-        run: cargo clippy -p gromi-protocol -p gromi-nostr -p gromi-rt -p gromi-image-policy -p gromi-gateway-common --target wasm32-unknown-unknown -- -D warnings
+        run: |
+          cargo clippy -p gromi-protocol -p gromi-nostr -p gromi-rt -p gromi-image-policy -p gromi-gateway-common --target wasm32-unknown-unknown -- -D warnings
+          cargo clippy -p gromi --no-default-features --features web --target wasm32-unknown-unknown -- -D warnings
 
       - uses: actions/setup-node@v4
         with:
@@ -248,6 +250,7 @@ jobs:
           node client/tests/e2ee_worker.cjs
           node --test scripts/test-stream-quality.mjs
           node --test scripts/test-stream-audio.mjs
+          node --test scripts/test-web-voice.mjs
           node --test scripts/test-gif-playback.mjs
           node --test scripts/test-startup.mjs
           node --test scripts/test-activity-clock.mjs

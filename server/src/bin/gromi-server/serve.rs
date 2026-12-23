@@ -93,6 +93,18 @@ pub async fn serve(opts: ServerOptions) -> Result<(), String> {
         tracing::info!(?identities, "public names clients may dial");
     }
 
+    let web_origins = opts
+        .web_origins
+        .iter()
+        .flatten()
+        .filter(|origin| !origin.trim().is_empty())
+        .map(|origin| gromi_server::admission::page_origin(origin))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("GROMI_WEB_ORIGINS: {e}"))?;
+    if !web_origins.is_empty() {
+        tracing::info!(origins = ?web_origins, "web pages allowed to connect");
+    }
+
     let mut cfg = gromi_server::ServerConfig {
         livekit: livekit_cfg,
         operators,
@@ -101,6 +113,7 @@ pub async fn serve(opts: ServerOptions) -> Result<(), String> {
         launch: crate::publish::launch(&opts, !publish_to.is_empty())?,
         admission: gromi_server::admission::Admission {
             trusted_proxies: opts.trusted_proxies.clone().unwrap_or_default(),
+            web_origins,
             ..Default::default()
         },
     };
@@ -165,8 +178,11 @@ pub async fn serve(opts: ServerOptions) -> Result<(), String> {
                     let transport = TransportAdvert {
                         key: key.clone(),
                         addrs: share_addrs(public_ip.as_deref(), port, &coordination),
+                        web_urls: gromi_server::rendezvous::web_urls(
+                            opts.public_hosts.as_deref().unwrap_or_default(),
+                        ),
                     };
-                    tracing::info!(rendezvous = ?publish_to, addrs = ?transport.addrs, "publishing");
+                    tracing::info!(rendezvous = ?publish_to, addrs = ?transport.addrs, web_urls = ?transport.web_urls, "publishing");
                     crate::publish::spawn(
                         publish_to.clone(),
                         gateway_control.publish_options(),

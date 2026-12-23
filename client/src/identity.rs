@@ -192,7 +192,7 @@ impl Identity {
     /// shown again.
     fn write_key_file(&self) -> Result<(), String> {
         let dir = identities_dir();
-        std::fs::create_dir_all(&dir).map_err(|e| format!("create identities dir: {e}"))?;
+        gromi_rt::fs::create_dir_all(&dir).map_err(|e| format!("create identities dir: {e}"))?;
         let passphrase = crate::keyvault::passphrase()?;
         let ncryptsec = crate::keyvault::encrypt(
             &self.secret.secret_bytes(),
@@ -229,10 +229,11 @@ impl Identity {
     pub fn load() -> Result<Option<Self>, String> {
         encrypt_plaintext_files();
         let path = active_path();
-        if !path.exists() {
+        if !gromi_rt::fs::exists(&path) {
             return Ok(None);
         }
-        let content = std::fs::read_to_string(&path).map_err(|e| format!("read identity: {e}"))?;
+        let content =
+            gromi_rt::fs::read_to_string(&path).map_err(|e| format!("read identity: {e}"))?;
         // Before the folder existed the key itself lived here. Moving it out
         // on the first read is what keeps the pointer free of secrets.
         if let Ok(stored) = serde_json::from_str::<Stored>(&content) {
@@ -266,7 +267,7 @@ impl Identity {
             // The key it named is gone, so the pointer is a dead end, not an
             // error to stop the app with.
             None => {
-                let _ = std::fs::remove_file(&path);
+                let _ = gromi_rt::fs::remove_file(&path);
                 Ok(None)
             }
         }
@@ -292,7 +293,8 @@ impl Identity {
     }
 
     fn from_file_with(path: &Path, passphrase: Option<&Zeroizing<String>>) -> Result<Self, String> {
-        let content = std::fs::read_to_string(path).map_err(|e| format!("read identity: {e}"))?;
+        let content =
+            gromi_rt::fs::read_to_string(path).map_err(|e| format!("read identity: {e}"))?;
         let stored: Stored =
             serde_json::from_str(&content).map_err(|e| format!("parse identity: {e}"))?;
         Self::from_stored_with(stored, passphrase)
@@ -373,7 +375,7 @@ pub fn detected() -> Vec<FoundIdentity> {
 /// Signing out leaves the key; this is the one that takes it away.
 pub fn forget(pubkey: &str) -> Result<(), String> {
     for found in detected().into_iter().filter(|f| f.pubkey == pubkey) {
-        std::fs::remove_file(&found.path).map_err(|e| format!("remove identity: {e}"))?;
+        gromi_rt::fs::remove_file(&found.path).map_err(|e| format!("remove identity: {e}"))?;
     }
     if active_pubkey().as_deref() == Some(pubkey) {
         sign_out()?;
@@ -385,8 +387,8 @@ pub fn forget(pubkey: &str) -> Result<(), String> {
 /// setup screen lists you again.
 pub fn sign_out() -> Result<(), String> {
     let path = active_path();
-    if path.exists() {
-        std::fs::remove_file(&path).map_err(|e| format!("remove identity: {e}"))?;
+    if gromi_rt::fs::exists(&path) {
+        gromi_rt::fs::remove_file(&path).map_err(|e| format!("remove identity: {e}"))?;
     }
     Ok(())
 }
@@ -401,7 +403,7 @@ pub struct FoundIdentity {
 }
 
 fn collect_from(dir: &Path, out: &mut Vec<FoundIdentity>, version: Option<u32>) {
-    let entries = match std::fs::read_dir(dir) {
+    let entries = match gromi_rt::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
         Err(e) => {
@@ -409,12 +411,11 @@ fn collect_from(dir: &Path, out: &mut Vec<FoundIdentity>, version: Option<u32>) 
             return;
         }
     };
-    for entry in entries.flatten() {
-        let path = entry.path();
+    for path in entries {
         if path.extension().and_then(|e| e.to_str()) != Some("json") {
             continue;
         }
-        let content = match std::fs::read_to_string(&path) {
+        let content = match gromi_rt::fs::read_to_string(&path) {
             Ok(c) => c,
             Err(e) => {
                 tracing::warn!(path = %path.display(), error = %e, "identity file unreadable");
@@ -461,7 +462,7 @@ fn encrypt_plaintext_files() {
     let mut found = Vec::new();
     collect_from(&identities_dir(), &mut found, Some(PLAINTEXT_FILE_VERSION));
     for f in found {
-        let Ok(content) = std::fs::read_to_string(&f.path) else {
+        let Ok(content) = gromi_rt::fs::read_to_string(&f.path) else {
             continue;
         };
         let Ok(stored) = serde_json::from_str::<Stored>(&content) else {
@@ -473,7 +474,7 @@ fn encrypt_plaintext_files() {
         match Identity::from_stored(stored).and_then(|id| id.write_key_file().map(|()| id)) {
             Ok(id) => {
                 if f.path != id.key_path() {
-                    let _ = std::fs::remove_file(&f.path);
+                    let _ = gromi_rt::fs::remove_file(&f.path);
                 }
                 tracing::info!(pubkey = %f.pubkey, "key file encrypted");
             }
@@ -489,17 +490,16 @@ fn encrypt_plaintext_files() {
 #[cfg(not(target_os = "android"))]
 pub(crate) fn encrypted_keys_exist() -> Result<bool, String> {
     for dir in [identities_dir(), config_dir()] {
-        let entries = match std::fs::read_dir(&dir) {
+        let entries = match gromi_rt::fs::read_dir(&dir) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => return Err(format!("read {}: {e}", dir.display())),
         };
-        for entry in entries.flatten() {
-            let path = entry.path();
+        for path in entries {
             if path.extension().and_then(|e| e.to_str()) != Some("json") {
                 continue;
             }
-            let Ok(content) = std::fs::read_to_string(&path) else {
+            let Ok(content) = gromi_rt::fs::read_to_string(&path) else {
                 continue;
             };
             if serde_json::from_str::<Stored>(&content)
@@ -512,10 +512,34 @@ pub(crate) fn encrypted_keys_exist() -> Result<bool, String> {
     Ok(false)
 }
 
+/// Whether a typed passphrase is the one the keys here are under. `Identity::load` cannot
+/// be the test: signed out it opens no key, and any passphrase would pass.
+#[cfg(any(test, target_family = "wasm"))]
+pub(crate) fn passphrase_opens(passphrase: &str) -> Result<bool, String> {
+    for dir in [identities_dir(), config_dir()] {
+        let entries = match gromi_rt::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("read {}: {e}", dir.display())),
+        };
+        for path in entries {
+            let sealed = gromi_rt::fs::read_to_string(&path)
+                .ok()
+                .and_then(|content| serde_json::from_str::<Stored>(&content).ok())
+                .filter(|stored| stored.version == FILE_VERSION)
+                .and_then(|stored| stored.ncryptsec);
+            if let Some(ncryptsec) = sealed {
+                return Ok(crate::keyvault::decrypt(&ncryptsec, passphrase).is_ok());
+            }
+        }
+    }
+    Ok(true)
+}
+
 /// The pointer as a process woken without the app reads it: `dir` is handed
 /// in, and nothing is migrated or rewritten, unlike `Identity::load`.
 pub(crate) fn active_in(dir: &Path) -> Option<String> {
-    let content = std::fs::read_to_string(dir.join("identity.json")).ok()?;
+    let content = gromi_rt::fs::read_to_string(dir.join("identity.json")).ok()?;
     let active: Active = serde_json::from_str(&content).ok()?;
     (active.version == ACTIVE_VERSION && crate::protocol::is_canonical_pubkey(&active.active))
         .then_some(active.active)
@@ -528,7 +552,7 @@ pub(crate) fn ncryptsec_in(dir: &Path, pubkey: &str) -> Option<String> {
         return None;
     }
     let path = dir.join("identities").join(format!("{pubkey}.json"));
-    let stored: Stored = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    let stored: Stored = serde_json::from_str(&gromi_rt::fs::read_to_string(path).ok()?).ok()?;
     if stored.version == FILE_VERSION {
         stored.ncryptsec
     } else {
@@ -537,7 +561,7 @@ pub(crate) fn ncryptsec_in(dir: &Path, pubkey: &str) -> Option<String> {
 }
 
 fn active_pubkey() -> Option<String> {
-    let content = std::fs::read_to_string(active_path()).ok()?;
+    let content = gromi_rt::fs::read_to_string(active_path()).ok()?;
     serde_json::from_str::<Active>(&content)
         .ok()
         .map(|a| a.active)
@@ -710,7 +734,7 @@ pub(crate) fn test_config_dir() -> PathBuf {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../target")
         .join(format!("test-config-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    gromi_rt::fs::create_dir_all(&root).unwrap();
     TEST_CONFIG_DIR.with(|dir| {
         *dir.borrow_mut() = Some(Dirs {
             config: root.clone(),
@@ -728,7 +752,13 @@ pub fn config_dir() -> PathBuf {
     {
         crate::android::config_dir()
     }
-    #[cfg(not(target_os = "android"))]
+    // A name, not a folder: `gromi_rt::fs` keys the page's storage by it, and
+    // `temp_dir` panics there.
+    #[cfg(target_family = "wasm")]
+    {
+        PathBuf::from("/gromi")
+    }
+    #[cfg(not(any(target_os = "android", target_family = "wasm")))]
     {
         if let Some(dir) = std::env::var_os("GROMI_CONFIG_DIR") {
             return PathBuf::from(dir);
@@ -774,7 +804,7 @@ pub fn identities_dir_override() -> Option<PathBuf> {
     }
     #[cfg(not(target_os = "android"))]
     {
-        let raw = std::fs::read_to_string(config_dir().join(IDENTITIES_DIR_POINTER)).ok()?;
+        let raw = gromi_rt::fs::read_to_string(config_dir().join(IDENTITIES_DIR_POINTER)).ok()?;
         let trimmed = raw.trim();
         (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
     }
@@ -788,7 +818,7 @@ pub fn set_identities_dir(dir: Option<&Path>) -> Result<(), String> {
     }
     let pointer = config_dir().join(IDENTITIES_DIR_POINTER);
     match dir {
-        None => match std::fs::remove_file(&pointer) {
+        None => match gromi_rt::fs::remove_file(&pointer) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(format!("reset identities folder: {e}")),
@@ -800,7 +830,8 @@ pub fn set_identities_dir(dir: Option<&Path>) -> Result<(), String> {
             if dir == default_identities_dir() {
                 return set_identities_dir(None);
             }
-            std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+            gromi_rt::fs::create_dir_all(dir)
+                .map_err(|e| format!("create {}: {e}", dir.display()))?;
             write_private(&pointer, &dir.display().to_string())
         }
     }
@@ -931,7 +962,7 @@ mod store_tests {
         let other = Identity::restore_from_private_key("33".repeat(32), "other").unwrap();
         other.save().unwrap();
         let mut stored: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(other.key_path()).unwrap()).unwrap();
+            serde_json::from_str(&gromi_rt::fs::read_to_string(other.key_path()).unwrap()).unwrap();
         stored["pubkey"] = serde_json::json!(active.pubkey);
         std::fs::write(active.key_path(), stored.to_string()).unwrap();
         set_active(&active.pubkey).unwrap();
@@ -945,7 +976,7 @@ mod store_tests {
         id.save().unwrap();
         sign_out().unwrap();
         let mut stored: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(id.key_path()).unwrap()).unwrap();
+            serde_json::from_str(&gromi_rt::fs::read_to_string(id.key_path()).unwrap()).unwrap();
         stored["pubkey"] = serde_json::json!("ab".repeat(32));
         std::fs::write(id.key_path(), stored.to_string()).unwrap();
         stored["pubkey"] = serde_json::json!("cd".repeat(32));
@@ -1027,7 +1058,7 @@ mod store_tests {
         let dir =
             std::env::temp_dir().join(format!("gromi-identity-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("sandbox");
+        gromi_rt::fs::create_dir_all(&dir).expect("sandbox");
         TEST_CONFIG_DIR.with(|d| {
             *d.borrow_mut() = Some(Dirs {
                 config: dir.clone(),
@@ -1061,11 +1092,26 @@ mod store_tests {
             writer.join().unwrap().unwrap();
         }
         let value: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            serde_json::from_str(&gromi_rt::fs::read_to_string(path).unwrap()).unwrap();
         assert_eq!(value["payload"].as_str().unwrap().len(), 65_536);
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
         TEST_CONFIG_DIR.with(|dir| *dir.borrow_mut() = None);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_typed_passphrase_is_checked_against_a_key_even_when_signed_out() {
+        sandbox("typed-passphrase");
+        assert!(
+            passphrase_opens("anything").unwrap(),
+            "no key to contradict it"
+        );
+        Identity::create("maria").unwrap().save().unwrap();
+        sign_out().unwrap();
+        assert!(Identity::load().unwrap().is_none());
+        let real = crate::keyvault::passphrase().unwrap();
+        assert!(passphrase_opens(&real).unwrap());
+        assert!(!passphrase_opens("not the passphrase").unwrap());
     }
 
     #[test]
@@ -1079,7 +1125,7 @@ mod store_tests {
 
         let imported = Identity::restore_from_private_key("22".repeat(32), "nsec").expect("import");
         imported.save().expect("save");
-        let content = std::fs::read_to_string(imported.key_path()).expect("file");
+        let content = gromi_rt::fs::read_to_string(imported.key_path()).expect("file");
         assert!(!content.contains("entropy"), "{content}");
         let back = Identity::sign_in(&imported.pubkey).expect("sign in");
         assert!(matches!(back.source, IdentitySource::Nsec(_)));
@@ -1103,7 +1149,7 @@ mod store_tests {
                 .unwrap();
         let path = id.key_path();
         let mut file: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            serde_json::from_str(&gromi_rt::fs::read_to_string(&path).unwrap()).unwrap();
         file["entropy"] = serde_json::Value::String(sealed);
         std::fs::write(&path, file.to_string()).unwrap();
 
@@ -1120,7 +1166,7 @@ mod store_tests {
     fn a_vault_that_cannot_open_is_an_error_and_keeps_the_pointer() {
         let root = sandbox("vault-missing");
         Identity::create("ana").unwrap().save().unwrap();
-        std::fs::remove_file(root.join("vault.key")).unwrap();
+        gromi_rt::fs::remove_file(root.join("vault.key")).unwrap();
         assert!(Identity::load().is_err());
         assert!(root.join("identity.json").exists());
     }
@@ -1214,14 +1260,15 @@ mod store_tests {
                 .exists(),
             "the key moved into the folder"
         );
-        let pointer = std::fs::read_to_string(root.join("identity.json")).expect("pointer");
+        let pointer = gromi_rt::fs::read_to_string(root.join("identity.json")).expect("pointer");
         assert!(
             !pointer.contains(phrase.as_str()),
             "the pointer must not keep the secret: {pointer}"
         );
-        let key_file =
-            std::fs::read_to_string(root.join("identities").join(format!("{}.json", id.pubkey)))
-                .expect("key file");
+        let key_file = gromi_rt::fs::read_to_string(
+            root.join("identities").join(format!("{}.json", id.pubkey)),
+        )
+        .expect("key file");
         assert!(
             key_file.contains("ncryptsec1") && !key_file.contains(phrase.as_str()),
             "the key file is encrypted and phrase-free: {key_file}"
@@ -1239,7 +1286,7 @@ mod store_tests {
             panic!("expected a phrase")
         };
         let folder = root.join("identities");
-        std::fs::create_dir_all(&folder).expect("folder");
+        gromi_rt::fs::create_dir_all(&folder).expect("folder");
         std::fs::write(
             folder.join("early-backup.json"),
             serde_json::json!({
@@ -1261,7 +1308,7 @@ mod store_tests {
             "plaintext removed"
         );
         let key_file =
-            std::fs::read_to_string(folder.join(format!("{}.json", id.pubkey))).expect("v2");
+            gromi_rt::fs::read_to_string(folder.join(format!("{}.json", id.pubkey))).expect("v2");
         assert!(key_file.contains("ncryptsec1") && !key_file.contains(phrase.as_str()));
 
         let back = Identity::sign_in(&id.pubkey).expect("sign in");
@@ -1299,7 +1346,7 @@ mod store_tests {
     fn a_half_written_file_is_not_listed() {
         let root = sandbox("half");
         let folder = root.join("identities");
-        std::fs::create_dir_all(&folder).expect("folder");
+        gromi_rt::fs::create_dir_all(&folder).expect("folder");
         std::fs::write(
             folder.join(".abc.json.4242.tmp"),
             r#"{"version":2,"display"#,

@@ -244,7 +244,7 @@ mod windows {
                 tracing::debug!("camera worker already stopped");
             }
             if let Some(worker) = self.worker.take() {
-                match tokio::task::spawn_blocking(move || worker.join()).await {
+                match gromi_rt::task::spawn_blocking(move || worker.join()).await {
                     Ok(Ok(())) => {}
                     _ => tracing::error!("camera stop worker failed"),
                 }
@@ -554,7 +554,10 @@ mod windows {
 
         #[tokio::test]
         async fn missing_native_camera_fails_and_releases_worker() {
-            let available = tokio::task::spawn_blocking(devices).await.unwrap().unwrap();
+            let available = gromi_rt::task::spawn_blocking(devices)
+                .await
+                .unwrap()
+                .unwrap();
             eprintln!("Native cameras: {available:?}");
             let source = NativeVideoSource::new(
                 livekit::webrtc::video_source::VideoResolution {

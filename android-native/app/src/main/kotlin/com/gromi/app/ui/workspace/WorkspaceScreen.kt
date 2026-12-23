@@ -64,6 +64,7 @@ import com.gromi.app.ui.chat.ChatNav
 import com.gromi.app.ui.components.LocalChrome
 import com.gromi.app.ui.chat.ChatPane
 import com.gromi.app.ui.chat.ChatViewModel
+import com.gromi.app.ui.chat.StickerOverlays
 import com.gromi.app.model.CropShape
 import com.gromi.app.ui.connection.ConnectionDialog
 import com.gromi.app.ui.profile.CropEditor
@@ -264,6 +265,7 @@ fun WorkspaceScreen(
             if (serverSettings.open) {
                 if (session.isOperator) ServerSettingsSheet(serverSettings) else LaunchedEffect(Unit) { serverSettings.close() }
             }
+            StickerOverlays(chat, core, guild?.name.orEmpty())
             chat.stickerCrop?.let { crop ->
                 CropEditor(
                     core,

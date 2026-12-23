@@ -318,7 +318,9 @@ async fn serve(
                 Some(s) => s.clone(),
                 None => {
                     let (owner, agent) = (owner.clone(), entry.pubkey.clone());
-                    match tokio::task::spawn_blocking(move || store::unseal(&owner, &agent)).await {
+                    match gromi_rt::task::spawn_blocking(move || store::unseal(&owner, &agent))
+                        .await
+                    {
                         Ok(Ok(s)) => {
                             let s = Arc::new(s);
                             secrets.insert(entry.pubkey.clone(), s.clone());
@@ -437,7 +439,7 @@ async fn serve(
             let mut config = config;
             config.look = {
                 let (owner, entry) = (owner.clone(), (*entry).clone());
-                tokio::task::spawn_blocking(move || store::look(&owner, &entry))
+                gromi_rt::task::spawn_blocking(move || store::look(&owner, &entry))
                     .await
                     .ok()
             };

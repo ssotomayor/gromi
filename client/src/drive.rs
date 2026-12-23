@@ -19,7 +19,6 @@ const MAX_BACKUPS: usize = 20;
 
 pub(crate) fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
-        .timeout(TIMEOUT)
         .build()
         .map_err(|_| "Couldn't reach Google.".to_string())
 }
@@ -67,6 +66,7 @@ impl Session {
         let res = self
             .http
             .get(FILES)
+            .timeout(TIMEOUT)
             .bearer_auth(self.token.as_str())
             .query(&[
                 ("spaces", "appDataFolder"),
@@ -100,9 +100,10 @@ impl Session {
     }
 
     pub async fn download(&self, remote: &Remote, max_bytes: usize) -> Result<String, String> {
-        let mut res = self
+        let res = self
             .http
             .get(format!("{FILES}/{}", remote.id))
+            .timeout(TIMEOUT)
             .bearer_auth(self.token.as_str())
             .query(&[("alt", "media")])
             .send()
@@ -111,6 +112,7 @@ impl Session {
         if !res.status().is_success() {
             return Err(drive_error(res.status()));
         }
+        let mut res = crate::http::Body::of(res);
         let mut body = Zeroizing::new(Vec::new());
         while let Some(chunk) = res
             .chunk()
@@ -155,6 +157,7 @@ impl Session {
             }
         };
         let res = request
+            .timeout(TIMEOUT)
             .bearer_auth(self.token.as_str())
             .send()
             .await
@@ -179,7 +182,7 @@ pub(crate) async fn sealed(
     password: Option<Zeroizing<String>>,
 ) -> Result<(String, Zeroizing<String>), String> {
     let name = identity_backup::file_name(&identity.pubkey);
-    let content = tokio::task::spawn_blocking(move || {
+    let content = gromi_rt::task::spawn_blocking(move || {
         identity_backup::seal(&identity, password.as_ref().map(|p| p.as_str()))
     })
     .await
@@ -219,7 +222,7 @@ pub(crate) async fn open(
     found: Found,
     password: Option<Zeroizing<String>>,
 ) -> Result<Identity, String> {
-    tokio::task::spawn_blocking(move || {
+    gromi_rt::task::spawn_blocking(move || {
         let identity =
             identity_backup::open(&found.content, password.as_ref().map(|p| p.as_str()))?;
         identity.save()?;

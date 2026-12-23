@@ -350,12 +350,18 @@ pub fn LanguageSelector() -> Element {
 #[cfg(feature = "ui")]
 #[component]
 pub fn LanguageDocument() -> Element {
+    #[cfg(not(target_family = "wasm"))]
     let window = crate::platform::use_window();
     let title = try_consume_context::<WindowTitle>();
     use_effect(move || {
         let language = current();
+        #[cfg(not(target_family = "wasm"))]
         if let Some(title) = title {
             window.set_title(label(title.0));
+        }
+        #[cfg(target_family = "wasm")]
+        if let (Some(title), Some(page)) = (title, web_sys::window().and_then(|w| w.document())) {
+            page.set_title(label(title.0));
         }
         document::eval(&format!(
             "document.documentElement.lang = '{}';",

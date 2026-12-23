@@ -299,6 +299,7 @@ pub async fn start_self_host(
         .map(|key| crate::rendezvous::TransportAdvert {
             key: key.clone(),
             addrs: transport_addrs.clone(),
+            web_urls: Vec::new(),
         });
 
     let mut rendezvous_state: Option<(

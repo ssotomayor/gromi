@@ -348,6 +348,93 @@ async fn one_address_cannot_hold_more_than_its_share_of_sockets() {
     );
 }
 
+/// The web client is a page too, so an operator names its origin; every other
+/// page stays refused, a lookalike of the named one included.
+#[tokio::test]
+async fn only_the_page_an_operator_named_may_upgrade() {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let admission = gromi_server::admission::Admission {
+        web_origins: vec![gromi_server::admission::page_origin("https://app.example").unwrap()],
+        ..Default::default()
+    };
+    let (url, _h) = spawn_gateway_with(admission).await;
+    let from = |origins: &[&str]| {
+        let mut request = url.as_str().into_client_request().expect("request");
+        for origin in origins {
+            request
+                .headers_mut()
+                .append("Origin", origin.parse().expect("header value"));
+        }
+        request
+    };
+
+    let (mut named, _) = tokio_tungstenite::connect_async(from(&["https://app.example"]))
+        .await
+        .expect("the named page connects");
+    let hello = named.next().await.expect("hello").expect("frame");
+    assert!(matches!(hello, WsMessage::Text(t) if t.contains("hello")));
+
+    for strangers in [
+        &["https://evil.example"][..],
+        &["https://app.example.evil.example"],
+        &["http://app.example"],
+        &["null"],
+        &["https://app.example", "https://evil.example"],
+    ] {
+        match tokio_tungstenite::connect_async(from(strangers)).await {
+            Ok(_) => panic!("{strangers:?} was accepted"),
+            Err(tokio_tungstenite::tungstenite::Error::Http(response)) => {
+                assert_eq!(response.status(), 403, "{strangers:?}");
+            }
+            Err(other) => panic!("{strangers:?} refused, but not as a status: {other}"),
+        }
+    }
+}
+
+/// A page's own socket never tells it why it failed. Behind the operator's proxy it
+/// may read the refusal; a self-host with none must not tell a website it is there.
+#[tokio::test]
+async fn a_refused_page_may_read_why_only_behind_the_operators_proxy() {
+    let ask = |url: &str, origin: Option<&str>| {
+        let mut request = reqwest::Client::new().get(url.replace("ws://", "http://"));
+        if let Some(origin) = origin {
+            request = request.header("Origin", origin);
+        }
+        request.send()
+    };
+    let readable = |answer: &reqwest::Response| {
+        answer
+            .headers()
+            .get("access-control-allow-origin")
+            .map(|v| v.to_str().unwrap().to_string())
+    };
+    for (trusted_proxies, shown) in [
+        (vec!["127.0.0.1".parse().unwrap()], Some("*".to_string())),
+        (vec![], None),
+    ] {
+        let admission = gromi_server::admission::Admission {
+            web_origins: vec![gromi_server::admission::page_origin("https://app.example").unwrap()],
+            trusted_proxies,
+            ..Default::default()
+        };
+        let (url, _h) = spawn_gateway_with(admission).await;
+        let refused = ask(&url, Some("https://other.example")).await.unwrap();
+        assert_eq!(refused.status(), 403);
+        assert_eq!(readable(&refused), shown);
+        assert_eq!(
+            refused.text().await.unwrap(),
+            gromi_server::protocol::gateway::PAGE_REFUSED
+        );
+        for welcome in [Some("https://app.example"), None] {
+            let answer = ask(&url, welcome).await.unwrap();
+            assert!(answer.status().is_client_error(), "not an upgrade");
+            assert_ne!(answer.status(), 403);
+            assert_eq!(readable(&answer), None);
+        }
+    }
+}
+
 /// A browser always sends `Origin`; the desktop client and the bot SDK never
 /// do. Refusing the header is what keeps a web page from driving the gateway
 /// on a user's own machine or LAN — CORS does not apply to WebSockets.

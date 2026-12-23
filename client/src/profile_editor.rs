@@ -159,7 +159,11 @@ pub(crate) fn save(
     let portable = |img: Option<String>| {
         img.map(|i| state.read().media_src(&i).map(str::to_string).unwrap_or(i))
     };
+    let before = crate::profile::load(owner).unwrap_or_default();
     let local = crate::profile::LocalProfile {
+        // An empty slot in the editor is a removal only if there was a picture to remove.
+        avatar_unconfirmed: before.avatar_unconfirmed && draft.avatar.is_none(),
+        banner_unconfirmed: before.banner_unconfirmed && draft.banner.is_none(),
         avatar: portable(draft.avatar.clone()),
         banner: portable(draft.banner.clone()),
         bio: bio_opt.clone(),
@@ -167,7 +171,7 @@ pub(crate) fn save(
         custom_status: custom_opt.clone(),
         hide_guild_owner: !draft.show_crown,
         hide_operator: !draft.show_operator,
-        name: crate::profile::load(owner).and_then(|p| p.name),
+        name: before.name,
         updated_at: chrono::Utc::now().timestamp_millis(),
     };
     let kind = |v: &Option<String>| match v {

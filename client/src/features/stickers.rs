@@ -581,7 +581,7 @@ fn NewSticker(guild_id: Id, on_close: EventHandler<Option<String>>) -> Element {
             match crate::file_dialog::pick_file(&filter).await {
                 Ok(Some(path)) => {
                     let limit = CropShape::Sticker.input_limit();
-                    let read = tokio::task::spawn_blocking(move || {
+                    let read = gromi_rt::task::spawn_blocking(move || {
                         crate::chat_image::attach_file(&path, limit)
                     });
                     take(read.await.unwrap_or_else(|e| Err(e.to_string())));
@@ -606,7 +606,7 @@ fn NewSticker(guild_id: Id, on_close: EventHandler<Option<String>>) -> Element {
         };
         spawn(async move {
             let limit = CropShape::Sticker.input_limit();
-            let read = tokio::task::spawn_blocking(move || {
+            let read = gromi_rt::task::spawn_blocking(move || {
                 crate::chat_image::attach_dropped(&bytes, limit)
             });
             take(read.await.unwrap_or_else(|e| Err(e.to_string())));

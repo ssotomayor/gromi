@@ -490,7 +490,7 @@ pub fn SoundSettings(guild_id: Id) -> Element {
                                     };
                                     checking.with_mut(|n| *n += 1);
                                     let result =
-                                        tokio::task::spawn_blocking(move || checked(bytes)).await;
+                                        gromi_rt::task::spawn_blocking(move || checked(bytes)).await;
                                     checking.with_mut(|n| *n = n.saturating_sub(1));
                                     match result {
                                         Ok(Ok((data_url, secs, pcm))) => {

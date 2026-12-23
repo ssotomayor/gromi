@@ -66,7 +66,9 @@ pub fn IdentitySetupView(notice: Option<String>, on_done: EventHandler<Identity>
                     class: "dxf-drag-region h-8 shrink-0 {mac_top_pad}",
                     onmousedown: move |_| crate::app::start_window_drag(),
                 }
-                FolderSettings { rev: folder_rev }
+                if cfg!(not(target_family = "wasm")) {
+                    FolderSettings { rev: folder_rev }
+                }
                 div { class: "px-8 py-2", crate::i18n::LanguageSelector {} }
                 div { class: "flex-1 overflow-auto px-8 py-8 flex flex-col dxf-no-drag",
                     div { class: "w-full max-w-md mx-auto my-auto space-y-5",

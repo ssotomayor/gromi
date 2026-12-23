@@ -21,9 +21,9 @@ pub const LOG_N: u8 = 16;
 #[cfg(test)]
 pub const LOG_N: u8 = 8;
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_family = "wasm")))]
 const SERVICE: &str = "com.gromi.app";
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_family = "wasm")))]
 const ACCOUNT: &str = "identity-vault";
 const BACKEND_MARKER: &str = "vault.backend";
 const KEY_FILE: &str = "vault.key";
@@ -57,6 +57,7 @@ impl Backend {
             Backend::Keychain if cfg!(target_os = "android") => "Android Keystore",
             Backend::Keychain if cfg!(target_os = "windows") => "the Windows Credential Manager",
             Backend::Keychain => "the desktop's Secret Service",
+            Backend::File if cfg!(target_family = "wasm") => "this browser, under your passphrase",
             Backend::File => "a file in the config folder",
         }
     }
@@ -77,7 +78,12 @@ pub fn backend() -> Result<Backend, String> {
     Ok(Backend::Keychain)
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(target_family = "wasm")]
+pub fn backend() -> Result<Backend, String> {
+    Ok(Backend::File)
+}
+
+#[cfg(not(any(target_os = "android", target_family = "wasm")))]
 pub fn backend() -> Result<Backend, String> {
     let marker = std::fs::read_to_string(marker_path())
         .ok()
@@ -106,7 +112,7 @@ pub fn backend() -> Result<Backend, String> {
     })
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_family = "wasm")))]
 fn settled(forced: Option<Backend>, marker: Option<Backend>) -> Result<Option<Backend>, String> {
     match (forced, marker) {
         (Some(forced), Some(marker)) if forced != marker => Err(format!(
@@ -118,6 +124,7 @@ fn settled(forced: Option<Backend>, marker: Option<Backend>) -> Result<Option<Ba
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[cfg_attr(target_os = "android", allow(dead_code))]
 enum Stored {
     Found(Zeroizing<String>),
@@ -125,7 +132,7 @@ enum Stored {
     Unavailable(String),
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_family = "wasm")))]
 fn read_vault_key() -> Stored {
     let entry = match keyring::Entry::new(SERVICE, ACCOUNT) {
         Ok(entry) => entry,
@@ -138,14 +145,14 @@ fn read_vault_key() -> Stored {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_family = "wasm")))]
 fn store_vault_key(value: &str) -> Result<(), String> {
     keyring::Entry::new(SERVICE, ACCOUNT)
         .and_then(|entry| entry.set_password(value))
         .map_err(|e| e.to_string())
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_family = "wasm")))]
 fn keychain_usable() -> Result<bool, String> {
     match read_vault_key() {
         Stored::Found(_) => Ok(true),
@@ -167,14 +174,14 @@ fn keychain_usable() -> Result<bool, String> {
 
 /// Anything already locked under a passphrase. A new one would orphan it for
 /// good, and the old one could never be put back.
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_family = "wasm")))]
 fn vault_state_exists() -> Result<bool, String> {
     Ok(marker_path().exists()
         || key_file_path().exists()
         || crate::identity::encrypted_keys_exist()?)
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_family = "wasm")))]
 fn missing(backend: Backend) -> String {
     match backend {
         Backend::Keychain => MISSING_FROM_KEYCHAIN,
@@ -183,9 +190,9 @@ fn missing(backend: Backend) -> String {
     .to_string()
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_family = "wasm")))]
 const MISSING_FROM_KEYCHAIN: &str = "The vault key for this machine's identities is missing from the system keychain. Nothing was replaced: restore it, or move the identities folder and vault.backend out of the config folder to start over.";
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_family = "wasm")))]
 const MISSING_FROM_FILE: &str = "The vault key for this machine's identities (vault.key) is missing from the config folder. Nothing was replaced: restore it, or move the identities folder and vault.backend out of the config folder to start over.";
 
 fn fresh_passphrase() -> Zeroizing<String> {
@@ -201,7 +208,34 @@ pub fn passphrase() -> Result<Zeroizing<String>, String> {
     crate::android::vault_passphrase()
 }
 
-#[cfg(not(target_os = "android"))]
+/// A page has no keychain and no file only this machine reads, so the passphrase is
+/// the person's: typed at each visit, held only in memory, never minted or stored.
+#[cfg(target_family = "wasm")]
+pub fn passphrase() -> Result<Zeroizing<String>, String> {
+    HELD.with(|held| held.borrow().clone())
+        .ok_or_else(|| LOCKED.to_string())
+}
+
+#[cfg(target_family = "wasm")]
+pub const LOCKED: &str = "Enter your passphrase to open the keys in this browser.";
+
+#[cfg(target_family = "wasm")]
+thread_local! {
+    static HELD: std::cell::RefCell<Option<Zeroizing<String>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(target_family = "wasm")]
+pub fn hold(passphrase: Zeroizing<String>) {
+    HELD.with(|held| *held.borrow_mut() = Some(passphrase));
+}
+
+#[cfg(target_family = "wasm")]
+pub fn held() -> bool {
+    HELD.with(|held| held.borrow().is_some())
+}
+
+#[cfg(not(any(target_os = "android", target_family = "wasm")))]
 pub fn passphrase() -> Result<Zeroizing<String>, String> {
     let backend = backend()?;
     let passphrase = match backend {
@@ -402,7 +436,7 @@ mod tests {
     use super::*;
 
     #[test]
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_family = "wasm")))]
     fn a_first_run_makes_the_passphrase_and_later_runs_reuse_it() {
         let dir = crate::identity::test_config_dir();
         let first = passphrase().expect("first run");
@@ -414,7 +448,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_family = "wasm")))]
     fn a_lost_vault_key_is_refused_rather_than_replaced() {
         let dir = crate::identity::test_config_dir();
         let id = crate::identity::Identity::restore_from_private_key("44".repeat(32), "kept")
@@ -432,7 +466,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_family = "wasm")))]
     fn a_marker_without_its_passphrase_is_refused() {
         let dir = crate::identity::test_config_dir();
         std::fs::write(dir.join(BACKEND_MARKER), "file").unwrap();
@@ -440,7 +474,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_family = "wasm")))]
     fn an_env_backend_must_agree_with_the_marker() {
         use Backend::{File, Keychain};
         assert!(settled(Some(File), Some(Keychain)).is_err());

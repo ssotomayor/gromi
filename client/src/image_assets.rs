@@ -298,7 +298,16 @@ fn gif_still(bytes: &[u8]) -> Option<Vec<u8>> {
 
 pub(crate) fn use_image_assets() {
     use_image_density();
-    let assets = use_hook(|| dioxus::core::provide_root_context(Assets::default()));
+    // A page has no scheme of its own to serve `/image-data/` from, so with no
+    // registry `source` hands `<img>` the data URL itself.
+    #[cfg(not(target_family = "wasm"))]
+    use_asset_server(use_hook(|| {
+        dioxus::core::provide_root_context(Assets::default())
+    }));
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn use_asset_server(assets: Assets) {
     let assets_handler = assets.clone();
     crate::platform::use_asset_handler("image-data", move |request, responder| {
         let path = request
@@ -310,7 +319,7 @@ pub(crate) fn use_image_assets() {
         let still = request.uri().query() == Some("still");
         let resolved = assets_handler.resolve_entry(&path);
         let assets_task = assets_handler.clone();
-        tokio::task::spawn_blocking(move || {
+        gromi_rt::task::spawn_blocking(move || {
             use crate::platform::wry::http::{
                 Response, StatusCode,
                 header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue},

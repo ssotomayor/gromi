@@ -2,6 +2,11 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use axum::Extension;
+use axum::extract::{ConnectInfo, Request};
+use axum::http::{HeaderMap, StatusCode};
+use axum::middleware::Next;
+use axum::response::IntoResponse;
 use serde::{Deserialize, Serialize};
 
 use crate::registry::{self, Registry};
@@ -16,6 +21,10 @@ pub struct Options {
     #[arg(long, env = "GROMI_RENDEZVOUS_ADDR")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub addr: Option<SocketAddr>,
+    /// A second bind for a TLS proxy only: each request's X-Forwarded-For names the client, so nothing else may reach it [default: none]
+    #[arg(long, env = "GROMI_RENDEZVOUS_PROXY_ADDR")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proxy_addr: Option<SocketAddr>,
     /// Persisted name reservations [default: ./rendezvous-data]
     #[arg(long, env = "GROMI_RENDEZVOUS_DATA_DIR")]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -69,6 +78,7 @@ impl Options {
     pub fn or(self, file: Options) -> Options {
         Options {
             addr: self.addr.or(file.addr),
+            proxy_addr: self.proxy_addr.or(file.proxy_addr),
             data_dir: self.data_dir.or(file.data_dir),
             relay_addr: self.relay_addr.or(file.relay_addr),
             relay_url: self.relay_url.or(file.relay_url),
@@ -196,10 +206,16 @@ pub async fn run(opts: Options) -> Result<(), String> {
         }
     });
 
-    let listener = tokio::net::TcpListener::bind(addr)
-        .await
-        .map_err(|e| format!("cannot bind {addr}: {e}"))?;
+    let listener = bind(addr).await?;
     tracing::info!(%addr, "gromi-rendezvous listening");
+    let proxied = match opts.proxy_addr {
+        Some(addr) => {
+            let listener = bind(addr).await?;
+            tracing::info!(%addr, "listening for a TLS proxy, trusting its X-Forwarded-For");
+            Some(listener)
+        }
+        None => None,
+    };
     let app = router(ctx);
     let connections = Arc::new(crate::limits::Connections::default());
     let shutdown = shutdown_signal();
@@ -210,19 +226,30 @@ pub async fn run(opts: Options) -> Result<(), String> {
         let accepted = tokio::select! {
             _ = &mut shutdown => break,
             _ = tasks.join_next(), if !tasks.is_empty() => continue,
-            result = listener.accept() => result,
+            result = listener.accept() => result.map(|(stream, peer)| (stream, peer, false)),
+            result = accept_proxied(proxied.as_ref()) => result.map(|(stream, peer)| (stream, peer, true)),
         };
-        let Ok((stream, peer)) = accepted else {
+        let Ok((stream, peer, proxied)) = accepted else {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             continue;
         };
-        let Some(slot) = connections.take(peer.ip()) else {
+        let slot = if proxied {
+            connections.take_proxy()
+        } else {
+            connections.take(peer.ip())
+        };
+        let Some(slot) = slot else {
             continue;
+        };
+        let app = if proxied {
+            behind_proxy(app.clone(), connections.clone())
+        } else {
+            app.clone()
         };
         tasks.spawn(serve_connection(
             stream,
             peer,
-            app.clone(),
+            app,
             slot,
             std::time::Duration::from_secs(10),
             draining.clone(),
@@ -231,6 +258,55 @@ pub async fn run(opts: Options) -> Result<(), String> {
     drop(stop);
     while tasks.join_next().await.is_some() {}
     Ok(())
+}
+
+async fn bind(addr: SocketAddr) -> Result<tokio::net::TcpListener, String> {
+    tokio::net::TcpListener::bind(addr)
+        .await
+        .map_err(|e| format!("cannot bind {addr}: {e}"))
+}
+
+async fn accept_proxied(
+    listener: Option<&tokio::net::TcpListener>,
+) -> std::io::Result<(tokio::net::TcpStream, SocketAddr)> {
+    match listener {
+        Some(listener) => listener.accept().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// The hop the proxy itself wrote: the last one. Those before it are the client's claim.
+fn forwarded_client(headers: &HeaderMap) -> Option<IpAddr> {
+    let value = headers.get_all("x-forwarded-for").iter().next_back()?;
+    value.to_str().ok()?.rsplit(',').next()?.trim().parse().ok()
+}
+
+fn behind_proxy(app: axum::Router, connections: Arc<crate::limits::Connections>) -> axum::Router {
+    app.layer(axum::middleware::from_fn(
+        move |Extension(carrier): Extension<Arc<crate::limits::Slot>>,
+              mut request: Request,
+              next: Next| {
+            let connections = connections.clone();
+            async move {
+                // Refused, not counted as the proxy: else everyone shares one budget unnoticed.
+                let Some(client) = forwarded_client(request.headers()) else {
+                    tracing::warn!("a proxied request without a usable X-Forwarded-For");
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        "the proxy must set X-Forwarded-For",
+                    )
+                        .into_response();
+                };
+                let Some(slot) = connections.take_behind(carrier, client) else {
+                    return StatusCode::TOO_MANY_REQUESTS.into_response();
+                };
+                let extensions = request.extensions_mut();
+                extensions.insert(ConnectInfo(SocketAddr::new(client, 0)));
+                extensions.insert(slot);
+                next.run(request).await
+            }
+        },
+    ))
 }
 
 async fn serve_connection(
@@ -323,6 +399,70 @@ mod tests {
         .await
         .unwrap();
         assert!(weak.upgrade().is_none());
+    }
+
+    async fn serve_proxied() -> SocketAddr {
+        let listener = bind(([127, 0, 0, 1], 0).into()).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let ctx = AppCtx {
+            registry: Arc::new(Registry::new()),
+            config: Arc::new(Config::default()),
+        };
+        tokio::spawn(async move {
+            let connections = Arc::new(crate::limits::Connections::default());
+            loop {
+                let (stream, peer) = listener.accept().await.unwrap();
+                let (stop, drain) = tokio::sync::watch::channel(());
+                let app = behind_proxy(router(ctx.clone()), connections.clone());
+                let slot = connections.take_proxy().unwrap();
+                tokio::spawn(async move {
+                    let _stop = stop;
+                    let timeout = std::time::Duration::from_secs(5);
+                    serve_connection(stream, peer, app, slot, timeout, drain).await
+                });
+            }
+        });
+        addr
+    }
+
+    async fn discover_as(addr: SocketAddr, forwarded: Option<&str>) -> u16 {
+        let request = reqwest::Client::new().get(format!("http://{addr}/discover"));
+        let request = match forwarded {
+            Some(hops) => request.header("x-forwarded-for", hops),
+            None => request,
+        };
+        request.send().await.unwrap().status().as_u16()
+    }
+
+    #[tokio::test]
+    async fn each_client_behind_the_proxy_has_its_own_budget() {
+        let addr = serve_proxied().await;
+        while discover_as(addr, Some("198.51.100.4")).await == 200 {}
+        assert_eq!(discover_as(addr, Some("198.51.100.4")).await, 429);
+        assert_eq!(
+            discover_as(addr, Some("203.0.113.9, 198.51.100.4")).await,
+            429,
+            "a hop the client wrote buys no new budget"
+        );
+        assert_eq!(discover_as(addr, Some("203.0.113.9")).await, 200);
+        assert_eq!(discover_as(addr, None).await, 400);
+        assert_eq!(discover_as(addr, Some("unknown")).await, 400);
+    }
+
+    #[tokio::test]
+    async fn a_host_may_register_through_the_proxy() {
+        use futures_util::StreamExt;
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        let addr = serve_proxied().await;
+        let mut request = format!("ws://{addr}/control")
+            .into_client_request()
+            .unwrap();
+        request
+            .headers_mut()
+            .insert("x-forwarded-for", "198.51.100.4".parse().unwrap());
+        let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+        let first = socket.next().await.unwrap().unwrap();
+        assert!(first.to_text().unwrap().contains("nonce"), "{first}");
     }
 
     #[test]

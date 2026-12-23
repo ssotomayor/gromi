@@ -47,7 +47,10 @@ mod camera;
 #[cfg(any(target_os = "android", target_os = "windows"))]
 use camera::CameraPublisher;
 
-pub(crate) const SAMPLE_RATE: u32 = 48_000;
+pub(crate) use crate::voice_cmd::SAMPLE_RATE;
+#[cfg(feature = "ui")]
+pub use crate::voice_cmd::use_voice_tx;
+pub use crate::voice_cmd::{meter_pct_to_peak, peak_to_db_label, peak_to_meter_pct};
 #[cfg(any(target_os = "android", target_os = "macos", target_os = "windows"))]
 pub(super) const SCREEN_VOICE_BUDGET_BPS: u64 = 300_000;
 #[path = "voice_activity.rs"]
@@ -236,11 +239,6 @@ impl GateStats {
         .await
         .map_err(|_| "Timed out preparing microphone processing".to_string())
     }
-}
-
-#[cfg(feature = "ui")]
-pub fn use_voice_tx() -> VoiceTx {
-    dioxus::prelude::use_context::<VoiceTx>()
 }
 
 #[cfg(test)]
@@ -1309,7 +1307,7 @@ impl ActiveVoice {
         let (fatal_tx, mut fatal_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
         #[cfg(target_os = "windows")]
         let capture =
-            tokio::task::spawn_blocking(move || crate::sysaudio::start(tx, fatal_tx, target))
+            gromi_rt::task::spawn_blocking(move || crate::sysaudio::start(tx, fatal_tx, target))
                 .await
                 .map_err(|e| format!("screen-audio capture worker failed: {e}"))??;
         #[cfg(target_os = "android")]
@@ -2246,7 +2244,7 @@ impl ScreenVideoRoom {
         let automatic_hardware = cfg!(target_os = "windows")
             && capabilities.supports(publish_settings.codec, crate::sysvideo::Encoder::Gpu);
         if settings.adaptive_quality || cfg!(target_os = "android") {
-            let sources = tokio::task::spawn_blocking(crate::sysvideo::sources)
+            let sources = gromi_rt::task::spawn_blocking(crate::sysvideo::sources)
                 .await
                 .map_err(|e| format!("screen source lookup failed: {e}"))??;
             if let Some(actual) = sources.iter().find(|s| s.target == target) {
@@ -2369,7 +2367,7 @@ impl ScreenVideoRoom {
         #[cfg(target_os = "macos")]
         let capture = crate::sysvideo::start(target, settings, sink, fatal_tx);
         #[cfg(target_os = "windows")]
-        let capture = tokio::task::spawn_blocking(move || {
+        let capture = gromi_rt::task::spawn_blocking(move || {
             crate::sysvideo::start(target, settings, sink, fatal_tx)
         })
         .await
@@ -2852,7 +2850,7 @@ impl ScreenVideoRoom {
             let mut state = self.state;
             state.write().screen_share_stats = None;
             #[cfg(target_os = "windows")]
-            if let Err(e) = tokio::task::spawn_blocking(move || drop(self._capture)).await {
+            if let Err(e) = gromi_rt::task::spawn_blocking(move || drop(self._capture)).await {
                 eprintln!("[screen] capture stop failed: {e}");
             }
             #[cfg(any(target_os = "android", target_os = "macos"))]
@@ -3340,29 +3338,6 @@ fn ramp(samples: &mut [f32], rising: bool) {
         samples[n..].fill(0.0);
     }
 }
-
-pub fn peak_to_meter_pct(peak_fixed: u32) -> u32 {
-    if peak_fixed == 0 {
-        return 0;
-    }
-    let db = 20.0 * (peak_fixed as f64 / 1000.0).log10();
-    (((db - METER_FLOOR_DB) / -METER_FLOOR_DB) * 100.0).clamp(0.0, 100.0) as u32
-}
-
-pub fn meter_pct_to_peak(pct: u32) -> u32 {
-    let db = (pct.min(100) as f64 / 100.0) * -METER_FLOOR_DB + METER_FLOOR_DB;
-    let amp = 10f64.powf(db / 20.0);
-    ((amp * 1000.0).round() as i64).clamp(1, 1000) as u32
-}
-
-pub fn peak_to_db_label(peak_fixed: u32) -> String {
-    if peak_fixed == 0 {
-        return "−∞".into();
-    }
-    format!("{:.0} dB", 20.0 * (peak_fixed as f64 / 1000.0).log10())
-}
-
-const METER_FLOOR_DB: f64 = -60.0;
 
 struct SystemAudioTrack {
     track: LocalAudioTrack,

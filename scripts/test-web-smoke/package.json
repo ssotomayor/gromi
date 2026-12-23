@@ -1,0 +1,12 @@
+{
+  "name": "gromi-web-smoke",
+  "private": true,
+  "type": "module",
+  "description": "Loads the web client in jsdom against a local gateway and relay. Not a browser.",
+  "dependencies": {
+    "esbuild": "0.24.2",
+    "fake-indexeddb": "6.2.9",
+    "jsdom": "25.0.1",
+    "ws": "8.18.0"
+  }
+}

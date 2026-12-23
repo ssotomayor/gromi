@@ -266,6 +266,17 @@ pub async fn coordination_offered(rendezvous_url: &str) -> crate::quic::Coordina
 pub struct TransportAdvert {
     pub key: String,
     pub addrs: Vec<String>,
+    /// From `web_urls`: a browser cannot dial `addrs`.
+    pub web_urls: Vec<String>,
+}
+
+/// The `wss://` names among `GROMI_PUBLIC_HOSTS`. A bare host says nothing of TLS in
+/// front of it, so it is not offered to a page.
+pub fn web_urls(public_hosts: &[String]) -> Vec<String> {
+    public_hosts
+        .iter()
+        .filter_map(|host| crate::protocol::rendezvous::web_url(host))
+        .collect()
 }
 
 #[derive(Debug, Clone, Default)]
@@ -292,13 +303,14 @@ pub async fn register(
         None => (None, None),
     };
 
-    let (transport_key, transport_signature, transport_addrs) = match transport {
+    let (transport_key, transport_signature, transport_addrs, web_urls) = match transport {
         Some(t) => (
             Some(t.key.clone()),
             Some(sign(Proof::Transport, &t.key)?),
             t.addrs.clone(),
+            t.web_urls.clone(),
         ),
-        None => (None, None, Vec::new()),
+        None => (None, None, Vec::new(), Vec::new()),
     };
     let pubkey = pubkey.or_else(|| transport.map(|_| signer.pubkey()));
 
@@ -311,6 +323,7 @@ pub async fn register(
         transport_key,
         transport_signature,
         transport_addrs,
+        web_urls,
         location: options.location,
         audience,
     };
@@ -825,6 +838,44 @@ mod name_tests {
         PublishOptions {
             publish_name: Some(name.into()),
             ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_host_lists_the_wss_names_it_is_published_under_and_no_others() {
+        let base = rendezvous().await;
+        let http = base.replace("ws://", "http://");
+        let me = HostKey::derived_from(&iroh::SecretKey::from_bytes(&[6; 32]));
+        for (hosts, listed) in [
+            (
+                &[
+                    "203.0.113.5",
+                    "chat.example:9000",
+                    "ws://plain.example",
+                    "wss://chat.example",
+                ][..],
+                &["wss://chat.example"][..],
+            ),
+            (&["203.0.113.5", "chat.example"], &[]),
+            (&[], &[]),
+        ] {
+            let hosts: Vec<String> = hosts.iter().map(|h| h.to_string()).collect();
+            let transport = TransportAdvert {
+                key: "k".repeat(64),
+                addrs: vec!["127.0.0.1:41234".into()],
+                web_urls: web_urls(&hosts),
+            };
+            let (info, _held) = register(&base, &named("Webbed"), Some(&transport), &me)
+                .await
+                .unwrap();
+            let entry: crate::protocol::rendezvous::DiscoverEntry =
+                reqwest::get(format!("{http}/resolve/{}", info.shortcode))
+                    .await
+                    .unwrap()
+                    .json()
+                    .await
+                    .unwrap();
+            assert_eq!(entry.web_urls, listed, "{hosts:?}");
         }
     }
 
