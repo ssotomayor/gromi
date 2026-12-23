@@ -52,7 +52,7 @@ import com.gromi.app.ui.voice.estimatedReception
 import com.gromi.app.ui.voice.opensVoiceMenu
 
 /** Its buttons share it, so an occupant with one is no taller than the rest. */
-private val OccupantRowHeight = 32.dp
+private val OccupantRowHeight = 26.dp
 
 /**
  * `VoiceChannelRow`: green while I am in it, where a tap does nothing — leaving is the hang-up
