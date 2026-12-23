@@ -1,3 +1,4 @@
+#[cfg(not(target_family = "wasm"))]
 use livekit::webrtc::stats::{IceCandidateType, RtcStats};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,6 +93,7 @@ impl MediaRoute {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub fn selected_media_route(stats: &[RtcStats]) -> Option<MediaRoute> {
     let pair_id = stats.iter().find_map(|s| match s {
         RtcStats::Transport(t) if !t.transport.selected_candidate_pair_id.is_empty() => {
@@ -154,6 +156,7 @@ pub fn selected_media_route(stats: &[RtcStats]) -> Option<MediaRoute> {
     })
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub fn selected_media_routes(
     publisher: &[RtcStats],
     subscriber: &[RtcStats],
@@ -171,6 +174,7 @@ pub fn selected_media_routes(
     (send, receive)
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub fn active_round_trip_time(
     publisher: &[RtcStats],
     subscriber: &[RtcStats],

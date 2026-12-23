@@ -13,8 +13,11 @@ mod activity_bundle;
 #[cfg(feature = "ui")]
 mod activity_window;
 mod address_move;
+#[cfg(not(target_family = "wasm"))]
 mod agc;
+#[cfg(not(target_family = "wasm"))]
 mod agent_editor;
+#[cfg(not(target_family = "wasm"))]
 mod agents;
 #[cfg(target_os = "android")]
 mod android;
@@ -24,6 +27,7 @@ mod app;
 mod app_badge;
 mod app_install;
 mod appearance_settings;
+#[cfg(not(target_family = "wasm"))]
 mod audio_device;
 mod audio_diag;
 mod audio_queue;
@@ -46,7 +50,9 @@ mod clipboard;
 mod compose;
 mod connection_routes;
 mod denoise;
+#[cfg_attr(target_family = "wasm", path = "browser/e2ee.rs")]
 mod e2ee;
+#[cfg(not(target_family = "wasm"))]
 mod echo;
 mod message_search;
 mod mic_profile;
@@ -90,7 +96,7 @@ mod google_drive;
 mod guild_events;
 mod guild_hub_flow;
 mod guild_settings_form;
-#[cfg(not(feature = "ui"))]
+#[cfg(all(not(feature = "ui"), not(target_family = "wasm")))]
 mod headless;
 #[cfg(all(test, not(feature = "ui")))]
 mod headless_tests;
@@ -121,6 +127,7 @@ mod media_tokens;
 mod mediakey;
 mod member_list;
 mod mention_tap;
+#[cfg_attr(target_family = "wasm", path = "browser/native_sounds.rs")]
 mod native_sounds;
 mod net;
 mod nostr;
@@ -128,6 +135,7 @@ mod nostr;
 mod owner_check;
 mod playback_limiter;
 mod poll_card;
+#[cfg(not(target_family = "wasm"))]
 mod portmap;
 mod ports;
 mod presence;
@@ -136,6 +144,7 @@ mod profile_editor;
 mod protocol;
 pub mod push;
 mod push_relay;
+#[cfg(not(target_family = "wasm"))]
 mod quic;
 mod rail;
 mod rawmic;
@@ -153,6 +162,7 @@ mod service_task;
 mod session;
 mod session_effects;
 mod settings;
+#[cfg(not(target_family = "wasm"))]
 mod sfu_tunnel;
 #[cfg(feature = "ui")]
 #[cfg(target_os = "windows")]
@@ -175,7 +185,7 @@ mod tzgeo;
 mod ui_size;
 mod update;
 mod version;
-#[cfg(not(feature = "ui"))]
+#[cfg(all(not(feature = "ui"), not(target_family = "wasm")))]
 mod video_viewer;
 mod voice_cmd;
 mod voice_controls;

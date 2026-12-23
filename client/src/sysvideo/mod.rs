@@ -176,6 +176,7 @@ impl CodecCapabilities {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub(crate) async fn codec_capabilities() -> Result<CodecCapabilities, String> {
     static CAPS: std::sync::OnceLock<CodecCapabilities> = std::sync::OnceLock::new();
     tokio::task::spawn_blocking(|| {

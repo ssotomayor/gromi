@@ -98,6 +98,10 @@ mod web {
             self.period
         }
 
+        pub fn reset_immediately(&mut self) {
+            self.next = Instant::now();
+        }
+
         pub async fn tick(&mut self) -> Instant {
             sleep_until(self.next).await;
             let due = self.next;

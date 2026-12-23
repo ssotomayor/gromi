@@ -47,7 +47,7 @@ mod camera;
 #[cfg(any(target_os = "android", target_os = "windows"))]
 use camera::CameraPublisher;
 
-pub(crate) const SAMPLE_RATE: u32 = 48_000;
+pub(crate) use crate::voice_cmd::SAMPLE_RATE;
 #[cfg(any(target_os = "android", target_os = "macos", target_os = "windows"))]
 pub(super) const SCREEN_VOICE_BUDGET_BPS: u64 = 300_000;
 #[path = "voice_activity.rs"]
