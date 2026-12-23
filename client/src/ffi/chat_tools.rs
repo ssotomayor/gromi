@@ -119,7 +119,7 @@ impl Core {
             Ok(SearchResults {
                 has_newer: offset > 0,
                 has_older: found.len() == PAGE as usize,
-                avatars: project::row_avatars(&s, &rows),
+                avatars: project::row_avatars(&s, channel, &rows),
                 rows,
                 offset,
             })
