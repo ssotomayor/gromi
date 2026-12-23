@@ -527,7 +527,7 @@ pub async fn start_self_host(
             location: Some(publish.location),
             media_max_bytes: None,
             source: crate::protocol::LaunchSource::SelfHost,
-            publishes: rendezvous_state.is_some(),
+            publishes: rendezvous_url.is_some(),
             push: embedded_push(&crate::push_relay::relay_url()),
         },
         admission: Default::default(),
@@ -555,28 +555,25 @@ pub async fn start_self_host(
     let local_url = format!("ws://127.0.0.1:{}", gateway_addr.port());
 
     let (updates_tx, updates_rx) = tokio::sync::mpsc::unbounded_channel();
-    let (shortcode, rendezvous_task) = match rendezvous_state {
-        Some((control, info)) => {
-            let registration = crate::rendezvous::Registration {
-                url: rendezvous_url.clone().unwrap_or_default(),
-                options: publish,
-                transport,
-                signer: std::sync::Arc::new(identity.clone()),
-                changes: None,
-            };
-            (
-                Some(info.shortcode),
-                Some(crate::rendezvous::maintain(
-                    control,
-                    registration,
-                    rendezvous_minter,
-                    relay_ice.map(|(_, creds)| (ice_servers, creds)),
-                    updates_tx,
-                )),
-            )
-        }
-        None => (None, None),
-    };
+    let (control, shortcode) = rendezvous_state
+        .map(|(control, info)| (control, info.shortcode))
+        .unzip();
+    let rendezvous_task = rendezvous_url.map(|url| {
+        let registration = crate::rendezvous::Registration {
+            url,
+            options: publish,
+            transport,
+            signer: std::sync::Arc::new(identity.clone()),
+            changes: None,
+        };
+        crate::rendezvous::maintain(
+            control,
+            registration,
+            rendezvous_minter,
+            relay_ice.map(|(_, creds)| (ice_servers, creds)),
+            updates_tx,
+        )
+    });
 
     let livekit_display = match (&shared_sfu_url, voice_bundled) {
         (Some(url), _) => url.clone(),

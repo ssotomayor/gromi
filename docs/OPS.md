@@ -205,6 +205,8 @@ The example reads `WIZARDS_RELAYS` (comma-separated) and `WIZARDS_ALLOW_PRIVATE=
 |---|---|
 | Host quits or is killed | Socket closes; live listing and its voice grant go at once |
 | Host loses its link or sleeps | Dropped after 60 s without a pong (pinged every 20 s) |
+| Control connection goes silent | After 40 s without a frame the host sends a ping. It reconnects if the write stalls for 10 s or no frame arrives within 10 s of sending it |
+| Directory unavailable at startup or after disconnect | Both standalone and desktop hosts retry registration after 1, 2, 4, 8, 16 and then 32 s between attempts. Look for `rendezvous registration restored` or `published: friends join with this code` in the host log |
 | Name not live for 1 day | Reservation expires (`ReservationCaps::ttl_secs`); checked on every claim and by the hourly `sweep`, which also refreshes live names so a restart cannot expire them |
 | Coordinator restarts | Reloads reservations from disk; hosts register again |
 | Same identity registers a name it holds | Accepted, even while an earlier session lingers: that one gets `Superseded` and its client stops re-registering. Hexadecimal key casing is ignored |

@@ -545,11 +545,21 @@ pub fn now_unix() -> u64 {
         .unwrap_or_default()
 }
 
-/// Answers the rendezvous's pings, renews the relay credentials before they
-/// expire, and when the stream ends registers again with backoff: its memory
-/// is all that holds the listing, the pin and the voice grant.
+// The directory normally pings every 20s. Probe a quiet connection before replacing it.
+const CONTROL_IDLE: Duration = Duration::from_secs(40);
+const CONTROL_TIMEOUT: Duration = Duration::from_secs(10);
+
+impl ControlStream {
+    async fn send(&mut self, frame: WsMessage) -> bool {
+        matches!(
+            tokio::time::timeout(CONTROL_TIMEOUT, self.ws.send(frame)).await,
+            Ok(Ok(()))
+        )
+    }
+}
+
 pub fn maintain(
-    mut stream: ControlStream,
+    mut stream: Option<ControlStream>,
     mut registration: Registration,
     minter: Option<Arc<RendezvousMinter>>,
     ice: Option<(IceServersSink, TurnCredentials)>,
@@ -565,9 +575,20 @@ pub fn maintain(
             let mut renewal = turn
                 .as_ref()
                 .map(|creds| Box::pin(tokio::time::sleep(renew_at(creds, now_unix()))));
-            loop {
+            let mut deadline = tokio::time::Instant::now() + CONTROL_IDLE;
+            let mut probing = false;
+            while let Some(control) = stream.as_mut() {
                 let frame = tokio::select! {
-                    frame = stream.ws.next() => frame,
+                    frame = control.ws.next() => frame,
+                    _ = tokio::time::sleep_until(deadline) => {
+                        if probing || !control.send(WsMessage::Ping(Vec::new())).await {
+                            tracing::warn!("rendezvous control heartbeat timed out");
+                            break;
+                        }
+                        probing = true;
+                        deadline = tokio::time::Instant::now() + CONTROL_TIMEOUT;
+                        continue;
+                    }
                     _ = async {
                         let changed = match changes.as_mut() {
                             Some(rx) => rx.changed().await.is_ok(),
@@ -578,7 +599,7 @@ pub fn maintain(
                         }
                     } => {
                         tracing::info!("rendezvous: the operator changed what is published; registering again");
-                        let _ = stream.ws.close(None).await;
+                        control.send(WsMessage::Close(None)).await;
                         break;
                     }
                     _ = async {
@@ -590,12 +611,14 @@ pub fn maintain(
                         renewal = None;
                         let renew = serde_json::to_string(&HostToRendezvous::RenewTurn {})
                             .unwrap_or_default();
-                        if stream.ws.send(WsMessage::Text(renew)).await.is_err() {
+                        if !control.send(WsMessage::Text(renew)).await {
                             break;
                         }
                         continue;
                     }
                 };
+                probing = false;
+                deadline = tokio::time::Instant::now() + CONTROL_IDLE;
                 match frame {
                     Some(Ok(WsMessage::Text(text))) => {
                         let reply = serde_json::from_str::<RendezvousToHost>(&text);
@@ -624,7 +647,9 @@ pub fn maintain(
                     Some(Ok(_)) => {}
                 }
             }
-            tracing::warn!("rendezvous control stream ended; registering again");
+            if stream.take().is_some() {
+                tracing::warn!("rendezvous control stream ended; registering again");
+            }
             let mut attempt = 0u32;
             stream = loop {
                 tokio::time::sleep(backoff(attempt)).await;
@@ -663,7 +688,7 @@ pub fn maintain(
                         let _ = updates.send(HostUpdate::Restored {
                             shortcode: info.shortcode,
                         });
-                        break control;
+                        break Some(control);
                     }
                     Err(error) => {
                         tracing::warn!(%error, attempt, "rendezvous re-registration failed");
@@ -894,6 +919,98 @@ mod name_tests {
     }
 
     #[tokio::test]
+    async fn a_failed_initial_registration_recovers_when_the_directory_returns() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let (updates, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let task = maintain(None, test_registration(url), None, None, updates);
+        let (socket, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        drop(socket);
+        assert!(matches!(
+            tokio::time::timeout(Duration::from_secs(5), rx.recv())
+                .await
+                .unwrap(),
+            Some(HostUpdate::Lost { .. })
+        ));
+        let registry = Arc::new(gromi_rendezvous::registry::Registry::new());
+        let ctx = gromi_rendezvous::AppCtx {
+            registry: registry.clone(),
+            config: Arc::new(gromi_rendezvous::Config::default()),
+        };
+        let server = tokio::spawn(async move {
+            axum::serve(listener, gromi_rendezvous::router(ctx))
+                .await
+                .unwrap();
+        });
+        expect_restored(&mut rx).await;
+        assert!(registry.lookup("recover").is_some());
+        task.abort();
+        server.abort();
+    }
+
+    fn test_registration(url: String) -> Registration {
+        Registration {
+            url,
+            options: named("Recover"),
+            transport: None,
+            signer: Arc::new(HostKey::derived_from(&iroh::SecretKey::from_bytes(
+                &[7; 32],
+            ))),
+            changes: None,
+        }
+    }
+
+    async fn expect_restored(rx: &mut tokio::sync::mpsc::UnboundedReceiver<HostUpdate>) {
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(6), rx.recv())
+                .await
+                .unwrap(),
+            Some(HostUpdate::Restored {
+                shortcode: "recover".into()
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_silent_control_socket_is_replaced_without_waiting_for_tcp_close() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("ws://{}", listener.local_addr().unwrap());
+        let (client, server) = tokio::join!(tokio_tungstenite::connect_async(endpoint), async {
+            tokio_tungstenite::accept_async(listener.accept().await.unwrap().0).await
+        });
+        let control = ControlStream {
+            ws: client.unwrap().0,
+        };
+        let mut remote = server.unwrap();
+        let registration = test_registration(rendezvous().await);
+        let (updates, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let task = maintain(Some(control), registration, None, None, updates);
+        for nonce in [1, 2] {
+            remote.send(WsMessage::Ping(vec![nonce])).await.unwrap();
+            let pong = tokio::time::timeout(Duration::from_secs(3), remote.next())
+                .await
+                .unwrap();
+            assert_eq!(pong.unwrap().unwrap(), WsMessage::Pong(vec![nonce]));
+            tokio::time::pause();
+            tokio::time::advance(CONTROL_IDLE + Duration::from_millis(50)).await;
+            tokio::time::resume();
+            let ping = tokio::time::timeout(Duration::from_secs(3), remote.next())
+                .await
+                .unwrap();
+            assert!(matches!(ping, Some(Ok(WsMessage::Ping(_)))));
+        }
+        // Reading another frame would flush the automatic pong and revive the link.
+        tokio::time::pause();
+        tokio::time::advance(CONTROL_TIMEOUT + Duration::from_millis(50)).await;
+        tokio::time::resume();
+        expect_restored(&mut rx).await;
+        task.abort();
+    }
+
+    #[tokio::test]
     async fn a_second_session_of_the_same_key_supersedes_the_first_for_good() {
         let url = rendezvous().await;
         let me = Arc::new(HostKey::derived_from(&iroh::SecretKey::from_bytes(
@@ -904,7 +1021,7 @@ mod name_tests {
             .unwrap();
         let (updates, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let task = maintain(
-            first,
+            Some(first),
             Registration {
                 url: url.clone(),
                 options: named("Twice"),
