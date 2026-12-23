@@ -442,12 +442,13 @@ chmod +x Gromi-linux-x86_64.AppImage
 | To report | Where |
 |---|---|
 | What the machine offers: session, GPU driver, WebKitGTK, portal interfaces, Secret Service, tray host, PipeWire, default audio devices | `--probe` (`client/src/linux_probe.rs`) |
-| What the bundled WebKitGTK page can do (WebRTC, capture, encoded transforms) | the `webview:` line in `~/.config/gromi/logs/gromi.log`, written at every start |
+| What the bundled WebKitGTK page can do (WebRTC, capture, encoded transforms) | the `webview:` line in `~/.config/gromi/logs/gromi.log`, written at every start; the `webkit:` line before it says whether the settings took |
 
 | If | Try |
 |---|---|
 | "AppImages require FUSE to run" | `--appimage-extract-and-run`, or install `fuse2` |
 | A blank or crashing window | `WEBKIT_DISABLE_DMABUF_RENDERER=1`, then `WEBKIT_DISABLE_COMPOSITING_MODE=1`; report which one helped |
+| A crash when someone shares a screen or a camera, or when you do | `GROMI_WEBKIT_WEBRTC=0`: leaves WebKitGTK's WebRTC off, as it ships. The app turns it on (`client/src/linux_webview.rs`), which no run has tried yet |
 | No Secret Service on the session bus | `GROMI_VAULT=file` **before the first run** (trap 23) |
 
 Untested on a real desktop until #730's phase 2; the second table is what WebKitGTK usually needs, not what we measured.
