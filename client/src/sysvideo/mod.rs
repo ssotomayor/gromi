@@ -176,6 +176,12 @@ impl CodecCapabilities {
     }
 }
 
+/// The browser chooses its own encoder, so there is nothing to offer a choice between.
+#[cfg(target_family = "wasm")]
+pub(crate) async fn codec_capabilities() -> Result<CodecCapabilities, String> {
+    Err("The browser chooses the video encoder.".into())
+}
+
 #[cfg(not(target_family = "wasm"))]
 pub(crate) async fn codec_capabilities() -> Result<CodecCapabilities, String> {
     static CAPS: std::sync::OnceLock<CodecCapabilities> = std::sync::OnceLock::new();

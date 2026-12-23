@@ -261,20 +261,7 @@ impl LookDraft {
     }
 }
 
-/// The kinds a bot may send as its picture (`gromi_bot::Bot::set_profile`).
-pub fn picture_mime(bytes: &[u8]) -> Option<&'static str> {
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Some("image/png")
-    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        Some("image/jpeg")
-    } else if bytes.starts_with(b"GIF8") {
-        Some("image/gif")
-    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        Some("image/webp")
-    } else {
-        None
-    }
-}
+pub use crate::chat_image::picture_mime;
 
 /// Blocking: stores what was picked and answers with what the list keeps.
 pub fn save_look(owner: &str, draft: &LookDraft) -> Result<store::SavedLook, String> {

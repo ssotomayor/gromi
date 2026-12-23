@@ -82,9 +82,14 @@ pub fn init_tray_quit_bridge() {
     ));
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub fn start_window_drag() {
     crate::platform::window().drag();
 }
+
+/// A tab's title bar is the browser's.
+#[cfg(target_family = "wasm")]
+pub fn start_window_drag() {}
 
 pub fn open_external(url: &str) {
     let Some(url) = openable(url) else { return };
@@ -811,14 +816,19 @@ fn font_face_css() -> String {
     )
 }
 
+pub(crate) fn head_styles() -> String {
+    format!(
+        "<style>{TAILWIND_CSS}</style><style>{}</style><style>{BASE_CSS}</style>",
+        font_face_css()
+    )
+}
+
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn desktop_config(language: crate::i18n::Language) -> crate::platform::Config {
     // Document styles are queued after DOM mutations; bootstrap CSS must precede the first frame.
     crate::platform::Config::new()
         .with_background_color((18, 17, 16, 255))
-        .with_custom_head(format!(
-            "<style>{TAILWIND_CSS}</style><style>{}</style><style>{BASE_CSS}</style>",
-            font_face_css()
-        ))
+        .with_custom_head(head_styles())
         .with_custom_index(desktop_index(language))
 }
 
@@ -886,23 +896,10 @@ fn window_close_behavior(
     }
 }
 
-#[component]
-pub fn App() -> Element {
-    let mut exit = use_signal(|| Exit::Staying);
-    use_context_provider(|| QuitRequest(exit));
-    let mut session = use_signal(|| None::<SessionParams>);
-    let settings = use_signal(crate::settings::load_or_default);
-    use_context_provider(|| settings);
-    let locale =
-        use_hook(move || Signal::new_in_scope(settings.peek().language.resolve(), ScopeId::ROOT));
-    use_drop(move || locale.manually_drop());
-    use_context_provider(|| crate::i18n::Locale(locale));
-    let updates = crate::update::use_updates();
-    #[cfg(target_os = "linux")]
-    crate::linux_probe::use_webview_report();
+/// Hears the main window's close button and the Dock, and gives back what closes it for good.
+#[cfg(not(target_family = "wasm"))]
+fn use_main_window(mut exit: Signal<Exit>, close_hides: Signal<bool>) -> impl Fn() + 'static {
     let quit_window = crate::platform::use_window();
-    // macOS keeps a closed app in the Dock, which is also how it comes back and quits.
-    let close_hides = use_signal(|| cfg!(target_os = "macos"));
     let close_window = quit_window.clone();
     use_hook(move || {
         close_window.set_close_behavior(crate::platform::WindowCloseBehaviour::WindowHides)
@@ -927,6 +924,35 @@ pub fn App() -> Element {
             _ => {}
         }
     });
+    move || {
+        quit_window.set_close_behavior(crate::platform::WindowCloseBehaviour::WindowCloses);
+        quit_window.close();
+    }
+}
+
+/// A tab is closed by its browser, never by its page.
+#[cfg(target_family = "wasm")]
+fn use_main_window(_exit: Signal<Exit>, _close_hides: Signal<bool>) -> impl Fn() + 'static {
+    || {}
+}
+
+#[component]
+pub fn App() -> Element {
+    let mut exit = use_signal(|| Exit::Staying);
+    use_context_provider(|| QuitRequest(exit));
+    let mut session = use_signal(|| None::<SessionParams>);
+    let settings = use_signal(crate::settings::load_or_default);
+    use_context_provider(|| settings);
+    let locale =
+        use_hook(move || Signal::new_in_scope(settings.peek().language.resolve(), ScopeId::ROOT));
+    use_drop(move || locale.manually_drop());
+    use_context_provider(|| crate::i18n::Locale(locale));
+    let updates = crate::update::use_updates();
+    #[cfg(target_os = "linux")]
+    crate::linux_probe::use_webview_report();
+    // macOS keeps a closed app in the Dock, which is also how it comes back and quits.
+    let close_hides = use_signal(|| cfg!(target_os = "macos"));
+    let close_for_good = use_main_window(exit, close_hides);
     use_effect(move || {
         let (phase, in_call) = {
             let current = updates.state.read();
@@ -939,10 +965,7 @@ pub fn App() -> Element {
         match act {
             ExitAct::Wait => {}
             ExitAct::Install => updates.install_after_disconnect(),
-            ExitAct::Close => {
-                quit_window.set_close_behavior(crate::platform::WindowCloseBehaviour::WindowCloses);
-                quit_window.close();
-            }
+            ExitAct::Close => close_for_good(),
         }
     });
     #[cfg(target_os = "windows")]

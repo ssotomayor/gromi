@@ -3,7 +3,9 @@
 //! return holds every other branch with it.
 
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use gromi_rt::clock::Instant;
 
 /// A step past this is reported when it ends.
 pub const SLOW: Duration = Duration::from_millis(250);
@@ -48,9 +50,9 @@ impl ArmWatch {
 
 /// Barks every tick while a step is still running. Ends on its own once the
 /// loop dropped its watch, so an early return does not leave it shouting.
-pub fn watchdog(watch: Arc<ArmWatch>, who: String) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut tick = tokio::time::interval(STUCK);
+pub fn watchdog(watch: Arc<ArmWatch>, who: String) -> gromi_rt::Task {
+    gromi_rt::spawn(async move {
+        let mut tick = gromi_rt::time::interval(STUCK);
         loop {
             tick.tick().await;
             if Arc::strong_count(&watch) == 1 {

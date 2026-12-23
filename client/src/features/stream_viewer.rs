@@ -1,3 +1,4 @@
+use super::screenshare::{grid_style, use_fullscreen_escape};
 use std::{cell::RefCell, rc::Rc};
 
 use dioxus::prelude::*;
@@ -268,25 +269,6 @@ pub(super) fn use_popouts(mut state: Signal<AppState>) -> Popouts {
     }
 }
 
-pub(super) fn grid_style(count: usize, width: f64, height: f64) -> String {
-    let count = count.max(1);
-    let mut best = (1, count, 0.0_f64);
-    for cols in 1..=count.min(4) {
-        let rows = count.div_ceil(cols);
-        let tile_w = (width - 8.0 * (cols - 1) as f64) / cols as f64;
-        let tile_h = ((height - 8.0 * (rows - 1) as f64) / rows as f64 - 82.0).max(0.0);
-        let video_w = tile_w.min(tile_h * 16.0 / 9.0);
-        let area = video_w * video_w * 9.0 / 16.0;
-        if area > best.2 {
-            best = (cols, rows, area);
-        }
-    }
-    format!(
-        "grid-template-columns:repeat({},minmax(0,1fr));grid-template-rows:repeat({},minmax(0,1fr));",
-        best.0, best.1
-    )
-}
-
 #[derive(Clone, Props)]
 struct PopoutWindowProps {
     receiver: watch::Receiver<Option<Snapshot>>,
@@ -512,19 +494,6 @@ fn PopoutWindow(props: PopoutWindowProps) -> Element {
             }
         }
     }
-}
-
-pub(super) fn use_fullscreen_escape(on_escape: EventHandler<()>) {
-    use_drop(|| {
-        document::eval("window.__dxfStreamEscapeOff?.();");
-    });
-    use_future(move || async move {
-        // Keyboard input focused in the WebView may never reach Tao's window handler.
-        let mut eval = document::eval(include_str!("../../assets/stream-fullscreen-keys.js"));
-        while eval.recv::<()>().await.is_ok() {
-            on_escape.call(());
-        }
-    });
 }
 
 #[derive(Clone, Props)]

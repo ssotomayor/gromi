@@ -6,6 +6,9 @@ description = "What the gateway and its clients share at runtime beyond wire typ
 publish = false
 
 [dependencies]
-iroh = { workspace = true }
-tokio = { workspace = true, features = ["rt", "time"] }
+gromi-rt = { workspace = true }
 tracing = { workspace = true }
+
+# Its reqwest brings a second `wasm-streams`, and two do not link into one page.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+iroh = { workspace = true }

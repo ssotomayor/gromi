@@ -1,8 +1,12 @@
-#![cfg_attr(not(feature = "ui"), allow(dead_code, unused_imports))]
+// A page leaves out the native engines too, and what only they called with them.
+#![cfg_attr(
+    any(not(feature = "ui"), target_family = "wasm"),
+    allow(dead_code, unused_imports)
+)]
 // Android's `thread_local!` expands to OS-key storage, which this lint flags even with a `const` initializer.
 #![cfg_attr(target_os = "android", allow(clippy::missing_const_for_thread_local))]
 
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_family = "wasm")))]
 pub(crate) use dioxus::desktop as platform;
 
 mod accent_color;
@@ -11,6 +15,7 @@ mod account_state;
 #[cfg(feature = "ui")]
 mod activity_bundle;
 #[cfg(feature = "ui")]
+#[cfg_attr(target_family = "wasm", path = "browser/activity_window.rs")]
 mod activity_window;
 mod address_move;
 #[cfg(not(target_family = "wasm"))]
@@ -46,6 +51,7 @@ mod channel_selection;
 mod chat_image;
 mod chat_view;
 #[cfg(feature = "ui")]
+#[cfg_attr(target_family = "wasm", path = "browser/clipboard.rs")]
 mod clipboard;
 mod compose;
 mod connection_routes;
@@ -87,11 +93,13 @@ pub use app::livekit_bundle_js;
 #[cfg(feature = "ui")]
 pub use features::screenshare::SCREEN_JS;
 #[cfg(feature = "ui")]
+#[cfg_attr(target_family = "wasm", path = "browser/file_dialog.rs")]
 mod file_dialog;
 mod giphy;
 #[cfg(feature = "ui")]
 mod gnome_avatar;
 #[cfg(feature = "ui")]
+#[cfg_attr(target_family = "wasm", path = "browser/google_drive.rs")]
 mod google_drive;
 mod guild_events;
 mod guild_hub_flow;
@@ -134,6 +142,9 @@ mod net;
 mod nostr;
 #[cfg(feature = "ui")]
 mod owner_check;
+#[cfg(all(feature = "ui", target_family = "wasm"))]
+#[path = "browser/page.rs"]
+mod page;
 mod playback_limiter;
 mod poll_card;
 #[cfg(not(target_family = "wasm"))]
@@ -208,9 +219,9 @@ mod xp_ledger;
 #[cfg(feature = "ui")]
 #[cfg(target_os = "windows")]
 use crate::platform::tao::window::Icon;
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_family = "wasm")))]
 use crate::platform::{Config, WindowBuilder, tao::dpi::LogicalSize};
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_family = "wasm")))]
 use dioxus::LaunchBuilder;
 
 pub fn log_crate_root() -> &'static str {
@@ -428,7 +439,16 @@ fn fallback_filter() -> tracing_subscriber::EnvFilter {
     ))
 }
 
-#[cfg(feature = "ui")]
+/// In a page: no window to build, no log file, no second instance to find.
+#[cfg(all(feature = "ui", target_family = "wasm"))]
+pub fn run() {
+    register_ports();
+    page::init_logging(default_filter());
+    page::add_to_head(&app::head_styles());
+    dioxus::launch(app::App);
+}
+
+#[cfg(all(feature = "ui", not(target_family = "wasm")))]
 pub fn run() {
     #[cfg(target_os = "windows")]
     if std::env::args().any(|arg| arg == windows_notifications::REGISTER_FLAG) {
@@ -557,7 +577,7 @@ fn apply_menu(cfg: Config) -> Config {
     cfg
 }
 
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_family = "wasm")))]
 #[cfg(not(target_os = "macos"))]
 fn apply_menu(cfg: Config) -> Config {
     cfg.with_menu(None)
@@ -576,7 +596,7 @@ fn load_window_icon() -> Option<Icon> {
     Icon::from_rgba(img.into_raw(), w, h).ok()
 }
 
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_family = "wasm")))]
 fn window_builder() -> WindowBuilder {
     let builder = WindowBuilder::new();
     #[cfg(target_os = "windows")]
@@ -599,7 +619,7 @@ fn mac_window(w: WindowBuilder) -> WindowBuilder {
         .with_fullsize_content_view(true)
 }
 
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_family = "wasm")))]
 #[cfg(not(target_os = "macos"))]
 fn mac_window(w: WindowBuilder) -> WindowBuilder {
     w

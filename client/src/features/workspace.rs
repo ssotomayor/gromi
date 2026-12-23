@@ -536,6 +536,7 @@ pub fn WorkspaceView(
     let events_target = use_signal(|| None::<crate::protocol::Id>);
     use_context_provider(|| super::events::EventsTarget(events_target));
 
+    #[cfg(not(target_family = "wasm"))]
     let window = crate::platform::use_window();
 
     let guild_accent_style = {
@@ -606,7 +607,11 @@ pub fn WorkspaceView(
             },
             ViewportSize {
                 on_size: move |(width, height)| {
-                    if let Some(mobile) = mobile_layout(width, height, window.window.is_minimized())
+                    #[cfg(not(target_family = "wasm"))]
+                    let minimized = window.window.is_minimized();
+                    #[cfg(target_family = "wasm")]
+                    let minimized = false;
+                    if let Some(mobile) = mobile_layout(width, height, minimized)
                         && *is_mobile.peek() != mobile
                     {
                         is_mobile.set(mobile);
@@ -1331,9 +1336,12 @@ fn TransportBadge() -> Element {
     let host = snapshot.host_info.clone();
     drop(snapshot);
 
+    #[cfg(feature = "selfhost")]
     if let Some(info) = host {
         return rsx! { super::host_connections::HostConnections { info } };
     }
+    #[cfg(not(feature = "selfhost"))]
+    let _ = host;
 
     let (label, color, title) = match transport {
         crate::state::Transport::Loopback => (

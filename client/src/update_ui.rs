@@ -189,8 +189,13 @@ pub fn UpdatePanel() -> Element {
     let kind = super::state::kind(&state);
     let checked = state
         .checked
-        .map(chrono::DateTime::<chrono::Local>::from)
-        .map(|time| time.format("%Y-%m-%d · %H:%M").to_string());
+        .and_then(|at| at.duration_since(gromi_rt::clock::UNIX_EPOCH).ok())
+        .and_then(|since| chrono::DateTime::from_timestamp_millis(since.as_millis() as i64))
+        .map(|time| {
+            time.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d · %H:%M")
+                .to_string()
+        });
     let (got, total) = state.progress;
     let pct = total
         .filter(|total| *total > 0)

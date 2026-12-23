@@ -24,23 +24,9 @@ pub(crate) use crate::nostr::dm_relays;
 #[derive(Clone, Copy)]
 pub(crate) struct SignOutAfterLeave(pub(crate) Signal<bool>);
 
-#[component]
-pub fn AccountView(
-    identity: Identity,
-    session: Option<SessionParams>,
-    error: Option<String>,
-    last_session: Option<SavedSession>,
-    on_connect: EventHandler<SessionParams>,
-    on_disconnect: EventHandler<String>,
-    on_rename: Callback<String, Result<(), String>>,
-    on_sign_out: EventHandler<()>,
-) -> Element {
-    let settings = use_context::<Signal<ClientSettings>>();
-    let mut state = use_account_state(settings);
-    use_hook(|| crate::account_state::note_saved_profile(state, identity.pubkey.clone()));
-    crate::profile::use_avatar_recovery(state, identity.pubkey.clone());
-    crate::bookmarks::use_bookmarks(&identity, state);
-    let handoff = crate::voice_handoff::use_bridge();
+/// A hidden window keeps its process, so what it was showing is let go here.
+#[cfg(not(target_family = "wasm"))]
+fn use_release_on_close(mut state: Signal<AppState>) {
     let quit_window = crate::platform::use_window();
     let window_id = quit_window.window.id();
     crate::platform::use_wry_event_handler(move |event, _| {
@@ -58,6 +44,27 @@ pub fn AccountView(
             s.evict_inactive_dm_images(None);
         }
     });
+}
+
+#[component]
+pub fn AccountView(
+    identity: Identity,
+    session: Option<SessionParams>,
+    error: Option<String>,
+    last_session: Option<SavedSession>,
+    on_connect: EventHandler<SessionParams>,
+    on_disconnect: EventHandler<String>,
+    on_rename: Callback<String, Result<(), String>>,
+    on_sign_out: EventHandler<()>,
+) -> Element {
+    let settings = use_context::<Signal<ClientSettings>>();
+    let mut state = use_account_state(settings);
+    use_hook(|| crate::account_state::note_saved_profile(state, identity.pubkey.clone()));
+    crate::profile::use_avatar_recovery(state, identity.pubkey.clone());
+    crate::bookmarks::use_bookmarks(&identity, state);
+    let handoff = crate::voice_handoff::use_bridge();
+    #[cfg(not(target_family = "wasm"))]
+    use_release_on_close(state);
     let nostr = use_hook(|| {
         let relays = dm_relays(&settings.peek());
         crate::nostr::service::spawn_nostr(identity.clone(), relays, state, settings, handoff)
@@ -86,6 +93,7 @@ pub fn AccountView(
         }
     }));
     provide_context(nostr.clone());
+    #[cfg(not(target_family = "wasm"))]
     provide_context(crate::agents::use_agents(
         identity.pubkey.clone(),
         identity.display_name.clone(),

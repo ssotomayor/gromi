@@ -48,6 +48,9 @@ mod camera;
 use camera::CameraPublisher;
 
 pub(crate) use crate::voice_cmd::SAMPLE_RATE;
+#[cfg(feature = "ui")]
+pub use crate::voice_cmd::use_voice_tx;
+pub use crate::voice_cmd::{meter_pct_to_peak, peak_to_db_label, peak_to_meter_pct};
 #[cfg(any(target_os = "android", target_os = "macos", target_os = "windows"))]
 pub(super) const SCREEN_VOICE_BUDGET_BPS: u64 = 300_000;
 #[path = "voice_activity.rs"]
@@ -236,11 +239,6 @@ impl GateStats {
         .await
         .map_err(|_| "Timed out preparing microphone processing".to_string())
     }
-}
-
-#[cfg(feature = "ui")]
-pub fn use_voice_tx() -> VoiceTx {
-    dioxus::prelude::use_context::<VoiceTx>()
 }
 
 #[cfg(test)]
@@ -3340,29 +3338,6 @@ fn ramp(samples: &mut [f32], rising: bool) {
         samples[n..].fill(0.0);
     }
 }
-
-pub fn peak_to_meter_pct(peak_fixed: u32) -> u32 {
-    if peak_fixed == 0 {
-        return 0;
-    }
-    let db = 20.0 * (peak_fixed as f64 / 1000.0).log10();
-    (((db - METER_FLOOR_DB) / -METER_FLOOR_DB) * 100.0).clamp(0.0, 100.0) as u32
-}
-
-pub fn meter_pct_to_peak(pct: u32) -> u32 {
-    let db = (pct.min(100) as f64 / 100.0) * -METER_FLOOR_DB + METER_FLOOR_DB;
-    let amp = 10f64.powf(db / 20.0);
-    ((amp * 1000.0).round() as i64).clamp(1, 1000) as u32
-}
-
-pub fn peak_to_db_label(peak_fixed: u32) -> String {
-    if peak_fixed == 0 {
-        return "−∞".into();
-    }
-    format!("{:.0} dB", 20.0 * (peak_fixed as f64 / 1000.0).log10())
-}
-
-const METER_FLOOR_DB: f64 = -60.0;
 
 struct SystemAudioTrack {
     track: LocalAudioTrack,
