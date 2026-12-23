@@ -325,13 +325,11 @@ pub fn default_rendezvous_url() -> String {
 }
 
 fn default_emoji_blob_server() -> Option<String> {
-    Some(crate::nostr::blossom::PRESETS[0].to_string())
+    Some(crate::nostr::blossom::DEFAULT_EMOJI.to_string())
 }
 
-/// The only preset that accepts encrypted blobs: the others answer 415 to
-/// `application/octet-stream` (`measure_which_file_servers_take_encrypted_images`).
 fn default_dm_blob_server() -> Option<String> {
-    Some("https://blossom.yakihonne.com".into())
+    Some(crate::nostr::blossom::DEFAULT_DM.into())
 }
 
 /// Servers that stopped answering, swapped for the default where a saved

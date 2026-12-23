@@ -38,7 +38,7 @@ internal class FakeHome(private val people: List<FakePerson>) {
         ),
     ).asStateFlow()
 
-    private val blobFlow = MutableStateFlow(BlobServers(emoji = PRESETS[0], dmFiles = PRESETS[2], choices = PRESETS))
+    private val blobFlow = MutableStateFlow(BlobServers(emoji = DEFAULT_EMOJI, dmFiles = DEFAULT_DM, choices = PRESETS))
     val blobServers: StateFlow<BlobServers> = blobFlow.asStateFlow()
 
     private val backups = LinkedHashMap<String, BackupSummary>().apply {
@@ -89,8 +89,8 @@ internal class FakeHome(private val people: List<FakePerson>) {
         held.copy(
             added = added,
             choices = PRESETS + added,
-            emoji = if (held.emoji == url) PRESETS[0] else held.emoji,
-            dmFiles = if (held.dmFiles == url) PRESETS[2] else held.dmFiles,
+            emoji = if (held.emoji == url) DEFAULT_EMOJI else held.emoji,
+            dmFiles = if (held.dmFiles == url) DEFAULT_DM else held.dmFiles,
         )
     }
 
@@ -151,7 +151,12 @@ internal class FakeHome(private val people: List<FakePerson>) {
         private const val DRIVE = 1200L
         private const val SHORT = 250L
 
-        private val PRESETS = listOf("https://blossom.nostr.build", "https://blossom.primal.net", "https://blossom.yakihonne.com")
+        private const val DEFAULT_EMOJI = "https://blossom.nostr.build"
+        private const val DEFAULT_DM = "https://blossom.primal.net"
+        private val PRESETS = listOf(
+            DEFAULT_DM, "https://blossom.ditto.pub", "https://blossom.dreamith.to",
+            "https://blossom.yakihonne.com", DEFAULT_EMOJI,
+        )
 
         /** One per continent and then some; the last said nowhere, so it has no pin (trap 25). */
         val HOSTS = listOf(
