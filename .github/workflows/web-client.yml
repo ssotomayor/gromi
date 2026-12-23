@@ -63,16 +63,12 @@ jobs:
           cargo binstall dioxus-cli@${{ env.DIOXUS_CLI_VERSION }} --no-confirm --force --locked
           dx --version
       - name: Bundle the web client
-        working-directory: client
-        run: dx bundle --web --release --no-default-features --features web
-      - name: Collect the page
         run: |
-          found=$(find target/dx -type d -name public -path '*web*')
-          test "$(printf '%s\n' "$found" | grep -c .)" -eq 1 || { echo "expected one web folder, found: $found"; exit 1; }
-          test -f "$found/index.html"
-          du -sh "$found"
-          find "$found" -type f -printf '%s %P\n' | sort -rn | head -20
-          tar -C "$found" -czf Gromi-web.tar.gz .
+          scripts/web-bundle.sh "$RUNNER_TEMP/page"
+          grep -q 'rel="manifest"' "$RUNNER_TEMP/page/index.html"
+          node -e 'const m = JSON.parse(require("fs").readFileSync(process.argv[1] + "/manifest.webmanifest")); for (const i of m.icons) require("fs").accessSync(process.argv[1] + "/" + i.src)' "$RUNNER_TEMP/page"
+          find "$RUNNER_TEMP/page" -type f -printf '%s %P\n' | sort -rn | head -20
+          tar -C "$RUNNER_TEMP/page" -czf Gromi-web.tar.gz .
       - uses: actions/upload-artifact@v4
         with:
           name: Gromi-web

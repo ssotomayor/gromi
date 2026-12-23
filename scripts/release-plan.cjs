@@ -20,6 +20,8 @@ function affected(file) {
   if (/\.md$/i.test(file) || /^scripts\/test-|^[^/]+\/tests\//.test(file)) return [];
   if (/^(docs|site|\.agents|\.claude|\.devcontainer)\//.test(file) ||
       /^(\.gitignore|\.github\/workflows\/(site|linux-client|web-client)\.yml)$/.test(file)) return [];
+  // Only the web build compiles these, and no release carries one yet (#731).
+  if (/^(client\/(web|src\/browser)\/|client\/assets\/web-voice\.js$|scripts\/web-bundle\.sh$)/.test(file)) return [];
   if (/^(android-native|tools\/uniffi-bindgen)\/|^client\/(uniffi\.toml|src\/(android\.rs|update_android\.rs|ffi\/|headless\/))/.test(file)) return ['android'];
   const native = file.match(/^client\/src\/(?:rawmic|sysaudio|sysvideo)\/(android|windows|macos)(?:_gpu)?\.rs$/);
   if (native) return [native[1]];
