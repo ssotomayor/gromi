@@ -510,6 +510,9 @@ impl WebviewInstance {
             webview.build_gtk(vbox)
         };
         let webview = webview.unwrap();
+        if let Some(on_webview) = cfg.on_webview.as_mut() {
+            on_webview(&webview);
+        }
 
         #[cfg(target_os = "windows")]
         crate::windows_diagnostics::install(&webview, window.id());

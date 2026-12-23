@@ -115,6 +115,8 @@ mod left_off;
 mod leveling;
 #[cfg(all(target_os = "linux", feature = "ui"))]
 mod linux_probe;
+#[cfg(all(target_os = "linux", feature = "ui"))]
+mod linux_webview;
 #[cfg(test)]
 #[path = "../../vendor/livekit/src/rtc_engine/start_bitrate.rs"]
 mod livekit_start_bitrate_tests;

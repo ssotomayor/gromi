@@ -78,6 +78,7 @@ pub struct Config {
 
     #[allow(clippy::type_complexity)]
     pub(crate) on_window: Option<Box<dyn FnMut(Arc<Window>, &mut VirtualDom) + 'static>>,
+    pub(crate) on_webview: Option<Box<dyn FnMut(&wry::WebView) + 'static>>,
 }
 
 impl LaunchConfig for Config {}
@@ -127,6 +128,7 @@ impl Config {
             disable_file_drop_handler: false,
             disable_dma_buf_on_wayland: true,
             on_window: None,
+            on_webview: None,
             additional_windows_args: None,
             tray_icon_show_window_on_click: true,
             navigation_handler: None,
@@ -329,6 +331,13 @@ impl Config {
     /// every window creation, so it's up to you to
     pub fn with_on_window(mut self, f: impl FnMut(Arc<Window>, &mut VirtualDom) + 'static) -> Self {
         self.on_window = Some(Box::new(f));
+        self
+    }
+
+    /// Runs on each webview as soon as it is built, before its page has loaded: the place
+    /// for engine settings a page reads once, such as WebKitGTK's.
+    pub fn with_on_webview(mut self, f: impl FnMut(&wry::WebView) + 'static) -> Self {
+        self.on_webview = Some(Box::new(f));
         self
     }
 
