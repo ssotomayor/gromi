@@ -38,6 +38,9 @@ pub enum HostToRendezvous {
         transport_signature: Option<String>,
         #[serde(default)]
         transport_addrs: Vec<String>,
+        /// Where a browser reaches it, each as `web_url` spells it.
+        #[serde(default)]
+        web_urls: Vec<String>,
         #[serde(default)]
         location: Option<GeoPoint>,
         #[serde(default)]
@@ -92,6 +95,17 @@ pub fn is_challenge_nonce(nonce: &str) -> bool {
 pub fn rendezvous_audience(url: &str) -> Option<String> {
     let url = url::Url::parse(url.trim()).ok()?;
     Some(url.host_str()?.to_ascii_lowercase())
+}
+
+/// `wss://host[:port]`, the one spelling a host lists and a page dials. `None` for
+/// any other scheme, so no listing sends a page over plaintext.
+pub fn web_url(raw: &str) -> Option<String> {
+    let url = url::Url::parse(raw.trim()).ok()?;
+    let host = url.host_str().filter(|_| url.scheme() == "wss")?;
+    Some(match url.port() {
+        Some(port) => format!("wss://{host}:{port}"),
+        None => format!("wss://{host}"),
+    })
 }
 
 /// The bytes a host signs and a rendezvous verifies. `None` when a field could
@@ -225,6 +239,9 @@ pub struct DiscoverEntry {
     pub transport_key: Option<String>,
     #[serde(default)]
     pub transport_addrs: Vec<String>,
+    /// Self-declared: nothing ties one to `transport_key`.
+    #[serde(default)]
+    pub web_urls: Vec<String>,
     #[serde(default)]
     pub relay_url: Option<String>,
     #[serde(default)]
@@ -278,6 +295,7 @@ mod tests {
             transport_key: None,
             transport_signature: None,
             transport_addrs: Vec::new(),
+            web_urls: vec!["wss://chat.example".into()],
             location: None,
             audience: "rendezvous.example".into(),
         })
@@ -287,6 +305,40 @@ mod tests {
         assert_eq!(d["name"], "casa");
         assert_eq!(d["publish_public"], true);
         assert!(d["description"].is_null());
+        assert_eq!(d["web_urls"][0], "wss://chat.example");
+    }
+
+    #[test]
+    fn a_frame_from_before_web_addresses_still_parses() {
+        let frame = r#"{"op":"register","d":{"name":null}}"#;
+        match serde_json::from_str(frame).unwrap() {
+            HostToRendezvous::Register { web_urls, .. } => assert!(web_urls.is_empty()),
+            other => panic!("parsed as {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_web_address_is_wss_and_has_one_spelling() {
+        for (raw, listed) in [
+            (" wss://Chat.Example/ ", Some("wss://chat.example")),
+            ("wss://chat.example:443", Some("wss://chat.example")),
+            (
+                "wss://chat.example:8443/gateway",
+                Some("wss://chat.example:8443"),
+            ),
+            (
+                "wss://who:secret@chat.example?q#f",
+                Some("wss://chat.example"),
+            ),
+            ("ws://chat.example", None),
+            ("https://chat.example", None),
+            ("chat.example", None),
+            ("chat.example:443", None),
+            ("wss://", None),
+            ("", None),
+        ] {
+            assert_eq!(web_url(raw).as_deref(), listed, "{raw}");
+        }
     }
 
     #[test]
@@ -336,6 +388,7 @@ mod tests {
         )
         .unwrap();
         assert!(entry.transport_key.is_none());
+        assert!(entry.web_urls.is_empty());
         assert_eq!(entry.idle_secs, 0);
 
         let with = DiscoverEntry {
@@ -345,6 +398,7 @@ mod tests {
             idle_secs: 3,
             transport_key: Some("ab".repeat(32)),
             transport_addrs: vec!["203.0.113.5:4433".into()],
+            web_urls: vec!["wss://chat.example".into()],
             relay_url: None,
             location: Some(GeoPoint {
                 lat: 17.3,

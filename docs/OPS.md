@@ -39,7 +39,7 @@ when it exists; a misspelt key or table is refused at start. `LIVEKIT_PORT` is a
 | `GROMI_DATA_DIR` | `./gromi-data` | SQLite, media blobs, `livekit-keys`, `quic-secret` (the key in the share string; back it up or friends re-add you) |
 | `GROMI_MEDIA_MAX_BYTES` | `2 GiB` | cap on `<data dir>/media`; uploads are refused past it. ⚙ |
 | `GROMI_OPERATORS` | — | comma-separated hex pubkeys who own the system guilds, the seeded Lobby among them: every owner right but transfer and leave, and delete only while another guild is the server default. `setup` requires one for a server |
-| `GROMI_PUBLIC_HOSTS` | — | comma-separated `host`, `host:port` or URLs clients dial (a DNS name, a reverse proxy). Loopback and every interface IP are always accepted; a login signed for any other address is refused |
+| `GROMI_PUBLIC_HOSTS` | — | comma-separated `host`, `host:port` or URLs clients dial (a DNS name, a reverse proxy). Loopback and every interface IP are always accepted; a login signed for any other address is refused. A `wss://` entry is also listed on every `GROMI_PUBLISH_TO` rendezvous, the first four of them, so the web client can join from the list or by name; it dials the first |
 | `GROMI_TRUSTED_PROXIES` | — (trust nobody) | comma-separated IPs whose `X-Forwarded-For` names the client — the TLS proxy's address as the gateway sees it, usually `127.0.0.1`. Without it every proxied client shares the proxy's per-address socket share (32), so one client can lock out the rest; a header from any other peer is ignored. The proxy must set it: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. Under Docker the proxy arrives from the bridge's gateway (the `peer_ip` in the gateway's "upgrade requested" log), and trusting it is safe only when 9000 is published on `127.0.0.1` alone, or anyone reaching 9000 directly could name any client |
 | `GROMI_WEB_ORIGINS` | — (refuse every page) | comma-separated origins of web clients that may connect, exactly as a browser sends them: `https://app.example`, no path, no wildcard; `http://` only for this machine. A request carrying any other `Origin` gets 403 |
 | `LIVEKIT_URL` | derived per-connection | SFU URL handed to clients |
@@ -470,8 +470,8 @@ python3 -m http.server 8080 --directory gromi-web   # then open http://localhost
 
 | The page needs | Because |
 |---|---|
-| A server on `wss://`, or `ws://` on this machine | a page cannot dial `quic://`, so a friend's code that resolves to one is refused |
-| That server started with `GROMI_WEB_ORIGINS` naming the page, here `http://localhost:8080` | a gateway refuses every other page (trap 4) |
+| A server on `wss://`, or `ws://` on this machine | a page cannot dial `quic://`. A name, a code or the public list works for a server that publishes a `wss://` entry of `GROMI_PUBLIC_HOSTS`; any other is refused with "this server offers no web address" |
+| That server started with `GROMI_WEB_ORIGINS` naming the page, here `http://localhost:8080` | a gateway refuses every other page (trap 4). The page says "this server does not accept this web page" when the proxy is in `GROMI_TRUSTED_PROXIES`; otherwise only that it could not connect |
 | Its passphrase at every visit | the keys are sealed in the browser's storage under it (trap 23) |
 | For calls from an `https://` page, an SFU on `wss://`: the gateway's own `/sfu` behind the same TLS proxy, or `LIVEKIT_URL` | a TLS page may not open `ws://` off this machine; media still needs the SFU's UDP ports or TURN |
 | The microphone permission, and one click before sound plays | the browser's rules, not ours |

@@ -29,6 +29,9 @@ pub mod gateway {
     /// Every refusal of a login that retrying cannot change. A client stops
     /// reconnecting on it instead of retrying forever.
     pub const IDENTIFY_REJECTED: &str = "identify rejected";
+    /// The body of the 403 a page gets when the operator has not named its origin.
+    /// The web client compares it whole: a proxy has 403s of its own.
+    pub const PAGE_REFUSED: &str = "this gateway does not accept connections from this web page";
 }
 
 // Self-hosted SFUs cannot revoke a cached join grant when a member is removed.

@@ -178,8 +178,11 @@ pub async fn serve(opts: ServerOptions) -> Result<(), String> {
                     let transport = TransportAdvert {
                         key: key.clone(),
                         addrs: share_addrs(public_ip.as_deref(), port, &coordination),
+                        web_urls: gromi_server::rendezvous::web_urls(
+                            opts.public_hosts.as_deref().unwrap_or_default(),
+                        ),
                     };
-                    tracing::info!(rendezvous = ?publish_to, addrs = ?transport.addrs, "publishing");
+                    tracing::info!(rendezvous = ?publish_to, addrs = ?transport.addrs, web_urls = ?transport.web_urls, "publishing");
                     crate::publish::spawn(
                         publish_to.clone(),
                         gateway_control.publish_options(),

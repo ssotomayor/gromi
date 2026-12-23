@@ -201,6 +201,7 @@ mod tests {
             idle_secs: idle,
             transport_key: None,
             transport_addrs: Vec::new(),
+            web_urls: Vec::new(),
             relay_url: None,
             location: None,
         }
