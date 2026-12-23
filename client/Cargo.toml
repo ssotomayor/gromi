@@ -30,6 +30,7 @@ igd-next = { version = "0.17", features = ["aio_tokio"] }
 iroh = { workspace = true }
 natpmp = { version = "0.5", default-features = false, features = ["tokio"] }
 reqwest = { workspace = true }
+bytes = "1"
 secp256k1 = { workspace = true }
 hex = { workspace = true }
 bech32 = "0.11"

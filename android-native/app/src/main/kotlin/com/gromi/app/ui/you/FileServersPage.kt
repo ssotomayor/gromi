@@ -181,7 +181,7 @@ private fun DmFileServer(servers: BlobServers, onPick: (String?) -> Unit, onAdd:
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(t("Encrypted DM images — file server"))
         Text(
-            t("Images are encrypted before uploading. Maximum 10 MiB per image. The server must accept encrypted binary files."),
+            t("Images are encrypted before upload (10 MiB maximum per image). If an upload fails, Gromi tries your saved servers. Selecting a preset also allows other presets."),
             color = colors.textMuted,
             fontSize = 12.5.sp,
             lineHeight = 18.sp,
