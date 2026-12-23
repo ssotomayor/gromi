@@ -37,6 +37,10 @@ pub struct ServerOptions {
     #[arg(long, env = "GROMI_TRUSTED_PROXIES", value_delimiter = ',')]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trusted_proxies: Option<Vec<std::net::IpAddr>>,
+    /// Web pages allowed to connect, as origins (https://app.example); none by default, and every other page is refused
+    #[arg(long, env = "GROMI_WEB_ORIGINS", value_delimiter = ',')]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web_origins: Option<Vec<String>>,
     /// An iroh relay (a rendezvous's /config names one) for friends behind NAT
     #[arg(long, env = "GROMI_RELAY_URL")]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -136,6 +140,7 @@ impl ServerOptions {
             public_address: self.public_address.or(file.public_address),
             public_hosts: self.public_hosts.or(file.public_hosts),
             trusted_proxies: self.trusted_proxies.or(file.trusted_proxies),
+            web_origins: self.web_origins.or(file.web_origins),
             relay_url: self.relay_url.or(file.relay_url),
             operators: self.operators.or(file.operators),
             media_max_bytes: self.media_max_bytes.or(file.media_max_bytes),
