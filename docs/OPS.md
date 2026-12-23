@@ -459,7 +459,7 @@ No release carries a web client yet (#731). `.github/workflows/web-client.yml` r
 
 | Job | Gives |
 |---|---|
-| `smoke` | `scripts/test-web-smoke.sh`: the linked page in jsdom against a local gateway and relay — choose a passphrase, come back, forget it, join a server and send a message, join a call (against a stand-in call library: the join, the key, mute and leave, no sound), send and receive a DM. Finds a panic or a hang; sees nothing visual |
+| `smoke` | `scripts/test-web-smoke.sh`: the linked page in jsdom against a local gateway and relay — choose a passphrase, come back, forget it, join a server and send a message, join a call (against a stand-in call library: the join, the key, mute and leave, no sound), send and receive a DM, sign the same key in from a new browser and still see its picture. Finds a panic or a hang; sees nothing visual |
 | `bundle` | `Gromi-web.tar.gz`: `scripts/web-bundle.sh`, the static page `dx bundle --web --release` makes plus its install manifest and icons (`client/web/`) |
 
 ```bash

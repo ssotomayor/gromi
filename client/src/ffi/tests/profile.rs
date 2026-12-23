@@ -95,3 +95,66 @@ fn the_profile_editor_saves_and_a_synced_rename_is_adopted() {
         |id| id.filter(|id| id.display_name == "Bea"),
     );
 }
+
+#[test]
+fn a_device_that_could_not_get_the_pictures_leaves_the_servers_alone() {
+    use crate::nostr::profile::{Picture, SyncedProfile};
+    let _one = locked(ONE_AT_A_TIME);
+    let front = Front::start();
+    let me = signed_in(&front, "ws://127.0.0.1:9", "Ana");
+    let picture = |byte: u8| {
+        use base64::Engine;
+        let mut png = std::fs::read(picture_file(&front.dir, "face.png", byte)).unwrap();
+        png.push(byte);
+        let encoded = base64::engine::general_purpose::STANDARD.encode(png);
+        Some(format!("data:image/png;base64,{encoded}"))
+    };
+    let whole = crate::profile::LocalProfile {
+        avatar: picture(90),
+        banner: picture(40),
+        bio: Some("hello".into()),
+        updated_at: 1_700_000_000_000,
+        ..Default::default()
+    };
+    crate::profile::save(&me.pubkey, &whole).unwrap();
+    let (url, _server) = front
+        .runtime
+        .block_on(crate::headless_tests::start_server());
+    front.call(front.core.connect_address(url));
+    let held = |key: String| {
+        front.call(front.core.run(move |inner| async move {
+            let state = inner.state()?;
+            let profile = state.peek().profiles.get(&key).cloned();
+            Ok(profile.map(|p| (p.avatar.is_some(), p.banner.is_some(), p.bio)))
+        }))
+    };
+    let start = gromi_rt::clock::Instant::now();
+    while held(me.pubkey.clone()).is_none_or(|(avatar, ..)| !avatar) {
+        assert!(
+            start.elapsed().as_secs() < 20,
+            "the server never took the profile"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+
+    // A second device on the same key, whose copy of the pictures was never shared.
+    let theirs = SyncedProfile {
+        updated_at: whole.updated_at,
+        avatar: Picture::Unshared,
+        banner: Picture::Unshared,
+        bio: Some("hello".into()),
+        ..Default::default()
+    };
+    let local = theirs.into_local(&Default::default(), None, None);
+    crate::profile::save(&me.pubkey, &local).unwrap();
+    let at = local.updated_at;
+    front.call(front.core.run(move |inner| async move {
+        inner.state()?.write().profile_synced_at = at;
+        Ok(())
+    }));
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert_eq!(
+        held(me.pubkey.clone()),
+        Some((true, true, Some("hello".into())))
+    );
+}

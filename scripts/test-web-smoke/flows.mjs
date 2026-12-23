@@ -75,6 +75,30 @@ export async function server(page) {
   await page.until('How you look on every server and in DMs');
 }
 
+async function join(page) {
+  const box = [...page.window.document.querySelectorAll('input')].find(i => /server name/.test(i.placeholder || ''));
+  await page.type(box, page.env.SMOKE_SERVER);
+  await page.press(box, 'Enter');
+  await page.until('Connected');
+  await page.until('#general');
+}
+
+export async function pictureOwner(page) {
+  await signIn(page, 'painter');
+}
+
+const drawn = page => page.window.document.querySelectorAll('.dxf-avatar img[src^="data:image/png"]').length;
+
+// The saved picture reaches the server, and a page draws what the server holds.
+export async function pictureShown(page) {
+  await signIn(page, 'painter');
+  await page.sleep(6000);
+  await join(page);
+  await page.until(() => drawn(page) > 0);
+  await page.sleep(3000);
+  page.expect(drawn(page) > 0, 'the picture went away after joining');
+}
+
 // A stranger's DM lands in Requests, which is what the count proves arrived.
 export async function dmListen(page) {
   await signIn(page, 'bob');

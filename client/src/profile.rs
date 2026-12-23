@@ -10,6 +10,12 @@ pub struct LocalProfile {
     pub avatar: Option<String>,
     #[serde(default)]
     pub banner: Option<String>,
+    /// This edit's picture never reached this device, so `avatar` is not what the
+    /// person chose: `None` here is no removal, and must not be sent as one.
+    #[serde(default)]
+    pub avatar_unconfirmed: bool,
+    #[serde(default)]
+    pub banner_unconfirmed: bool,
     #[serde(default)]
     pub bio: Option<String>,
     #[serde(default)]
@@ -40,13 +46,19 @@ impl LocalProfile {
         let picture = |v: Option<String>| {
             v.filter(|p| !p.starts_with("http://") && !p.starts_with("https://"))
         };
+        let choose = |local: Option<String>, unconfirmed: bool, held: Option<&str>| match held {
+            Some(held) if unconfirmed => Some(held.to_owned()),
+            _ => reuse_server_picture(picture(local), held),
+        };
         crate::protocol::ClientMessage::SetProfile {
-            avatar: reuse_server_picture(
-                picture(self.avatar),
+            avatar: choose(
+                self.avatar,
+                self.avatar_unconfirmed,
                 server.and_then(|profile| profile.avatar.as_deref()),
             ),
-            banner: reuse_server_picture(
-                picture(self.banner),
+            banner: choose(
+                self.banner,
+                self.banner_unconfirmed,
                 server.and_then(|profile| profile.banner.as_deref()),
             ),
             bio: self.bio,
@@ -110,11 +122,31 @@ pub fn save(pubkey: &str, profile: &LocalProfile) -> Result<(), String> {
     save_at(&config_dir(), pubkey, profile)
 }
 
+/// The largest pictures go first until the rest fits: a page's file is capped, and a
+/// profile refused whole would lose the name and bio with them.
+#[cfg(any(target_family = "wasm", test))]
+fn within(mut profile: LocalProfile, limit: usize) -> LocalProfile {
+    let size = |picture: &Option<String>| picture.as_ref().map_or(0, String::len);
+    // Room for the text fields, whose own caps are far below it.
+    let limit = limit.saturating_sub(16 * 1024);
+    while size(&profile.avatar) + size(&profile.banner) > limit {
+        if size(&profile.banner) >= size(&profile.avatar) {
+            (profile.banner, profile.banner_unconfirmed) = (None, true);
+        } else {
+            (profile.avatar, profile.avatar_unconfirmed) = (None, true);
+        }
+    }
+    profile
+}
+
 fn save_at(root: &std::path::Path, pubkey: &str, profile: &LocalProfile) -> Result<(), String> {
     let path = profile_path(root, pubkey).ok_or("invalid profile owner")?;
+    let profile = profile.clone();
+    #[cfg(target_family = "wasm")]
+    let profile = within(profile, gromi_rt::fs::MAX_FILE_BYTES);
     let stored = Stored {
         version: FILE_VERSION,
-        profile: profile.clone(),
+        profile,
     };
     let content =
         serde_json::to_string_pretty(&stored).map_err(|e| format!("serialize profile: {e}"))?;
@@ -224,6 +256,7 @@ fn recover_avatar(
     }
     let mut recovered = local.clone();
     recovered.avatar = Some(avatar.to_owned());
+    recovered.avatar_unconfirmed = false;
     // Recovering cached bytes is not a profile edit and must not republish older metadata.
     Some(recovered)
 }
@@ -249,6 +282,56 @@ fn migrate_at(root: &std::path::Path, pubkey: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use base64::Engine;
+
+    #[test]
+    fn an_unconfirmed_picture_leaves_the_servers_in_place() {
+        let server = crate::protocol::Profile {
+            avatar: Some("media:held.png".into()),
+            ..Default::default()
+        };
+        let old = Some("data:image/png;base64,AAAA".to_string());
+        let sent = |avatar: Option<String>, avatar_unconfirmed, server| {
+            let local = LocalProfile {
+                avatar,
+                avatar_unconfirmed,
+                ..Default::default()
+            };
+            match local.set_profile_message(server) {
+                crate::protocol::ClientMessage::SetProfile { avatar, .. } => avatar,
+                other => panic!("sent {other:?}"),
+            }
+        };
+        assert_eq!(sent(None, true, Some(&server)), server.avatar);
+        assert_eq!(sent(old.clone(), true, Some(&server)), server.avatar);
+        assert_eq!(
+            sent(None, false, Some(&server)),
+            None,
+            "a removal still removes"
+        );
+        assert_eq!(sent(old.clone(), true, None), old);
+    }
+
+    #[test]
+    fn a_capped_file_drops_the_largest_picture_and_says_so() {
+        let picture = |len: usize| Some("x".repeat(len));
+        let profile = LocalProfile {
+            avatar: picture(100_000),
+            banner: picture(600_000),
+            bio: Some("hello".into()),
+            ..Default::default()
+        };
+        let kept = within(profile.clone(), 512 * 1024);
+        assert_eq!(kept.avatar, profile.avatar);
+        assert_eq!((kept.banner, kept.banner_unconfirmed), (None, true));
+        assert!(!kept.avatar_unconfirmed);
+        assert_eq!(kept.bio, profile.bio);
+        let small = LocalProfile {
+            avatar: picture(100_000),
+            banner: picture(100_000),
+            ..Default::default()
+        };
+        assert_eq!(within(small.clone(), 512 * 1024), small);
+    }
 
     #[test]
     fn reconnect_reuses_existing_large_profile_images_without_changing_metadata() {
