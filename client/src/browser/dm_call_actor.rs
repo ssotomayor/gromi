@@ -19,12 +19,14 @@ pub enum Command {
 pub fn spawn_service(
     _our_key: String,
     mut state: Store<AppState>,
-    _outgoing: UnboundedSender<(String, Signal)>,
-    _records: UnboundedSender<crate::nostr::call_history::Record>,
+    outgoing: UnboundedSender<(String, Signal)>,
+    records: UnboundedSender<crate::nostr::call_history::Record>,
     _handoff: crate::voice_handoff::Bridge,
 ) -> UnboundedSender<Command> {
     let (tx, mut rx) = unbounded_channel();
     crate::service_task::spawn(async move {
+        // Held, not used: the DM service selects on both, and a closed one is always ready.
+        let _open = (outgoing, records);
         while let Some(command) = rx.recv().await {
             if let Command::Action(Action::Start(_)) = command {
                 state.write().error_toast =

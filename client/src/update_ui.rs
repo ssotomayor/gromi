@@ -104,7 +104,7 @@ pub fn use_updates() -> Updates {
                     state.write().download_finished(result);
                 }
                 Command::Install(path) => {
-                    let result = tokio::task::spawn_blocking(move || {
+                    let result = gromi_rt::task::spawn_blocking(move || {
                         super::perform(&super::plan_install(path))
                     })
                     .await;

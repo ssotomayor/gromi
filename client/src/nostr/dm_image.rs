@@ -889,7 +889,7 @@ pub async fn receive(owner: &str, image: &Descriptor) -> Result<String, String> 
     {
         let metadata = image.clone();
         if let Ok(Ok(data)) =
-            tokio::task::spawn_blocking(move || metadata.decrypt_thumb(&bytes)).await
+            gromi_rt::task::spawn_blocking(move || metadata.decrypt_thumb(&bytes)).await
         {
             return Ok(data);
         }
@@ -911,14 +911,15 @@ pub async fn receive(owner: &str, image: &Descriptor) -> Result<String, String> 
             let cache_ref = cache.clone();
             let path_ref = path.clone();
             let dl_bytes = downloaded.clone();
-            let _ =
-                tokio::task::spawn_blocking(move || cache_store(&cache_ref, &path_ref, &dl_bytes))
-                    .await;
+            let _ = gromi_rt::task::spawn_blocking(move || {
+                cache_store(&cache_ref, &path_ref, &dl_bytes)
+            })
+            .await;
         }
         downloaded
     };
     let metadata = image.clone();
-    let (thumb_url, thumb_enc) = tokio::task::spawn_blocking(move || {
+    let (thumb_url, thumb_enc) = gromi_rt::task::spawn_blocking(move || {
         let (plain, _orig) = metadata.decrypt_raw(&bytes)?;
         let thumb_url = crate::chat_image::thumbnail_data_url(&plain)?;
         let thumb_enc = metadata.encrypt_thumb(thumb_url.as_bytes())?;
@@ -931,7 +932,7 @@ pub async fn receive(owner: &str, image: &Descriptor) -> Result<String, String> 
         let cache_ref = cache.clone();
         let thumb_ref = thumb_path.clone();
         let _ =
-            tokio::task::spawn_blocking(move || cache_store(&cache_ref, &thumb_ref, &thumb_enc))
+            gromi_rt::task::spawn_blocking(move || cache_store(&cache_ref, &thumb_ref, &thumb_enc))
                 .await;
     }
     Ok(thumb_url)
@@ -974,15 +975,16 @@ pub(crate) async fn receive_uploaded_preview(
                 let cache_ref = cache.clone();
                 let path_ref = path.clone();
                 let saved = downloaded.clone();
-                let _ =
-                    tokio::task::spawn_blocking(move || cache_store(&cache_ref, &path_ref, &saved))
-                        .await;
+                let _ = gromi_rt::task::spawn_blocking(move || {
+                    cache_store(&cache_ref, &path_ref, &saved)
+                })
+                .await;
             }
             downloaded
         }
     };
     let descriptor = preview.clone();
-    tokio::task::spawn_blocking(move || descriptor.decrypt_preview(&bytes))
+    gromi_rt::task::spawn_blocking(move || descriptor.decrypt_preview(&bytes))
         .await
         .map_err(|_| "Could not decode image.")?
 }
@@ -992,7 +994,7 @@ pub async fn open_once(image: &Descriptor) -> Result<String, String> {
     image.validate()?;
     let bytes = download_ciphertext(image).await?;
     let metadata = image.clone();
-    tokio::task::spawn_blocking(move || metadata.decrypt(&bytes))
+    gromi_rt::task::spawn_blocking(move || metadata.decrypt(&bytes))
         .await
         .map_err(|_| "Could not decode image.")?
 }
@@ -1022,14 +1024,15 @@ pub async fn load_original(owner: &str, image: &Descriptor) -> Result<String, St
             let cache_ref = cache.clone();
             let path_ref = path.clone();
             let dl_bytes = downloaded.clone();
-            let _ =
-                tokio::task::spawn_blocking(move || cache_store(&cache_ref, &path_ref, &dl_bytes))
-                    .await;
+            let _ = gromi_rt::task::spawn_blocking(move || {
+                cache_store(&cache_ref, &path_ref, &dl_bytes)
+            })
+            .await;
         }
         downloaded
     };
     let metadata = image.clone();
-    tokio::task::spawn_blocking(move || metadata.decrypt(&bytes))
+    gromi_rt::task::spawn_blocking(move || metadata.decrypt(&bytes))
         .await
         .map_err(|_| "Could not decode image.")?
 }

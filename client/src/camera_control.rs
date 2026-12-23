@@ -125,7 +125,7 @@ pub fn refresh_cameras(state: Store<AppState>) {
     #[cfg(any(target_os = "android", target_os = "windows"))]
     crate::service_task::spawn(async move {
         let mut state = state;
-        match tokio::task::spawn_blocking(crate::syscamera::devices).await {
+        match gromi_rt::task::spawn_blocking(crate::syscamera::devices).await {
             Ok(Ok(devices)) => state.write().available_cameras = devices,
             result => eprintln!("[camera] device enumeration failed: {result:?}"),
         }

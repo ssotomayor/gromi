@@ -198,7 +198,7 @@ fn AgentsBody() -> Element {
                 })
                 .collect();
             async move {
-                tokio::task::spawn_blocking(move || {
+                gromi_rt::task::spawn_blocking(move || {
                     wanted
                         .into_iter()
                         .filter_map(|(key, name)| {
@@ -1255,7 +1255,7 @@ fn AgentEditor(
         let (owner, saved) = (agents.owner.clone(), entry.look.clone());
         spawn(async move {
             let Ok(loaded) =
-                tokio::task::spawn_blocking(move || LookDraft::load(&owner, &saved)).await
+                gromi_rt::task::spawn_blocking(move || LookDraft::load(&owner, &saved)).await
             else {
                 return;
             };
@@ -1954,7 +1954,7 @@ pub fn MyAgentsSection(guild_id: Id) -> Element {
                                     let (owner, entry) = (owner.clone(), e.clone());
                                     spawn(async move {
                                         error.set(None);
-                                        let signed = tokio::task::spawn_blocking(move || {
+                                        let signed = gromi_rt::task::spawn_blocking(move || {
                                             crate::agent_editor::sign_for_consent(&owner, &entry)
                                         })
                                         .await

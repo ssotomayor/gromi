@@ -93,6 +93,11 @@ pub fn start_window_drag() {}
 
 pub fn open_external(url: &str) {
     let Some(url) = openable(url) else { return };
+    // `noopener`: the page opened is a stranger's and must not reach back into this one.
+    #[cfg(target_family = "wasm")]
+    if let Some(window) = web_sys::window() {
+        let _ = window.open_with_url_and_target_and_features(url.as_str(), "_blank", "noopener");
+    }
     #[cfg(target_os = "windows")]
     {
         use windows::Win32::UI::Shell::ShellExecuteW;
@@ -111,7 +116,7 @@ pub fn open_external(url: &str) {
             );
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "windows", target_family = "wasm")))]
     {
         #[cfg(target_os = "macos")]
         let opener = "open";

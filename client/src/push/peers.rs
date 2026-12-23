@@ -152,7 +152,8 @@ pub(crate) async fn rewrite(peers: PushPeers, avatars: Vec<crate::push::avatars:
     if let Err(error) = write(&dir, &peers) {
         tracing::warn!(%error, "Could not save the push peer cache");
     }
-    let _ = tokio::task::spawn_blocking(move || crate::push::avatars::sync(&dir, &avatars)).await;
+    let _ =
+        gromi_rt::task::spawn_blocking(move || crate::push::avatars::sync(&dir, &avatars)).await;
 }
 
 /// Rewrites the cache whole, once a burst of state changes has settled.

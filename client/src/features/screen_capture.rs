@@ -394,7 +394,7 @@ pub fn open_screen_picker(state: Store<AppState>, settings: Store<ClientSettings
             return;
         }
         crate::service_task::spawn(async move {
-            let found = tokio::task::spawn_blocking(crate::sysvideo::sources)
+            let found = gromi_rt::task::spawn_blocking(crate::sysvideo::sources)
                 .await
                 .unwrap_or_else(|e| Err(format!("listing screens failed: {e}")));
             let listed = crate::local_share::ShareEvent::SourcesListed(found);

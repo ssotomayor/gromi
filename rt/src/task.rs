@@ -39,6 +39,35 @@ pub fn spawn(future: impl Future<Output = ()> + 'static) -> Task {
     Task(handle)
 }
 
+#[cfg(not(target_family = "wasm"))]
+pub use tokio::task::{JoinError, spawn_blocking};
+
+/// A page has one thread and no pool behind it: the work runs here, now, and the
+/// page waits for it. Under tokio's name so the caller reads the same either way.
+#[cfg(target_family = "wasm")]
+pub fn spawn_blocking<F, R>(work: F) -> std::future::Ready<Result<R, JoinError>>
+where
+    F: FnOnce() -> R + 'static,
+    R: 'static,
+{
+    std::future::ready(Ok(work()))
+}
+
+/// Never made in a page, where a panic ends the program instead of one task.
+#[cfg(target_family = "wasm")]
+#[derive(Debug)]
+pub struct JoinError(());
+
+#[cfg(target_family = "wasm")]
+impl std::fmt::Display for JoinError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("task failed")
+    }
+}
+
+#[cfg(target_family = "wasm")]
+impl std::error::Error for JoinError {}
+
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
     use std::sync::Arc;

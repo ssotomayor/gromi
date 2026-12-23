@@ -171,7 +171,7 @@ pub(crate) async fn preview_stored(mut state: Store<AppState>, sound: GuildSound
         return;
     };
     let decoded =
-        tokio::task::spawn_blocking(move || crate::sound_decode::decoded(&address, &data_url))
+        gromi_rt::task::spawn_blocking(move || crate::sound_decode::decoded(&address, &data_url))
             .await;
     match decoded {
         Ok(Ok(pcm)) => preview(&state.peek(), pcm),

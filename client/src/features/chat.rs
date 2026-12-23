@@ -372,7 +372,7 @@ fn load_attachment(
                 .as_ref()
                 .and_then(|(p, _)| p.file_name())
                 .map(|name| name.to_string_lossy().into_owned());
-            let result = tokio::task::spawn_blocking(move || match source {
+            let result = gromi_rt::task::spawn_blocking(move || match source {
                 Some((_, Some(bytes))) => crate::chat_image::attach_dropped(&bytes, max_bytes),
                 Some((path, None)) => crate::chat_image::attach_file(&path, max_bytes),
                 None => crate::chat_image::read_clipboard(max_bytes),
@@ -423,7 +423,7 @@ fn pick_images(
             let name = file
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned());
-            let result = tokio::task::spawn_blocking(move || {
+            let result = gromi_rt::task::spawn_blocking(move || {
                 crate::chat_image::attach_file(&file, max_bytes)
             })
             .await;
@@ -462,9 +462,10 @@ fn pick_files(
         let mut items = Vec::new();
         let mut failed = None;
         for path in paths {
-            let read =
-                tokio::task::spawn_blocking(move || super::chat_tools::read_file(&path, max_bytes))
-                    .await;
+            let read = gromi_rt::task::spawn_blocking(move || {
+                super::chat_tools::read_file(&path, max_bytes)
+            })
+            .await;
             match read.unwrap_or_else(|e| Err(e.to_string())) {
                 Ok((name, data)) => items.push(Attachment::File { name, data }),
                 Err(message) => {
@@ -2073,7 +2074,7 @@ pub fn use_saved_emoji_pictures() {
         }
         warmed.write().extend(missing.iter().cloned());
         spawn(async move {
-            let loaded = tokio::task::spawn_blocking(move || {
+            let loaded = gromi_rt::task::spawn_blocking(move || {
                 missing
                     .into_iter()
                     .filter_map(|image: String| {

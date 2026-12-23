@@ -1307,7 +1307,7 @@ impl ActiveVoice {
         let (fatal_tx, mut fatal_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
         #[cfg(target_os = "windows")]
         let capture =
-            tokio::task::spawn_blocking(move || crate::sysaudio::start(tx, fatal_tx, target))
+            gromi_rt::task::spawn_blocking(move || crate::sysaudio::start(tx, fatal_tx, target))
                 .await
                 .map_err(|e| format!("screen-audio capture worker failed: {e}"))??;
         #[cfg(target_os = "android")]
@@ -2244,7 +2244,7 @@ impl ScreenVideoRoom {
         let automatic_hardware = cfg!(target_os = "windows")
             && capabilities.supports(publish_settings.codec, crate::sysvideo::Encoder::Gpu);
         if settings.adaptive_quality || cfg!(target_os = "android") {
-            let sources = tokio::task::spawn_blocking(crate::sysvideo::sources)
+            let sources = gromi_rt::task::spawn_blocking(crate::sysvideo::sources)
                 .await
                 .map_err(|e| format!("screen source lookup failed: {e}"))??;
             if let Some(actual) = sources.iter().find(|s| s.target == target) {
@@ -2367,7 +2367,7 @@ impl ScreenVideoRoom {
         #[cfg(target_os = "macos")]
         let capture = crate::sysvideo::start(target, settings, sink, fatal_tx);
         #[cfg(target_os = "windows")]
-        let capture = tokio::task::spawn_blocking(move || {
+        let capture = gromi_rt::task::spawn_blocking(move || {
             crate::sysvideo::start(target, settings, sink, fatal_tx)
         })
         .await
@@ -2850,7 +2850,7 @@ impl ScreenVideoRoom {
             let mut state = self.state;
             state.write().screen_share_stats = None;
             #[cfg(target_os = "windows")]
-            if let Err(e) = tokio::task::spawn_blocking(move || drop(self._capture)).await {
+            if let Err(e) = gromi_rt::task::spawn_blocking(move || drop(self._capture)).await {
                 eprintln!("[screen] capture stop failed: {e}");
             }
             #[cfg(any(target_os = "android", target_os = "macos"))]

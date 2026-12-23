@@ -319,7 +319,7 @@ fn use_asset_server(assets: Assets) {
         let still = request.uri().query() == Some("still");
         let resolved = assets_handler.resolve_entry(&path);
         let assets_task = assets_handler.clone();
-        tokio::task::spawn_blocking(move || {
+        gromi_rt::task::spawn_blocking(move || {
             use crate::platform::wry::http::{
                 Response, StatusCode,
                 header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue},
