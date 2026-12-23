@@ -76,6 +76,24 @@ if (await visit('dmListen', 'bob')) {
     await visit('dmRead', 'bob');
   }
 }
+if (await visit('pictureOwner', 'painter')) {
+  const file = join(work, 'painter.json');
+  const key = JSON.parse(readFileSync(file, 'utf8'));
+  const owner = Object.keys(key).map(name => name.match(/\/identities\/([0-9a-f]{64})\.json$/)?.[1]).find(Boolean);
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const profile = { version: 1, profile: { avatar: png, banner: png, bio: 'paints', name: 'painter', updated_at: 1700000000000 } };
+  const slot = `gromi-file:/gromi/profiles/${owner}.json`;
+  writeFileSync(join(work, 'whole.json'), JSON.stringify({ ...key, [slot]: `t${JSON.stringify(profile)}` }));
+  delete key[slot];
+  for (const name of ['elsewhere', 'unsynced']) writeFileSync(join(work, `${name}.json`), JSON.stringify(key));
+
+  // Uploads are refused here, so the relay holds this profile without its pictures.
+  await visit('pictureShown', 'whole');
+  const nothingSynced = startRelay(relayPort + 400);
+  await visit('pictureShown', 'unsynced', { SMOKE_RELAY: `ws://127.0.0.1:${relayPort + 400}` });
+  nothingSynced.close();
+  await visit('pictureShown', 'elsewhere');
+}
 relay.close();
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

@@ -91,6 +91,16 @@ pub fn parse_profile(secret: &SecretKey, our_pubkey: &str, event: &Event) -> Opt
 }
 
 impl SyncedProfile {
+    /// Whether a copy saved from this same edit still lacks a picture it could now get.
+    pub fn completes(&self, current: &LocalProfile) -> bool {
+        let lacks = |held: &Option<String>, unconfirmed: bool, shared: &Picture| {
+            unconfirmed || (held.is_none() && *shared != Picture::None)
+        };
+        current.updated_at == self.updated_at
+            && (lacks(&current.avatar, current.avatar_unconfirmed, &self.avatar)
+                || lacks(&current.banner, current.banner_unconfirmed, &self.banner))
+    }
+
     /// `None` keeps what `current` holds: the picture was never shared.
     pub fn into_local(
         self,
@@ -98,7 +108,13 @@ impl SyncedProfile {
         avatar: Option<Option<String>>,
         banner: Option<Option<String>>,
     ) -> LocalProfile {
+        let same_edit = current.updated_at == self.updated_at;
+        let unconfirmed = |resolved: &Option<Option<String>>, held: &Option<String>, was: bool| {
+            resolved.is_none() && !(same_edit && held.is_some() && !was)
+        };
         LocalProfile {
+            avatar_unconfirmed: unconfirmed(&avatar, &current.avatar, current.avatar_unconfirmed),
+            banner_unconfirmed: unconfirmed(&banner, &current.banner, current.banner_unconfirmed),
             avatar: avatar.unwrap_or_else(|| current.avatar.clone()),
             banner: banner.unwrap_or_else(|| current.banner.clone()),
             bio: self.bio,
@@ -118,22 +134,30 @@ impl SyncedProfile {
         secret: &SecretKey,
         now: i64,
     ) -> SyncedProfile {
-        let avatar = share_picture(
-            server,
-            secret,
-            local.avatar.as_deref(),
-            &previous.avatar,
-            now,
-        )
-        .await;
-        let banner = share_picture(
-            server,
-            secret,
-            local.banner.as_deref(),
-            &previous.banner,
-            now,
-        )
-        .await;
+        let avatar = if local.avatar_unconfirmed {
+            previous.avatar.clone()
+        } else {
+            share_picture(
+                server,
+                secret,
+                local.avatar.as_deref(),
+                &previous.avatar,
+                now,
+            )
+            .await
+        };
+        let banner = if local.banner_unconfirmed {
+            previous.banner.clone()
+        } else {
+            share_picture(
+                server,
+                secret,
+                local.banner.as_deref(),
+                &previous.banner,
+                now,
+            )
+            .await
+        };
         SyncedProfile {
             updated_at: local.updated_at,
             avatar,
@@ -340,6 +364,44 @@ mod tests {
         assert_eq!(local.avatar, current.avatar);
         assert_eq!(local.banner, None);
         assert_eq!(local.updated_at, 1_700_000_000_123);
+    }
+
+    #[test]
+    fn a_picture_that_never_arrived_is_no_removal() {
+        let blob = sample().avatar;
+        let mut theirs = sample();
+        theirs.banner = Picture::Unshared;
+        let local = theirs.clone().into_local(&Default::default(), None, None);
+        assert_eq!((&local.avatar, &local.banner), (&None, &None));
+        assert!(local.avatar_unconfirmed && local.banner_unconfirmed);
+        assert!(theirs.completes(&local), "worth asking again");
+
+        // A bio edited here must not tell the other devices the pictures are gone.
+        let shared = block_on(SyncedProfile::share(local, &theirs, None, &key(1), 0));
+        assert_eq!((shared.avatar, shared.banner), (blob, Picture::Unshared));
+
+        let picture = Some("data:image/png;base64,AAAA".to_string());
+        let whole = theirs.clone().into_local(
+            &Default::default(),
+            Some(picture.clone()),
+            Some(picture.clone()),
+        );
+        assert!(!whole.avatar_unconfirmed && !whole.banner_unconfirmed);
+        assert!(!theirs.completes(&whole));
+        let again = theirs.clone().into_local(&whole, None, None);
+        assert_eq!(
+            again, whole,
+            "a failed retry of the same edit unsettles nothing"
+        );
+
+        // A copy an earlier build saved: no picture, and nothing to say it is missing.
+        let older = LocalProfile {
+            updated_at: theirs.updated_at,
+            ..Default::default()
+        };
+        assert!(theirs.completes(&older));
+        theirs.updated_at += 1;
+        assert!(!theirs.completes(&older), "a newer edit is adopted anyway");
     }
 
     #[test]

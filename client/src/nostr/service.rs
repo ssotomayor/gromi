@@ -1211,7 +1211,7 @@ fn adopt_profile(theirs: profile::SyncedProfile, our_pubkey: String, mut state: 
         let banner = profile::resolve(&theirs.banner).await;
         let current = crate::profile::load(&our_pubkey).unwrap_or_default();
         // Saved here while the pictures downloaded, and newer still.
-        if current.updated_at >= theirs.updated_at {
+        if current.updated_at >= theirs.updated_at && !theirs.completes(&current) {
             return;
         }
         let local = theirs.into_local(&current, avatar, banner);
