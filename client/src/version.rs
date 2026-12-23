@@ -115,7 +115,6 @@ pub async fn check_for_update() -> Result<CheckResult, String> {
     };
     let url = releases_url().ok_or_else(|| "Update repository is unavailable.".to_string())?;
     let client = reqwest::Client::builder()
-        .timeout(CHECK_TIMEOUT)
         .build()
         .map_err(|error| error.to_string())?;
     if crate::update::asset_name().is_none() {
@@ -125,6 +124,7 @@ pub async fn check_for_update() -> Result<CheckResult, String> {
     for page in 1.. {
         let response = client
             .get(&url)
+            .timeout(CHECK_TIMEOUT)
             .query(&[("per_page", 100), ("page", page)])
             .header("User-Agent", format!("Gromi/{VERSION}"))
             .header("Accept", "application/vnd.github+json")
