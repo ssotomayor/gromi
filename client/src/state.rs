@@ -3140,6 +3140,7 @@ mod tests {
                     voice_reason: String::new(),
                     shortcode: None,
                     publish_error: None,
+                    started_without_registration: false,
                     listed_public: false,
                     reachability: crate::host::Reachability::LoopbackOnly,
                 }) => |v| v.is_none();

@@ -11,6 +11,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::limits::Limits;
 
 pub struct HostEntry {
+    pub session: String,
     pub name: Option<String>,
     pub description: Option<String>,
     pub public: bool,
@@ -110,6 +111,7 @@ pub enum ReleaseError {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ClaimError {
+    Superseded,
     Taken,
     LiveElsewhere,
     OwnerLimit,
@@ -537,7 +539,17 @@ impl Registry {
         &self,
         shortcode: &str,
         owner: Option<&str>,
+        entry: HostEntry,
+    ) -> Result<Arc<HostEntry>, ClaimError> {
+        self.claim_session(shortcode, owner, entry, false)
+    }
+
+    pub(crate) fn claim_session(
+        &self,
+        shortcode: &str,
+        owner: Option<&str>,
         mut entry: HostEntry,
+        resuming: bool,
     ) -> Result<Arc<HostEntry>, ClaimError> {
         let _registration = self.registration();
         let now = now_unix();
@@ -551,6 +563,15 @@ impl Registry {
         // and that is not one more host.
         let replacing = matches!(&state, NameState::ReservedLive { .. })
             && owner.is_some_and(|o| state.held_by(o));
+        if replacing
+            && resuming
+            && self
+                .hosts
+                .get(shortcode)
+                .is_some_and(|live| live.session != entry.session)
+        {
+            return Err(ClaimError::Superseded);
+        }
         if !replacing {
             if self.hosts.len() >= self.caps.hosts_total {
                 return Err(ClaimError::Full);
@@ -657,6 +678,7 @@ mod tests {
 
     fn host_entry() -> HostEntry {
         HostEntry {
+            session: String::new(),
             name: Some("test".to_string()),
             description: None,
             public: false,

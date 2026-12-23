@@ -23,6 +23,8 @@ pub enum HostToRendezvous {
         audience: String,
     },
     Register {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resume_session: Option<String>,
         name: Option<String>,
         #[serde(default)]
         pubkey: Option<String>,
@@ -287,6 +289,7 @@ mod tests {
     #[test]
     fn register_frame_shape_is_stable() {
         let json = serde_json::to_value(HostToRendezvous::Register {
+            resume_session: None,
             name: Some("casa".into()),
             pubkey: Some("ab".repeat(32)),
             signature: Some("cd".repeat(64)),

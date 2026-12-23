@@ -69,6 +69,7 @@ pub struct HostInfo {
     pub voice_reason: String,
     pub shortcode: Option<String>,
     pub publish_error: Option<String>,
+    pub started_without_registration: bool,
     pub listed_public: bool,
     pub reachability: Reachability,
 }

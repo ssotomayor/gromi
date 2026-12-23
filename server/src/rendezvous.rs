@@ -293,6 +293,18 @@ pub async fn register(
     transport: Option<&TransportAdvert>,
     signer: &dyn Signer,
 ) -> Result<(PublishInfo, ControlStream), String> {
+    register_session(rendezvous_url, options, transport, signer, None)
+        .await?
+        .ok_or_else(|| "rendezvous registration superseded".to_owned())
+}
+
+async fn register_session(
+    rendezvous_url: &str,
+    options: &PublishOptions,
+    transport: Option<&TransportAdvert>,
+    signer: &dyn Signer,
+    resume_session: Option<&str>,
+) -> Result<Option<(PublishInfo, ControlStream)>, String> {
     let base = rendezvous_url.trim_end_matches('/').to_string();
     let audience = audience_of(&base)?;
     let (mut ws, nonce) = open_control(&base).await?;
@@ -315,6 +327,7 @@ pub async fn register(
     let pubkey = pubkey.or_else(|| transport.map(|_| signer.pubkey()));
 
     let hello = HostToRendezvous::Register {
+        resume_session: resume_session.map(str::to_owned),
         name: options.publish_name.clone(),
         pubkey,
         signature,
@@ -359,7 +372,9 @@ pub async fn register(
                     turn,
                     rendezvous_base: base.clone(),
                 };
-                return Ok((info, ControlStream { ws }));
+                // A lost reply must not make our next retry look like a different host.
+                let session = resume_session.unwrap_or(&nonce).to_owned();
+                return Ok(Some((info, ControlStream { ws, session })));
             }
             RendezvousToHost::Error { message } => return Err(message),
             RendezvousToHost::Released { name } => {
@@ -368,8 +383,8 @@ pub async fn register(
             }
             RendezvousToHost::Challenge { .. }
             | RendezvousToHost::Turn(_)
-            | RendezvousToHost::Names { .. }
-            | RendezvousToHost::Superseded {} => continue,
+            | RendezvousToHost::Names { .. } => continue,
+            RendezvousToHost::Superseded {} => return Ok(None),
         }
     }
 }
@@ -511,6 +526,7 @@ pub async fn release_name(
 }
 
 pub struct ControlStream {
+    session: String,
     ws: tokio_tungstenite::WebSocketStream<
         tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
     >,
@@ -571,10 +587,13 @@ impl ControlStream {
     }
 }
 
+/// Re-register after losing control because the directory keeps the live listing,
+/// transport pin and voice grant only in memory.
 pub fn maintain(
     mut stream: Option<ControlStream>,
     mut registration: Registration,
-    minter: Option<Arc<RendezvousMinter>>,
+    mut minter: Option<Arc<RendezvousMinter>>,
+    late_fallback: Option<Arc<crate::livekit::VoiceFallback>>,
     ice: Option<(IceServersSink, TurnCredentials)>,
     updates: tokio::sync::mpsc::UnboundedSender<HostUpdate>,
 ) -> tokio::task::JoinHandle<()> {
@@ -660,7 +679,8 @@ pub fn maintain(
                     Some(Ok(_)) => {}
                 }
             }
-            if stream.take().is_some() {
+            let session = stream.take().map(|control| control.session);
+            if session.is_some() {
                 tracing::warn!("rendezvous control stream ended; registering again");
             }
             let mut attempt = 0u32;
@@ -672,20 +692,34 @@ pub fn maintain(
                 }
                 let again = tokio::time::timeout(
                     REGISTER_TIMEOUT,
-                    register(
+                    register_session(
                         &registration.url,
                         &registration.options,
                         registration.transport.as_ref(),
                         registration.signer.as_ref(),
+                        session.as_deref(),
                     ),
                 )
                 .await
                 .unwrap_or_else(|_| Err("no answer from the rendezvous".to_string()));
                 match again {
-                    Ok((info, control)) => {
+                    Ok(None) => {
+                        let _ = updates.send(HostUpdate::Superseded);
+                        return;
+                    }
+                    Ok(Some((info, control))) => {
                         let voice_grant = info.voice_token_grant.is_some();
-                        if let (Some(m), Some(grant)) = (&minter, info.voice_token_grant) {
-                            m.set_grant(grant);
+                        if let Some(grant) = info.voice_token_grant {
+                            if let Some(m) = &minter {
+                                m.set_grant(grant);
+                            } else if let (Some(fallback), Some(url)) =
+                                (&late_fallback, info.livekit_url)
+                            {
+                                let m =
+                                    Arc::new(RendezvousMinter::new(&info.rendezvous_base, grant));
+                                fallback.offer(url, m.clone());
+                                minter = Some(m);
+                            }
                         }
                         if let (Some(sink), Some(creds)) = (&ice_sink, &info.turn) {
                             apply_turn(sink, creds);
@@ -974,7 +1008,16 @@ mod name_tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}", listener.local_addr().unwrap());
         let (updates, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let task = maintain(None, test_registration(url), None, None, updates);
+        let fallback = Arc::new(crate::livekit::VoiceFallback::pending());
+        assert!(!fallback.use_shared());
+        let task = maintain(
+            None,
+            test_registration(url),
+            None,
+            Some(fallback.clone()),
+            None,
+            updates,
+        );
         let (socket, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept())
             .await
             .unwrap()
@@ -989,7 +1032,11 @@ mod name_tests {
         let registry = Arc::new(gromi_rendezvous::registry::Registry::new());
         let ctx = gromi_rendezvous::AppCtx {
             registry: registry.clone(),
-            config: Arc::new(gromi_rendezvous::Config::default()),
+            config: Arc::new(gromi_rendezvous::Config {
+                livekit_url: Some("wss://voice.example".into()),
+                livekit_api_secret: Some("test".into()),
+                ..Default::default()
+            }),
         };
         let server = tokio::spawn(async move {
             axum::serve(listener, gromi_rendezvous::router(ctx))
@@ -998,6 +1045,7 @@ mod name_tests {
         });
         expect_restored(&mut rx).await;
         assert!(registry.lookup("recover").is_some());
+        assert!(fallback.use_shared());
         task.abort();
         server.abort();
     }
@@ -1033,12 +1081,13 @@ mod name_tests {
             tokio_tungstenite::accept_async(listener.accept().await.unwrap().0).await
         });
         let control = ControlStream {
+            session: "silent".into(),
             ws: client.unwrap().0,
         };
         let mut remote = server.unwrap();
         let registration = test_registration(rendezvous().await);
         let (updates, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let task = maintain(Some(control), registration, None, None, updates);
+        let task = maintain(Some(control), registration, None, None, None, updates);
         for nonce in [1, 2] {
             remote.send(WsMessage::Ping(vec![nonce])).await.unwrap();
             let pong = tokio::time::timeout(Duration::from_secs(3), remote.next())
@@ -1062,6 +1111,27 @@ mod name_tests {
     }
 
     #[tokio::test]
+    async fn a_retry_cannot_displace_a_newer_session_of_the_same_owner() {
+        let registration = test_registration(rendezvous().await);
+        let connect = |session| {
+            register_session(
+                &registration.url,
+                &registration.options,
+                None,
+                registration.signer.as_ref(),
+                session,
+            )
+        };
+        let (_, first) = connect(None).await.unwrap().unwrap();
+        let (_, retry) = connect(Some(&first.session)).await.unwrap().unwrap();
+        assert_eq!(retry.session, first.session);
+        let (_, newer) = connect(None).await.unwrap().unwrap();
+        assert_ne!(newer.session, first.session);
+        assert!(connect(Some(&first.session)).await.unwrap().is_none());
+        assert!(connect(Some(&newer.session)).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
     async fn a_second_session_of_the_same_key_supersedes_the_first_for_good() {
         let url = rendezvous().await;
         let me = Arc::new(HostKey::derived_from(&iroh::SecretKey::from_bytes(
@@ -1080,6 +1150,7 @@ mod name_tests {
                 signer: me.clone(),
                 changes: None,
             },
+            None,
             None,
             None,
             updates,

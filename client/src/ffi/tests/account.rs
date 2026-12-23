@@ -23,6 +23,7 @@ async fn rendezvous_listing_fox() -> String {
             "fox",
             None,
             HostEntry {
+                session: String::new(),
                 name: Some("Fox den".into()),
                 description: None,
                 public: true,

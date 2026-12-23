@@ -1199,6 +1199,10 @@ pub(super) fn HostBanner(#[props(default)] stacked: bool) -> Element {
                     title: crate::i18n::message(&(err).to_string()),
                     {crate::i18n::text("⚠ not published — {0}", std::slice::from_ref(&(err)))}
                 }
+            } else if has_shortcode && info.started_without_registration {
+                span { class: "text-[var(--warn)]",
+                    {crate::i18n::text("Code restored. Restart hosting if people outside your network cannot join or make calls.", &[])}
+                }
             } else if has_shortcode && !listed_public {
                 span { class: "text-[var(--text-dim)]", "·" }
                 span { class: "text-[var(--text-muted)]",

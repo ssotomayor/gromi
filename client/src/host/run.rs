@@ -468,6 +468,8 @@ pub async fn start_self_host(
         _ => None,
     };
 
+    let late_fallback = (voice_bundled && publish_error.is_some())
+        .then(|| std::sync::Arc::new(gromi_server::livekit::VoiceFallback::pending()));
     let livekit_cfg = LiveKitConfig {
         explicit_url,
         port: livekit_bundle::ports().ws,
@@ -484,6 +486,7 @@ pub async fn start_self_host(
                 .map(|(url, minter)| {
                     std::sync::Arc::new(gromi_server::livekit::VoiceFallback::new(url, minter))
                 })
+                .or_else(|| late_fallback.clone())
         } else {
             None
         },
@@ -571,6 +574,7 @@ pub async fn start_self_host(
             control,
             registration,
             rendezvous_minter,
+            late_fallback,
             relay_ice.map(|(_, creds)| (ice_servers, creds)),
             updates_tx,
         )
@@ -615,6 +619,7 @@ pub async fn start_self_host(
             voice_bundled,
             voice_reason,
             shortcode,
+            started_without_registration: publish_error.is_some(),
             publish_error,
             listed_public,
             reachability,

@@ -89,7 +89,7 @@ async fn publish(mut registration: Registration) {
         }
     };
     let (updates, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let _maintained = rendezvous::maintain(Some(control), registration, None, None, updates);
+    let _maintained = rendezvous::maintain(Some(control), registration, None, None, None, updates);
     while let Some(update) = rx.recv().await {
         match update {
             HostUpdate::Restored { shortcode } => {

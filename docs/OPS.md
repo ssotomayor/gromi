@@ -211,7 +211,8 @@ The example reads `WIZARDS_RELAYS` (comma-separated) and `WIZARDS_ALLOW_PRIVATE=
 | Directory unavailable at startup or after disconnect | Both standalone and desktop hosts retry registration after 1, 2, 4, 8, 16 and then 32 s between attempts. Look for `rendezvous registration restored` or `published: friends join with this code` in the host log |
 | Name not live for 1 day | Reservation expires (`ReservationCaps::ttl_secs`); checked on every claim and by the hourly `sweep`, which also refreshes live names so a restart cannot expire them |
 | Coordinator restarts | Reloads reservations from disk; hosts register again |
-| Same identity registers a name it holds | Accepted, even while an earlier session lingers: that one gets `Superseded` and its client stops re-registering. Hexadecimal key casing is ignored |
+| Desktop host registers after a failed startup attempt | The code is live. Restart hosting if external access or calls fail because the host chose its routes at startup |
+| Same identity registers a name it holds | A fresh start replaces the previous session. With an updated host and directory, a retry carries the original session ID and gets `Superseded` if another session is live. Hexadecimal key casing is ignored |
 | Another identity requests a reserved name | `already taken — reserved by a different identity` |
 | One address claims many names or hosts | Past 16 new names, or 16 live hosts, from one address (an IPv6 /64) it is refused: keys are free, addresses are not. A name the key already holds is kept regardless. 10,000 names and 10,000 live hosts in all (`ReservationCaps`) |
 | `/discover` | The first 500 public hosts by name; each entry at most 16 transport addresses |

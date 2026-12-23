@@ -90,6 +90,7 @@ pub async fn handle_host_control(
     let register = match first {
         Some(Ok(Message::Text(t))) => match serde_json::from_str::<HostToRendezvous>(&t) {
             Ok(HostToRendezvous::Register {
+                resume_session,
                 name,
                 pubkey,
                 signature,
@@ -102,6 +103,7 @@ pub async fn handle_host_control(
                 location,
                 audience,
             }) => (
+                resume_session,
                 audience,
                 name,
                 pubkey,
@@ -207,6 +209,7 @@ pub async fn handle_host_control(
         None => return,
     };
     let (
+        resume_session,
         audience,
         name,
         pubkey,
@@ -297,7 +300,16 @@ pub async fn handle_host_control(
         Some((key, addrs, web_urls)) => (Some(key), addrs, web_urls),
         None => Default::default(),
     };
+    if resume_session
+        .as_ref()
+        .is_some_and(|id| id.is_empty() || id.len() > 64)
+    {
+        send_err(&mut tx, "invalid session id").await;
+        return;
+    }
+    let resuming = resume_session.is_some();
     let host_entry = HostEntry {
+        session: resume_session.unwrap_or(nonce),
         name: display_name,
         description,
         public: publish_public,
@@ -311,10 +323,14 @@ pub async fn handle_host_control(
         superseded: Default::default(),
     };
     let owner = name.as_ref().and(pubkey.as_deref());
-    let entry = match registry.claim_host(&shortcode, owner, host_entry) {
+    let entry = match registry.claim_session(&shortcode, owner, host_entry, resuming) {
         Ok(entry) => entry,
         Err(error) => {
             let message = match error {
+                ClaimError::Superseded => {
+                    let _ = send_msg(&mut tx, &RendezvousToHost::Superseded {}).await;
+                    return;
+                }
                 ClaimError::Taken => format!(
                     "the name '{shortcode}' is already taken — reserved by a different identity"
                 ),

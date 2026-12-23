@@ -65,19 +65,32 @@ impl VoiceLocation {
     }
 }
 
+struct SharedVoice {
+    url: String,
+    minter: std::sync::Arc<dyn VoiceTokenMinter>,
+}
+
 pub struct VoiceFallback {
-    pub url: String,
-    pub minter: std::sync::Arc<dyn VoiceTokenMinter>,
+    shared: std::sync::OnceLock<SharedVoice>,
     placement: std::sync::atomic::AtomicU8,
 }
 
 impl VoiceFallback {
     pub fn new(url: String, minter: std::sync::Arc<dyn VoiceTokenMinter>) -> Self {
+        let fallback = Self::pending();
+        fallback.offer(url, minter);
+        fallback
+    }
+
+    pub fn pending() -> Self {
         Self {
-            url,
-            minter,
+            shared: std::sync::OnceLock::new(),
             placement: std::sync::atomic::AtomicU8::new(Placement::Undecided as u8),
         }
+    }
+
+    pub(crate) fn offer(&self, url: String, minter: std::sync::Arc<dyn VoiceTokenMinter>) {
+        self.shared.get_or_init(|| SharedVoice { url, minter });
     }
 
     pub fn placement(&self) -> Placement {
@@ -101,7 +114,7 @@ impl VoiceFallback {
     }
 
     pub fn use_shared(&self) -> bool {
-        self.decide(Placement::Shared)
+        self.shared.get().is_some() && self.decide(Placement::Shared)
     }
 }
 
@@ -438,9 +451,12 @@ impl LiveKitConfig {
         let placement = self.placement();
         let mut cfg = self.clone();
         cfg.fallback = None;
-        if let (Placement::Shared, Some(fallback)) = (placement, &self.fallback) {
-            cfg.explicit_url = Some(fallback.url.clone());
-            cfg.minter = Some(fallback.minter.clone());
+        if let (Placement::Shared, Some(shared)) = (
+            placement,
+            self.fallback.as_ref().and_then(|f| f.shared.get()),
+        ) {
+            cfg.explicit_url = Some(shared.url.clone());
+            cfg.minter = Some(shared.minter.clone());
             cfg.alternate_hosts.clear();
         }
         (cfg, placement.route_revision())
@@ -746,6 +762,28 @@ mod tests {
             [Rendezvous, Host, Configured].map(VoiceLocation::as_str),
             ["rendezvous", "host", "configured"]
         );
+    }
+
+    #[test]
+    fn a_late_voice_offer_preserves_the_session_decision() {
+        for local in [false, true] {
+            let mut cfg = direct_routes();
+            let pending = std::sync::Arc::new(VoiceFallback::pending());
+            cfg.fallback = Some(pending.clone());
+            assert!(!pending.use_shared());
+            if local {
+                pending.confirmed_local();
+            }
+            pending.offer("wss://late.example".into(), std::sync::Arc::new(FakeMinter));
+            assert_eq!(pending.use_shared(), !local);
+            let (route, revision) = cfg.route();
+            assert_eq!(route.minter.is_some(), !local);
+            assert_eq!(
+                route.explicit_url.as_deref(),
+                (!local).then_some("wss://late.example")
+            );
+            assert_eq!(revision, u32::from(!local));
+        }
     }
 
     #[test]

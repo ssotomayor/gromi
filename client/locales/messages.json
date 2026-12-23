@@ -2157,6 +2157,7 @@
   "● this network only": ["● solo esta red", "● só esta rede", "● 仅限此网络", "● このネットワークのみ"],
   "● voice candidates available": ["● rutas de voz disponibles", "● rotas de voz disponíveis", "● 可用语音候选者", "● 音声候補が利用可能"],
   "♪ Voice": ["♪ Voz", "♪ Voz", "♪ 声音", "♪ 声"],
+  "Code restored. Restart hosting if people outside your network cannot join or make calls.": ["Código recuperado. Reiniciá el alojamiento si quienes están fuera de tu red no pueden entrar o llamar.", "Código recuperado. Reinicie a hospedagem se pessoas fora da sua rede não conseguirem entrar ou fazer chamadas.", "邀请码已恢复。如果网络外的用户无法加入或通话，请重新启动托管。", "コードが復旧しました。ネットワーク外の人が参加または通話できない場合は、ホストを再起動してください。"],
   "⚠ not published — {0}": ["⚠ sin publicar — {0}", "⚠ não publicado — {0}", "⚠ 未发布 — {0}", "⚠ 公開されていません — {0}"],
   "✓ In your contacts": ["✓ En tus contactos", "✓ Nos seus contatos", "✓ 在您的通讯录中", "✓ 連絡先内"],
   "✓ Key verified": ["✓ Clave verificada", "✓ Chave verificada", "✓ 密钥已验证", "✓ キーが検証されました"],
