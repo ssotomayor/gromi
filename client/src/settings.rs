@@ -353,8 +353,8 @@ fn retire_blob_servers(mut settings: ClientSettings) -> ClientSettings {
     settings
 }
 
-/// A rendezvous serves plain `ws://` on 7700 (it must see real peer
-/// addresses, so no TLS proxy); `wss://` is the exception, on 443.
+/// Apps and hosts dial plain `ws://` on 7700; `wss://`, on 443, is the exception,
+/// there for `https://` pages, which may open nothing else.
 pub const RENDEZVOUS_PORT: u16 = 7700;
 pub const RENDEZVOUS_TLS_PORT: u16 = 443;
 

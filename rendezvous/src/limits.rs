@@ -21,32 +21,72 @@ pub(crate) struct Connections {
     total: AtomicUsize,
 }
 
-pub(crate) struct Slot(Arc<Connections>, IpAddr);
+pub(crate) struct Slot {
+    connections: Arc<Connections>,
+    origin: Option<IpAddr>,
+    /// The proxy's connection this one came over, which the total already counts.
+    carrier: Option<Arc<Slot>>,
+}
+
 impl Connections {
     pub(crate) fn take(self: &Arc<Self>, ip: IpAddr) -> Option<Arc<Slot>> {
-        let ip = origin(ip);
+        self.claim(Some(ip), None)
+    }
+
+    /// A proxy carries everyone, so only the total counts its connections.
+    pub(crate) fn take_proxy(self: &Arc<Self>) -> Option<Arc<Slot>> {
+        self.claim(None, None)
+    }
+
+    pub(crate) fn take_behind(
+        self: &Arc<Self>,
+        carrier: Arc<Slot>,
+        client: IpAddr,
+    ) -> Option<Arc<Slot>> {
+        self.claim(Some(client), Some(carrier))
+    }
+
+    fn claim(
+        self: &Arc<Self>,
+        ip: Option<IpAddr>,
+        carrier: Option<Arc<Slot>>,
+    ) -> Option<Arc<Slot>> {
+        let origin = ip.map(origin);
         let mut counts = self.counts.lock().unwrap();
-        if self.total.load(Ordering::Relaxed) >= CONNECTIONS {
+        if carrier.is_none() && self.total.load(Ordering::Relaxed) >= CONNECTIONS {
             return None;
         }
-        let count = counts.entry(ip).or_default();
-        if *count >= PER_ORIGIN {
-            return None;
+        if let Some(origin) = origin {
+            let count = counts.entry(origin).or_default();
+            if *count >= PER_ORIGIN {
+                return None;
+            }
+            *count += 1;
         }
-        *count += 1;
-        self.total.fetch_add(1, Ordering::Relaxed);
-        Some(Arc::new(Slot(self.clone(), ip)))
+        if carrier.is_none() {
+            self.total.fetch_add(1, Ordering::Relaxed);
+        }
+        Some(Arc::new(Slot {
+            connections: self.clone(),
+            origin,
+            carrier,
+        }))
     }
 }
+
 impl Drop for Slot {
     fn drop(&mut self) {
-        let mut counts = self.0.counts.lock().unwrap();
-        let count = counts.get_mut(&self.1).unwrap();
-        *count -= 1;
-        if *count == 0 {
-            counts.remove(&self.1);
+        let mut counts = self.connections.counts.lock().unwrap();
+        if let Some(origin) = self.origin {
+            let count = counts.get_mut(&origin).unwrap();
+            *count -= 1;
+            if *count == 0 {
+                counts.remove(&origin);
+            }
         }
-        self.0.total.fetch_sub(1, Ordering::Relaxed);
+        if self.carrier.is_none() {
+            self.connections.total.fetch_sub(1, Ordering::Relaxed);
+        }
     }
 }
 
@@ -209,6 +249,20 @@ mod tests {
         assert!(c.take(ip(1).unwrap()).is_none());
         drop(slots);
         assert!(c.take(a).is_some());
+    }
+
+    #[test]
+    fn a_proxied_client_has_its_own_share_and_holds_the_proxys_connection() {
+        let connections = Arc::new(Connections::default());
+        let (one, two) = (ip(1).unwrap(), ip(2).unwrap());
+        let behind = |client| connections.take_behind(connections.take_proxy().unwrap(), client);
+        let held: Vec<_> = (0..PER_ORIGIN).map(|_| behind(one).unwrap()).collect();
+        assert!(behind(one).is_none(), "one client's share is spent");
+        assert!(behind(two).is_some(), "another's is not");
+        assert_eq!(connections.total.load(Ordering::Relaxed), PER_ORIGIN);
+        drop(held);
+        assert_eq!(connections.total.load(Ordering::Relaxed), 0);
+        assert!(connections.counts.lock().unwrap().is_empty());
     }
 
     #[test]

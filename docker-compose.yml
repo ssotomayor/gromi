@@ -29,11 +29,14 @@ services:
     restart: unless-stopped
     ports:
       - "7700:7700"
+      # Loopback only: whoever reaches 7703 is believed about the client's address.
+      - "127.0.0.1:7703:7703"
       - "7701:7701"
       - "7702:7702/udp"
       - "${GROMI_RENDEZVOUS_TURN_PORTS:-7710-7809}:${GROMI_RENDEZVOUS_TURN_PORTS:-7710-7809}/udp"
     environment:
       GROMI_RENDEZVOUS_ADDR: 0.0.0.0:7700
+      GROMI_RENDEZVOUS_PROXY_ADDR: 0.0.0.0:7703
       GROMI_RENDEZVOUS_DATA_DIR: /data
       GROMI_RENDEZVOUS_PUBLIC_HOSTS: ${GROMI_RENDEZVOUS_PUBLIC_HOSTS:-${PUBLIC_HOST:?set PUBLIC_HOST in .env}}
       GROMI_RENDEZVOUS_RELAY_URL: ${GROMI_RENDEZVOUS_RELAY_URL:-http://${PUBLIC_HOST:?set PUBLIC_HOST in .env}:7701}

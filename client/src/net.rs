@@ -497,14 +497,7 @@ pub(crate) async fn find_code(rendezvous: &[String], code: &str) -> Option<Strin
 pub(crate) async fn lookup_code(base: &str, code: &str) -> crate::server_lookup::Answer {
     use crate::server_lookup::Answer;
     let base = base.trim().trim_end_matches('/');
-    let ws = ws_scheme(base);
-    let http = if let Some(rest) = ws.strip_prefix("wss://") {
-        format!("https://{rest}")
-    } else if let Some(rest) = ws.strip_prefix("ws://") {
-        format!("http://{rest}")
-    } else {
-        ws
-    };
+    let http = crate::directory::http_base(&ws_scheme(base));
     let sent = reqwest::Client::new()
         .get(format!("{http}/resolve/{code}"))
         .timeout(std::time::Duration::from_secs(5))
@@ -543,13 +536,7 @@ async fn resolve_host(
     ws_base: &str,
     code: &str,
 ) -> Result<Option<crate::protocol::rendezvous::DiscoverEntry>, ()> {
-    let http_base = if let Some(rest) = ws_base.strip_prefix("wss://") {
-        format!("https://{rest}")
-    } else if let Some(rest) = ws_base.strip_prefix("ws://") {
-        format!("http://{rest}")
-    } else {
-        ws_base.to_string()
-    };
+    let http_base = crate::directory::http_base(ws_base);
     let response = reqwest::Client::new()
         .get(format!("{http_base}/resolve/{code}"))
         .timeout(std::time::Duration::from_secs(5))
