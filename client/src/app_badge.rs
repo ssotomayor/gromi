@@ -4,7 +4,14 @@ use crate::state::{AppBadge, AppState};
 
 /// Whether we are in front is what decides if an open conversation is being
 /// read, and so whether anything reaches the badge at all.
-pub(crate) fn use_foreground(mut state: Signal<AppState>) {
+pub(crate) fn use_foreground(state: Signal<AppState>) {
+    use_focus(state);
+    let unread_on_screen = use_memo(move || state.read().unread_on_screen());
+    use_effect(move || crate::account_state::read_on_screen(state, unread_on_screen()));
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn use_focus(mut state: Signal<AppState>) {
     crate::platform::use_wry_event_handler(move |event, _| {
         use crate::platform::tao::event::{Event, WindowEvent};
         if let Event::WindowEvent {
@@ -16,8 +23,23 @@ pub(crate) fn use_foreground(mut state: Signal<AppState>) {
             state.write().app_foreground = *focused;
         }
     });
-    let unread_on_screen = use_memo(move || state.read().unread_on_screen());
-    use_effect(move || crate::account_state::read_on_screen(state, unread_on_screen()));
+}
+
+/// A tab is in front only while it is both the visible one and the focused window.
+#[cfg(target_family = "wasm")]
+fn use_focus(mut state: Signal<AppState>) {
+    const WATCH: &str = "const tell = () => dioxus.send(document.visibilityState === 'visible' && document.hasFocus());
+        addEventListener('focus', tell); addEventListener('blur', tell);
+        document.addEventListener('visibilitychange', tell); tell();
+        await new Promise(() => {});";
+    use_future(move || async move {
+        let mut focus = document::eval(WATCH);
+        while let Ok(focused) = focus.recv::<bool>().await {
+            if state.peek().app_foreground != focused {
+                state.write().app_foreground = focused;
+            }
+        }
+    });
 }
 
 #[derive(Clone, Copy)]
@@ -33,6 +55,13 @@ pub(crate) fn combine(a: AppBadge, b: AppBadge) -> AppBadge {
     }
 }
 
+/// A tab has no badge of its own; the context is still what the server rail adds to.
+#[cfg(target_family = "wasm")]
+pub(crate) fn use_badge(_state: Signal<AppState>) {
+    use_context_provider(|| BackgroundBadge(Signal::new(AppBadge::None)));
+}
+
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn use_badge(state: Signal<AppState>) {
     let background = use_context_provider(|| BackgroundBadge(Signal::new(AppBadge::None))).0;
     let window = crate::platform::use_window();
@@ -65,7 +94,7 @@ fn show(window: &crate::platform::DesktopContext, badge: AppBadge) {
     window.window.set_overlay_icon(icon.as_ref());
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_family = "wasm")))]
 fn show(_window: &crate::platform::DesktopContext, _badge: AppBadge) {}
 
 #[cfg(any(target_os = "windows", test))]

@@ -3617,6 +3617,7 @@ dependencies = [
  "uniffi",
  "url",
  "uuid",
+ "wasm-bindgen",
  "web-sys",
  "webkit2gtk",
  "webrtc-sys",
@@ -3672,8 +3673,8 @@ dependencies = [
 name = "gromi-gateway-common"
 version = "0.1.0"
 dependencies = [
+ "gromi-rt",
  "iroh",
- "tokio",
  "tracing",
 ]
 

@@ -96,7 +96,7 @@ pub fn EmojiSettings(guild_id: Id) -> Element {
                         let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                         match crate::chat_image::read_dropped(&path) {
                             Some(bytes) => {
-                                let mime = crate::agent_editor::picture_mime(&bytes).map(str::to_string);
+                                let mime = crate::chat_image::picture_mime(&bytes).map(str::to_string);
                                 take(file_name, &bytes, mime);
                             }
                             None => error.set(Some(format!("{file_name}: {}", crate::i18n::text("Couldn't read that file.", &[])))),

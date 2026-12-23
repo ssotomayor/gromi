@@ -792,7 +792,7 @@ struct Links<'a> {
     shutdown: tokio::sync::watch::Receiver<bool>,
 }
 
-struct SessionWatchdog(tokio::task::JoinHandle<()>);
+struct SessionWatchdog(gromi_rt::Task);
 
 impl Drop for SessionWatchdog {
     fn drop(&mut self) {
