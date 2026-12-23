@@ -73,7 +73,7 @@ import com.gromi.app.ui.components.trackPress
 import com.gromi.app.ui.voice.VoiceViewModel
 
 /** Under [TouchTarget] on purpose, for a dense list: the rows span the column. */
-val ChannelRowHeight = 40.dp
+val ChannelRowHeight = 36.dp
 
 /** `channels.rs` `ChannelsColumn`: the guild's name and menu, its channels, then my own strip. */
 @Composable

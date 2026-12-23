@@ -193,6 +193,8 @@ data class StickerShelf(
     val stickers: List<Sticker> = emptyList(),
     val canManage: Boolean = false,
     val maxBytes: Long = 2L * 1024 * 1024,
+    /** The guild has answered, so no stickers means it has none. */
+    val loaded: Boolean = false,
 )
 
 /** A picked or pasted file the composer holds until sent: [path] is this app's private copy, [name] null for a paste. */

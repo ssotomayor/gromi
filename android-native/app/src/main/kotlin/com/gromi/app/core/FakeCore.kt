@@ -653,7 +653,7 @@ class FakeCore private constructor(
         tools.publish()
         val guildId = selectionFlow.value.guildId ?: return
         val held = stickerFlow.value.takeIf { it.guildId == guildId }?.stickers ?: FakeChat.STICKERS
-        stickerFlow.value = StickerShelf(guildId, held, canManage = sessionFlow.value?.isOperator == true, maxBytes = STICKER_BYTES)
+        stickerFlow.value = StickerShelf(guildId, held, canManage = sessionFlow.value?.isOperator == true, maxBytes = STICKER_BYTES, loaded = true)
     }
 
     override fun sendSticker(channelId: String, stickerId: String) {
