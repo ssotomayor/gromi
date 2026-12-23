@@ -135,7 +135,7 @@ impl Senders {
         let (pool, mut events) =
             RelayPool::connect_with_wakeups(vec![url.to_string()], super::wakeups());
         let answers = self.answers.clone();
-        tokio::spawn(async move {
+        gromi_rt::spawn(async move {
             while let Some(event) = events.recv().await {
                 if let RelayEvent::Published {
                     relay,
@@ -341,7 +341,7 @@ pub fn queue_in(
 
 pub async fn load(pubkey: &str) -> Vec<(String, Event, Event)> {
     let path = path(pubkey);
-    tokio::task::spawn_blocking(move || load_from(path))
+    gromi_rt::task::spawn_blocking(move || load_from(path))
         .await
         .unwrap_or_default()
 }
@@ -378,7 +378,7 @@ pub async fn persist(pubkey: &str, outbox: &super::outbox::Outbox) -> Result<(),
         .collect();
     let raw = serde_json::to_string(&stored).map_err(|error| error.to_string())?;
     let path = path(pubkey);
-    tokio::task::spawn_blocking(move || crate::identity::write_private(&path, &raw))
+    gromi_rt::task::spawn_blocking(move || crate::identity::write_private(&path, &raw))
         .await
         .map_err(|error| error.to_string())?
 }

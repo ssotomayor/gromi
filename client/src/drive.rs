@@ -182,7 +182,7 @@ pub(crate) async fn sealed(
     password: Option<Zeroizing<String>>,
 ) -> Result<(String, Zeroizing<String>), String> {
     let name = identity_backup::file_name(&identity.pubkey);
-    let content = tokio::task::spawn_blocking(move || {
+    let content = gromi_rt::task::spawn_blocking(move || {
         identity_backup::seal(&identity, password.as_ref().map(|p| p.as_str()))
     })
     .await
@@ -222,7 +222,7 @@ pub(crate) async fn open(
     found: Found,
     password: Option<Zeroizing<String>>,
 ) -> Result<Identity, String> {
-    tokio::task::spawn_blocking(move || {
+    gromi_rt::task::spawn_blocking(move || {
         let identity =
             identity_backup::open(&found.content, password.as_ref().map(|p| p.as_str()))?;
         identity.save()?;

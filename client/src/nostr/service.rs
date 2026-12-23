@@ -341,7 +341,7 @@ pub fn spawn_nostr(
         use super::dm_image::{UploadEvent, UploadStage};
         let (image_tx, mut image_rx) = unbounded_channel::<(String, UploadEvent)>();
         let mut images = super::dm_image::Queue::default();
-        for job in tokio::task::spawn_blocking(move || super::dm_image::load_jobs(&secret))
+        for job in gromi_rt::task::spawn_blocking(move || super::dm_image::load_jobs(&secret))
             .await
             .unwrap_or_default()
         {
@@ -467,7 +467,7 @@ pub fn spawn_nostr(
                             let _ = queued.send(Err("Image queue is full or this contact is blocked. Your draft was kept.".into()));
                             continue;
                         }
-                        let prepared = tokio::task::spawn_blocking(move || {
+                        let prepared = gromi_rt::task::spawn_blocking(move || {
                             // `prepare` drops a view-once picture's preview, so none is made.
                             let preview_data_url = (!view_once && !data_url.starts_with("data:application/octet-stream;"))
                                 .then(|| crate::chat_image::preview_data_url(&data_url).ok().flatten())
@@ -1160,7 +1160,7 @@ async fn take_pushed(
     settings: &mut Store<crate::settings::ClientSettings>,
 ) {
     let account = our_pubkey.to_string();
-    let pushed = tokio::task::spawn_blocking(move || {
+    let pushed = gromi_rt::task::spawn_blocking(move || {
         crate::push::inbox::take_in(&crate::identity::config_dir(), &account)
     })
     .await

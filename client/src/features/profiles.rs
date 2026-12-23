@@ -153,7 +153,7 @@ fn pick_profile_image(
                 .await
             },
             move |file| async move {
-                tokio::task::spawn_blocking(move || read_profile_image(&file, limit))
+                gromi_rt::task::spawn_blocking(move || read_profile_image(&file, limit))
                     .await
                     .map_err(|error| error.to_string())
                     .and_then(|result| result)

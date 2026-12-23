@@ -309,7 +309,7 @@ fn EventForm(guild_id: Id, event: Option<GuildEvent>, on_done: EventHandler<()>)
             )])
             .await
             {
-                Ok(Some(path)) => match tokio::task::spawn_blocking(move || {
+                Ok(Some(path)) => match gromi_rt::task::spawn_blocking(move || {
                     crate::chat_image::read_file_with_limit(&path, cover_limit)
                 })
                 .await

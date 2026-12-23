@@ -993,7 +993,7 @@ impl Core {
         F: FnOnce() -> Answer<R> + Send + 'static,
     {
         self.run(move |_| async move {
-            tokio::task::spawn_blocking(work)
+            gromi_rt::task::spawn_blocking(work)
                 .await
                 .map_err(|e| CoreError::from(e.to_string()))?
         })

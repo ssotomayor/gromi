@@ -188,7 +188,7 @@ pub fn ImageEditor(
         use_future(move || {
             let src = src.clone();
             async move {
-                let result = tokio::task::spawn_blocking(move || {
+                let result = gromi_rt::task::spawn_blocking(move || {
                     crate::image_edit::decode(&src, shape.input_limit())
                 })
                 .await
@@ -257,10 +257,11 @@ pub fn ImageEditor(
         let sy = (nat_h / 2.0) - (cur_dy / z) - sh / 2.0;
         let image = Arc::clone(&image);
         spawn(async move {
-            let result = tokio::task::spawn_blocking(move || shape.crop(&image, [sx, sy, sw, sh]))
-                .await
-                .map_err(|e| format!("Couldn't process that image: {e}"))
-                .and_then(|result| result);
+            let result =
+                gromi_rt::task::spawn_blocking(move || shape.crop(&image, [sx, sy, sw, sh]))
+                    .await
+                    .map_err(|e| format!("Couldn't process that image: {e}"))
+                    .and_then(|result| result);
             working.set(false);
             match result {
                 Ok(url) => on_apply.call(url),

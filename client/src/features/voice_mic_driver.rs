@@ -318,7 +318,7 @@ pub(crate) async fn drive(
                         recording = None;
                         let cancel = Arc::new(AtomicBool::new(false));
                         let worker_cancel = cancel.clone();
-                        let handle = tokio::task::spawn_blocking(move || {
+                        let handle = gromi_rt::task::spawn_blocking(move || {
                             let analysis = calibration::analyze(frames, config, worker_cancel)?;
                             Ok(Prepared { analysis, context, original: config })
                         });

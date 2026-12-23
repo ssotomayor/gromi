@@ -4,7 +4,7 @@
 pub mod async_fs;
 pub mod clock;
 pub mod fs;
-mod task;
+pub mod task;
 pub mod time;
 pub mod ws;
 

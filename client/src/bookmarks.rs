@@ -227,7 +227,7 @@ pub(crate) async fn serve(
         let disk_key = key.clone();
         let current = stored.clone();
         let reloading = matches!(command, Command::Reload);
-        let result = tokio::task::spawn_blocking(move || {
+        let result = gromi_rt::task::spawn_blocking(move || {
             if matches!(command, Command::Reload) {
                 return load(&disk_path, &disk_owner, &disk_key);
             }

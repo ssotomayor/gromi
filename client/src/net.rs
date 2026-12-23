@@ -39,8 +39,8 @@ fn gateway_diagnostic(detail: std::fmt::Arguments<'_>) {
 pub(crate) async fn solve_pow_off_thread(
     challenge: String,
     bits: u32,
-) -> Result<String, tokio::task::JoinError> {
-    tokio::task::spawn_blocking(move || solve_pow(&challenge, bits)).await
+) -> Result<String, gromi_rt::task::JoinError> {
+    gromi_rt::task::spawn_blocking(move || solve_pow(&challenge, bits)).await
 }
 
 fn solve_pow(challenge: &str, bits: u32) -> String {

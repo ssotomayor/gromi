@@ -447,7 +447,7 @@ impl Core {
     /// A picture file the front end picked, at most 4 MB, kept as the panel keeps it.
     pub async fn set_background_image(&self, path: String) -> Answer<()> {
         self.run(move |inner| async move {
-            let read = tokio::task::spawn_blocking(move || std::fs::read(path))
+            let read = gromi_rt::task::spawn_blocking(move || std::fs::read(path))
                 .await
                 .map_err(|_| CoreError::from(UNREADABLE))?;
             let background = background_data_url(&read.map_err(|_| UNREADABLE)?)?;

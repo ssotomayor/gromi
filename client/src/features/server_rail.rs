@@ -433,7 +433,7 @@ fn OtherGuildTile(
     let cached = use_resource(use_reactive((&image,), move |(image,)| async move {
         let image = image?;
         let root = crate::identity::config_dir();
-        match tokio::task::spawn_blocking(move || cached_icon(&root, &image)).await {
+        match gromi_rt::task::spawn_blocking(move || cached_icon(&root, &image)).await {
             Ok(image) => image,
             Err(error) => {
                 tracing::debug!(%error, "could not read the saved community icon");

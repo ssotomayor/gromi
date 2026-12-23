@@ -170,7 +170,7 @@ pub async fn api_key_for(
     let typed = typed.trim().to_string();
     match owner {
         Some(owner) if typed.is_empty() && !agent.is_empty() => {
-            tokio::task::spawn_blocking(move || store::unseal(&owner, &agent))
+            gromi_rt::task::spawn_blocking(move || store::unseal(&owner, &agent))
                 .await
                 .map_err(|e| e.to_string())?
                 .map(|s| s.api_key.to_string())
@@ -342,10 +342,10 @@ pub async fn commit(
             api_key: Zeroizing::new(typed),
         };
         let (owner, agent) = (owner.clone(), next.pubkey.clone());
-        tokio::task::spawn_blocking(move || store::seal(&owner, &agent, &secrets)).await
+        gromi_rt::task::spawn_blocking(move || store::seal(&owner, &agent, &secrets)).await
     } else if rekeyed {
         let (owner, agent) = (owner.clone(), next.pubkey.clone());
-        tokio::task::spawn_blocking(move || {
+        gromi_rt::task::spawn_blocking(move || {
             let old = store::unseal(&owner, &agent)?;
             let secrets = Secrets {
                 identity: old.identity,
@@ -359,9 +359,10 @@ pub async fn commit(
     };
     sealed.map_err(|e| e.to_string())??;
     let owner_for_look = owner.clone();
-    next.look = tokio::task::spawn_blocking(move || save_look(&owner_for_look, &look.resolved()))
-        .await
-        .map_err(|e| e.to_string())??;
+    next.look =
+        gromi_rt::task::spawn_blocking(move || save_look(&owner_for_look, &look.resolved()))
+            .await
+            .map_err(|e| e.to_string())??;
     let mut list = agents.list.peek().clone();
     let previous = list.iter().find(|e| e.pubkey == next.pubkey).cloned();
     next.manifest_version = next.next_version(previous.as_ref());
@@ -371,7 +372,7 @@ pub async fn commit(
     }
     let kept = list.clone();
     agents.save(list)?;
-    drop(tokio::task::spawn_blocking(move || {
+    drop(gromi_rt::task::spawn_blocking(move || {
         store::prune_pictures(&owner, &kept)
     }));
     if rekeyed {
@@ -387,7 +388,7 @@ pub fn delete(agents: &Agents, pubkey: &str) -> Result<(), String> {
     agents.save(list)?;
     let (owner, pubkey) = (agents.owner.clone(), pubkey.to_string());
     let kept = agents.list.peek().clone();
-    drop(tokio::task::spawn_blocking(move || {
+    drop(gromi_rt::task::spawn_blocking(move || {
         store::forget(&owner, &pubkey);
         store::prune_pictures(&owner, &kept);
     }));

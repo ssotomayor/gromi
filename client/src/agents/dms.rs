@@ -28,7 +28,7 @@ async fn avatar_url(
 ) -> Option<String> {
     use crate::nostr::profile::{Picture, share_picture};
     let (server, owner, name) = picture?;
-    let data = tokio::task::spawn_blocking(move || {
+    let data = gromi_rt::task::spawn_blocking(move || {
         let bytes = super::store::picture(&owner, &name)?;
         Some(crate::image_edit::to_data_url(
             &bytes,

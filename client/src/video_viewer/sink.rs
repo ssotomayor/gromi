@@ -218,7 +218,7 @@ impl Pump {
         let shown = Arc::new(Shown::default());
         let counters = shown.clone();
         let runtime = tokio::runtime::Handle::current();
-        tokio::task::spawn_blocking(move || {
+        gromi_rt::task::spawn_blocking(move || {
             runtime.block_on(pump(stream, sinks, pubkey, kind, counters, stopped));
         });
         Self {

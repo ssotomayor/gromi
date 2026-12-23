@@ -130,7 +130,7 @@ async fn run_preview(
                                 sample = gromi_rt::clock::Instant::now();
                             }
                             let dimensions = frame.dimensions();
-                            let encoded = tokio::task::spawn_blocking(move || preview_image(frame)).await;
+                            let encoded = gromi_rt::task::spawn_blocking(move || preview_image(frame)).await;
                             match encoded {
                                 Ok(Ok(image)) => { frames.send_replace(PreviewFrame { #[cfg(target_os="windows")] fps, revision, image: Some(image), dimensions: Some(dimensions), error: None }); }
                                 result => { frames.send_replace(PreviewFrame { revision, error: Some(format!("Camera preview failed: {result:?}")), ..Default::default() }); }

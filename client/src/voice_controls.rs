@@ -150,9 +150,10 @@ pub(crate) fn play(
         return;
     };
     crate::service_task::spawn(async move {
-        let decoded =
-            tokio::task::spawn_blocking(move || crate::sound_decode::decoded(&address, &data_url))
-                .await;
+        let decoded = gromi_rt::task::spawn_blocking(move || {
+            crate::sound_decode::decoded(&address, &data_url)
+        })
+        .await;
         match decoded {
             Ok(Ok(pcm)) => {
                 voice.send(VoiceCmd::PlaySound { pcm });

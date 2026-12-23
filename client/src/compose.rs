@@ -615,10 +615,12 @@ pub(crate) fn queue_dm_image(
 
 /// A guild picture's bounded preview, made off the async threads.
 pub(crate) async fn image_preview(image: String) -> Option<String> {
-    tokio::task::spawn_blocking(move || crate::chat_image::preview_data_url(&image).ok().flatten())
-        .await
-        .ok()
-        .flatten()
+    gromi_rt::task::spawn_blocking(move || {
+        crate::chat_image::preview_data_url(&image).ok().flatten()
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// A guild picture as the server takes it: the preview first when it shows the

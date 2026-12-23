@@ -365,7 +365,7 @@ async fn download(
     #[cfg(target_os = "windows")]
     {
         let path = part.clone();
-        tokio::task::spawn_blocking(move || super::chat_tools::mark_download(&path))
+        gromi_rt::task::spawn_blocking(move || super::chat_tools::mark_download(&path))
             .await
             .map_err(io::Error::other)??;
     }

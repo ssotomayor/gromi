@@ -178,6 +178,15 @@ fn saved_dir() -> PathBuf {
     config_dir().join("emoji-saved")
 }
 
+#[cfg(not(target_family = "wasm"))]
+fn off_thread(work: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(work);
+}
+
+/// A page has nowhere to keep a blob yet (#746): what is saved lasts as long as the tab.
+#[cfg(target_family = "wasm")]
+fn off_thread(_work: impl FnOnce() + 'static) {}
+
 pub fn load_saved(image: &str) -> Option<String> {
     let name = safe_name(image)?;
     std::fs::read_to_string(saved_dir().join(name))
@@ -188,7 +197,7 @@ pub fn load_saved(image: &str) -> Option<String> {
 pub fn store_saved(image: &str, data_url: &str) {
     let Some(name) = safe_name(image) else { return };
     let (path, data) = (saved_dir().join(name), data_url.to_string());
-    std::thread::spawn(move || {
+    off_thread(move || {
         if let Some(dir) = path.parent()
             && std::fs::create_dir_all(dir).is_ok()
         {
@@ -200,7 +209,7 @@ pub fn store_saved(image: &str, data_url: &str) {
 pub fn remove_saved(image: &str) {
     let Some(name) = safe_name(image) else { return };
     let path = saved_dir().join(name);
-    std::thread::spawn(move || {
+    off_thread(move || {
         let _ = std::fs::remove_file(path);
     });
 }
