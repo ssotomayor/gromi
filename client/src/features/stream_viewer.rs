@@ -175,6 +175,8 @@ pub(super) fn use_popouts(mut state: Signal<AppState>) -> Popouts {
             )
             .with_close_behaviour(crate::platform::WindowCloseBehaviour::WindowCloses)
             .with_menu(None);
+        #[cfg(target_os = "linux")]
+        let cfg = cfg.with_on_webview(crate::linux_webview::configure);
         let pending = window.new_window(dom, cfg);
         let handle = handle_for_open.clone();
         spawn(async move {

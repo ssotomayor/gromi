@@ -813,16 +813,13 @@ fn font_face_css() -> String {
 
 pub(crate) fn desktop_config(language: crate::i18n::Language) -> crate::platform::Config {
     // Document styles are queued after DOM mutations; bootstrap CSS must precede the first frame.
-    let config = crate::platform::Config::new()
+    crate::platform::Config::new()
         .with_background_color((18, 17, 16, 255))
         .with_custom_head(format!(
             "<style>{TAILWIND_CSS}</style><style>{}</style><style>{BASE_CSS}</style>",
             font_face_css()
         ))
-        .with_custom_index(desktop_index(language));
-    #[cfg(target_os = "linux")]
-    let config = config.with_on_webview(crate::linux_webview::configure);
-    config
+        .with_custom_index(desktop_index(language))
 }
 
 fn desktop_index(language: crate::i18n::Language) -> String {

@@ -497,12 +497,13 @@ pub fn run() {
             window.with_decorations(false).with_undecorated_shadow(true)
         };
         let window = mac_window(window);
+        let config = app::desktop_config(settings::load_or_default().language.resolve())
+            .with_window(window)
+            .with_custom_event_handler(activity_window::on_event);
+        #[cfg(target_os = "linux")]
+        let config = config.with_on_webview(linux_webview::configure);
         LaunchBuilder::new()
-            .with_cfg(apply_menu(
-                app::desktop_config(settings::load_or_default().language.resolve())
-                    .with_window(window)
-                    .with_custom_event_handler(activity_window::on_event),
-            ))
+            .with_cfg(apply_menu(config))
             .launch(app::App);
     }
 }
