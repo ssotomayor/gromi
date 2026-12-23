@@ -42,6 +42,7 @@ pub mod discord_import;
 mod dismiss;
 #[cfg(feature = "ui")]
 pub mod dm_call;
+#[cfg_attr(target_family = "wasm", path = "../browser/dm_call_actor.rs")]
 pub(crate) mod dm_call_actor;
 pub(crate) mod dm_call_view;
 #[cfg(feature = "ui")]

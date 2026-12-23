@@ -16,26 +16,18 @@ use libwebrtc::{
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use uuid::Uuid;
 
-pub use super::dm_call_view::{CallView, Phase};
+pub(crate) use super::dm_call_view::guild_busy;
+pub use super::dm_call_view::{Action, CallView, Incoming, Phase};
 use crate::nostr::calls::{Body, EndReason, Signal as CallSignal};
 use crate::service_task::Task;
-use crate::state::{AppState, VoicePhase};
+use crate::state::AppState;
+#[cfg(test)]
+use crate::state::VoicePhase;
 use crate::store::{Store, prelude::*};
 use stage::{Effect, Event, Job, Next, Stage, Transition};
 
 #[path = "dm_call_stage.rs"]
 mod stage;
-
-pub enum Action {
-    Start(String),
-    Accept,
-    End,
-}
-
-pub struct Incoming {
-    pub author: String,
-    pub signal: CallSignal,
-}
 
 pub enum Command {
     Action(Action),
@@ -165,15 +157,6 @@ struct Actor {
     handoff: crate::voice_handoff::Bridge,
     session: Option<Session>,
     finished: HashMap<(String, Uuid), Instant>,
-}
-
-pub(crate) fn guild_busy(state: &AppState) -> bool {
-    state.server_voice_channel().is_some()
-        || state.voice.channel_id().is_some()
-        || matches!(
-            state.voice.phase(),
-            VoicePhase::Connecting | VoicePhase::Connected
-        )
 }
 
 impl Actor {
