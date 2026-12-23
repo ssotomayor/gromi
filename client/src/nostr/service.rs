@@ -30,7 +30,7 @@ use super::{event, metadata, nip02, nip17, nip51, nip59, profile, read_marks, xp
 use crate::identity::Identity;
 use crate::protocol::{Id, Message, User};
 use crate::service_task::spawn;
-use crate::state::{AppState, DmInfo};
+use crate::state::{AppState, DmInfo, PendingDmEdit};
 use crate::store::{Store, prelude::*};
 
 /// What the UI asks the service to do.
@@ -1860,6 +1860,125 @@ fn next_dm_edit_time(previous: Option<chrono::DateTime<chrono::Utc>>, clock: i64
     })
 }
 
+const MAX_PENDING_DM_CHANGES: usize = 512;
+
+enum DmArrival<'a> {
+    Original(&'a nip17::ChatMessage),
+    Edit(PendingDmEdit),
+    Delete(&'a str),
+}
+
+enum DmAction {
+    Keep,
+    Edit(PendingDmEdit),
+    Delete,
+}
+
+fn dm_transition(
+    s: &mut AppState,
+    (cid, mid): (Id, Id),
+    target: &str,
+    peer: &str,
+    our_pubkey: &str,
+    arrival: DmArrival<'_>,
+) -> DmAction {
+    let existing = || {
+        s.messages
+            .get(&cid)
+            .and_then(|rows| rows.iter().find(|row| row.id == mid))
+    };
+    let can_delete = |by: &str, author: &str, view_once: bool| {
+        by == author || (view_once && (by == our_pubkey || by == peer))
+    };
+    let action = match arrival {
+        DmArrival::Original(msg) => {
+            let mut deleted = false;
+            s.pending_dm_deletions.retain(|(id, by)| {
+                if id != target {
+                    return true;
+                }
+                deleted |= can_delete(by, &msg.author, msg.view_once);
+                false
+            });
+            let edit = s
+                .pending_dm_edits
+                .remove(&(msg.id.clone(), msg.author.clone()));
+            s.pending_dm_edits.retain(|(id, _), _| id != target);
+            if deleted {
+                DmAction::Delete
+            } else if let Some(edit) = edit.filter(|e| e.author == msg.author) {
+                DmAction::Edit(edit)
+            } else {
+                DmAction::Keep
+            }
+        }
+        DmArrival::Delete(by) => {
+            let Some(row) = existing() else {
+                if s.pending_dm_deletions.len() < MAX_PENDING_DM_CHANGES {
+                    s.pending_dm_deletions
+                        .insert((target.to_owned(), by.to_owned()));
+                }
+                return DmAction::Keep;
+            };
+            let view_once = s
+                .dm_images
+                .get(&mid)
+                .is_some_and(|image| image.descriptor.view_once);
+            if can_delete(by, &row.author.pubkey, view_once) {
+                DmAction::Delete
+            } else {
+                DmAction::Keep
+            }
+        }
+        DmArrival::Edit(edit) => {
+            let version = (edit.created_at, &edit.rumor_id);
+            let Some(row) = existing() else {
+                let key = (target.to_owned(), edit.author.clone());
+                let accept = match s.pending_dm_edits.get(&key) {
+                    Some(held) => (held.created_at, &held.rumor_id) < version,
+                    None => s.pending_dm_edits.len() < MAX_PENDING_DM_CHANGES,
+                };
+                if accept {
+                    s.pending_dm_edits.insert(key, edit);
+                }
+                return DmAction::Keep;
+            };
+            if edit.author != row.author.pubkey
+                || row.edited_at > chrono::DateTime::from_timestamp(edit.created_at, 0)
+                || s.dm_edit_versions
+                    .get(&mid)
+                    .is_some_and(|(at, id)| (*at, id) >= version)
+            {
+                return DmAction::Keep;
+            }
+            DmAction::Edit(edit)
+        }
+    };
+    if matches!(action, DmAction::Delete) {
+        s.dm_deleted_ids.insert(target.to_owned());
+    }
+    action
+}
+
+fn apply_dm_edit(s: &mut AppState, cid: Id, mid: Id, edit: PendingDmEdit) {
+    let edited_at = chrono::DateTime::from_timestamp(edit.created_at, 0);
+    s.dm_edit_versions
+        .insert(mid, (edit.created_at, edit.rumor_id));
+    s.apply_message_edit(cid, mid, edit.content, edited_at);
+    if edit.emoji.is_empty() {
+        s.dm_emoji.remove(&mid);
+    } else {
+        s.dm_emoji.insert(mid, edit.emoji);
+    }
+}
+
+fn persist_dm_deletion(settings: &mut Store<crate::settings::ClientSettings>, target: &str) {
+    let mut next = settings.peek().clone();
+    next.delete_dm_message(target);
+    settings.set(next.clone());
+    crate::settings::save(&next);
+}
+
 fn apply_dm_change(
     rumor: &super::event::Rumor,
     our_pubkey: &str,
@@ -1895,68 +2014,27 @@ fn apply_dm_change(
     if s.mutes.contains(peer) || s.dm_deleted_ids.contains(target) {
         return true;
     }
-    let existing = s
-        .messages
-        .get(&cid)
-        .and_then(|messages| messages.iter().find(|m| m.id == mid))
-        .map(|m| (m.author.pubkey.clone(), m.edited_at));
-    let key = (target.to_owned(), rumor.pubkey.clone());
-    if deletion {
-        if let Some((author, _)) = existing {
-            // The issuer is in this conversation, or the target would not be found in it.
-            let opened = s
-                .dm_images
-                .get(&mid)
-                .is_some_and(|image| image.descriptor.view_once);
-            if author != rumor.pubkey && !opened {
-                return true;
-            }
-            s.dm_deleted_ids.insert(target.to_owned());
+    let arrival = if deletion {
+        DmArrival::Delete(&rumor.pubkey)
+    } else {
+        if chrono::DateTime::from_timestamp(rumor.created_at, 0).is_none() {
+            return true;
+        }
+        DmArrival::Edit(PendingDmEdit {
+            author: rumor.pubkey.clone(),
+            rumor_id: rumor.id.clone(),
+            content: rumor.content.clone(),
+            created_at: rumor.created_at,
+            emoji: nip17::emoji_tags(rumor),
+        })
+    };
+    match dm_transition(&mut s, (cid, mid), target, peer, our_pubkey, arrival) {
+        DmAction::Keep => {}
+        DmAction::Edit(edit) => apply_dm_edit(&mut s, cid, mid, edit),
+        DmAction::Delete => {
             s.delete_message_locally(cid, mid);
             drop(s);
-            let mut next = settings.peek().clone();
-            next.delete_dm_message(target);
-            settings.set(next.clone());
-            crate::settings::save(&next);
-        } else if s.pending_dm_deletions.len() < 512 {
-            s.pending_dm_deletions.insert(key);
-        }
-    } else {
-        let Some(edited_at) = chrono::DateTime::from_timestamp(rumor.created_at, 0) else {
-            return true;
-        };
-        let emoji = nip17::emoji_tags(rumor);
-        if let Some((author, previous)) = existing {
-            let version = (rumor.created_at, rumor.id.clone());
-            if author != rumor.pubkey
-                || previous.is_some_and(|p| p > edited_at)
-                || s.dm_edit_versions
-                    .get(&mid)
-                    .is_some_and(|held| held >= &version)
-            {
-                return true;
-            }
-            s.dm_edit_versions.insert(mid, version);
-            s.apply_message_edit(cid, mid, rumor.content.clone(), Some(edited_at));
-            if emoji.is_empty() {
-                s.dm_emoji.remove(&mid);
-            } else {
-                s.dm_emoji.insert(mid, emoji);
-            }
-        } else if s.pending_dm_edits.get(&key).is_none_or(|p| {
-            (p.created_at, p.rumor_id.as_str()) < (rumor.created_at, rumor.id.as_str())
-        }) && (s.pending_dm_edits.contains_key(&key) || s.pending_dm_edits.len() < 512)
-        {
-            s.pending_dm_edits.insert(
-                key,
-                crate::state::PendingDmEdit {
-                    author: rumor.pubkey.clone(),
-                    rumor_id: rumor.id.clone(),
-                    content: rumor.content.clone(),
-                    created_at: rumor.created_at,
-                    emoji,
-                },
-            );
+            persist_dm_deletion(settings, target);
         }
     }
     true
@@ -2008,27 +2086,18 @@ fn insert_message_with_settings(
         return;
     }
 
-    let pending_key = (msg.id.clone(), msg.author.clone());
-    // A view-once picture is also deleted by whoever it was sent to, on opening it.
-    let opened = msg.view_once
-        && s.pending_dm_deletions
-            .iter()
-            .any(|(id, by)| id == &msg.id && (by == our_pubkey || by == &msg.peer));
-    let deleted = s.pending_dm_deletions.remove(&pending_key) || opened;
-    s.pending_dm_deletions.retain(|(id, _)| id != &msg.id);
-    let pending_edit = s
-        .pending_dm_edits
-        .remove(&pending_key)
-        .filter(|p| p.author == msg.author);
-    s.pending_dm_edits.retain(|(id, _), _| id != &msg.id);
-    if deleted {
-        s.dm_deleted_ids.insert(msg.id.clone());
+    let action = dm_transition(
+        &mut s,
+        (cid, mid),
+        &msg.id,
+        &msg.peer,
+        our_pubkey,
+        DmArrival::Original(msg),
+    );
+    if matches!(action, DmAction::Delete) {
         drop(s);
         if let Some(settings) = settings {
-            let mut next = settings.peek().clone();
-            next.delete_dm_message(&msg.id);
-            settings.set(next.clone());
-            crate::settings::save(&next);
+            persist_dm_deletion(settings, &msg.id);
         }
         return;
     }
@@ -2086,16 +2155,8 @@ fn insert_message_with_settings(
         s.dm_emoji.insert(mid, msg.emoji.clone());
     }
 
-    if let Some(pending) = pending_edit {
-        let edited_at = chrono::DateTime::from_timestamp(pending.created_at, 0);
-        s.dm_edit_versions
-            .insert(mid, (pending.created_at, pending.rumor_id));
-        s.apply_message_edit(cid, mid, pending.content, edited_at);
-        if pending.emoji.is_empty() {
-            s.dm_emoji.remove(&mid);
-        } else {
-            s.dm_emoji.insert(mid, pending.emoji);
-        }
+    if let DmAction::Edit(edit) = action {
+        apply_dm_edit(&mut s, cid, mid, edit);
     }
     super::replies::resolve_waiting(&mut s, cid, mid);
 
@@ -2825,6 +2886,77 @@ mod tests {
     }
 
     #[test]
+    fn dm_replay_order_preserves_edits_and_durable_deletions() {
+        let (me, peer) = (key('a'), key('b'));
+        let original = nip17::chat_rumor(&peer, &me, "original", None, &[], 100);
+        let message = nip17::open_rumor(&me, &original).unwrap();
+        let edit = nip17::chat_edit_rumor(&peer, &me, &original.id, "edited", &[], 200);
+        let delete = nip17::chat_deletion_rumor(&peer, &me, &original.id, 200);
+        let forged = nip17::chat_edit_rumor(&me, &peer, &original.id, "forged", &[], 300);
+        let refused = nip17::chat_deletion_rumor(&me, &peer, &original.id, 300);
+        for (order, expected) in [
+            ("original edit delete", None),
+            ("original delete edit", None),
+            ("edit original delete", None),
+            ("edit delete original", None),
+            ("delete original edit", None),
+            ("delete edit original", None),
+            ("edit edit delete original original delete", None),
+            ("original edit original edit", Some("edited")),
+            ("edit edit original original", Some("edited")),
+            ("forge retract original forge retract", Some("original")),
+            ("edit forge retract original forge retract", Some("edited")),
+        ] {
+            in_scope(|| {
+                crate::identity::test_config_dir();
+                let mut state = Signal::new(AppState::empty());
+                let mut settings = Signal::new(crate::settings::ClientSettings::default());
+                for step in order.split_whitespace() {
+                    let change = match step {
+                        "original" => {
+                            insert_message_with_settings(
+                                &message,
+                                &me,
+                                &mut state,
+                                Some(&mut settings),
+                                Source::Relay,
+                                false,
+                            );
+                            continue;
+                        }
+                        "edit" => &edit,
+                        "delete" => &delete,
+                        "forge" => &forged,
+                        "retract" => &refused,
+                        _ => unreachable!(),
+                    };
+                    assert!(apply_dm_change(change, &me, &mut state, &mut settings));
+                }
+                let s = state.peek();
+                let rows = s
+                    .messages
+                    .get(&conversation_id(&peer))
+                    .into_iter()
+                    .flatten();
+                let texts: Vec<_> = rows.map(|row| row.content.as_str()).collect();
+                assert_eq!(texts, expected.as_slice(), "{order}");
+                assert_eq!(
+                    s.dm_deleted_ids.contains(&original.id),
+                    expected.is_none(),
+                    "{order}"
+                );
+                let saved = crate::settings::load_or_default();
+                let tombstone = expected.is_none().then(|| original.id.clone());
+                assert_eq!(saved.dm_deleted_ids, tombstone.as_slice(), "{order}");
+                assert!(
+                    s.pending_dm_edits.is_empty() && s.pending_dm_deletions.is_empty(),
+                    "{order}"
+                );
+            });
+        }
+    }
+
+    #[test]
     fn same_second_edits_converge_across_accounts_and_replay_orders() {
         let (author, peer) = (key('a'), key('b'));
         let original = nip17::chat_rumor(&author, &peer, "original", None, &[], 100);
@@ -2928,6 +3060,31 @@ mod tests {
                     .all(|edit| edit.content == "new")
             );
             assert!(s.dm_deleted_ids.is_empty());
+        });
+    }
+
+    #[test]
+    fn a_full_pending_queue_still_accepts_newer_versions_of_held_edits() {
+        in_scope(|| {
+            let (me, peer) = (key('a'), key('b'));
+            let mut state = Signal::new(AppState::empty());
+            let mut settings = Signal::new(crate::settings::ClientSettings::default());
+            for index in 0..512 {
+                let target = format!("{index:064x}");
+                let edit = nip17::chat_edit_rumor(&peer, &me, &target, "first", &[], 100);
+                apply_dm_change(&edit, &me, &mut state, &mut settings);
+            }
+            for (index, at, expected) in
+                [(0, 200, Some(200)), (0, 150, Some(200)), (512, 300, None)]
+            {
+                let target = format!("{index:064x}");
+                let edit = nip17::chat_edit_rumor(&peer, &me, &target, "next", &[], at);
+                apply_dm_change(&edit, &me, &mut state, &mut settings);
+                let s = state.peek();
+                let held = s.pending_dm_edits.get(&(target, peer.clone()));
+                assert_eq!(held.map(|edit| edit.created_at), expected);
+                assert_eq!(s.pending_dm_edits.len(), 512);
+            }
         });
     }
 
