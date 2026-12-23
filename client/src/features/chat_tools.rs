@@ -554,6 +554,14 @@ pub(super) fn attachment_size(bytes: u64) -> String {
     }
 }
 
+/// The browser saves it where its own settings say; `path` is only the name.
+#[cfg(target_family = "wasm")]
+pub(super) fn save_download(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    crate::file_dialog::download(path, bytes);
+    Ok(())
+}
+
+#[cfg(not(target_family = "wasm"))]
 pub(super) fn save_download(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     mark_download(path).map_err(|e| format!("Couldn't mark this download as untrusted: {e}"))?;
@@ -579,6 +587,9 @@ fn download_folder(path: &std::path::Path) -> Result<std::path::PathBuf, String>
 }
 
 fn open_download_folder(path: &std::path::Path) -> Result<(), String> {
+    if cfg!(target_family = "wasm") {
+        return Ok(());
+    }
     open_folder(&download_folder(path)?)
 }
 

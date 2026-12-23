@@ -485,7 +485,7 @@ pub(crate) fn read_file(
     use base64::Engine as _;
     use std::io::Read;
     let mut bytes = Vec::new();
-    std::fs::File::open(path)
+    gromi_rt::fs::File::open(path)
         .map_err(|e| e.to_string())?
         .take(max_bytes.saturating_add(1) as u64)
         .read_to_end(&mut bytes)

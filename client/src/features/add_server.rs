@@ -317,16 +317,18 @@ fn RouteRows(listed_now: usize) -> Element {
             }
             span { class: "dxf-route-end dxf-ico", dangerous_inner_html: icons::CHEVRON_RIGHT }
         }
-        button {
-            r#type: "button",
-            class: "dxf-route",
-            onclick: move |_| add.show(AddView::Host),
-            span { class: "dxf-route-icon", dangerous_inner_html: icons::SERVER }
-            span { class: "dxf-grow",
-                span { class: "dxf-route-title", {crate::i18n::text("Host your own", &[])} }
-                span { class: "dxf-route-sub", {crate::i18n::text("On this computer, or an always-on machine", &[])} }
+        if cfg!(not(target_family = "wasm")) {
+            button {
+                r#type: "button",
+                class: "dxf-route",
+                onclick: move |_| add.show(AddView::Host),
+                span { class: "dxf-route-icon", dangerous_inner_html: icons::SERVER }
+                span { class: "dxf-grow",
+                    span { class: "dxf-route-title", {crate::i18n::text("Host your own", &[])} }
+                    span { class: "dxf-route-sub", {crate::i18n::text("On this computer, or an always-on machine", &[])} }
+                }
+                span { class: "dxf-route-end dxf-ico", dangerous_inner_html: icons::CHEVRON_RIGHT }
             }
-            span { class: "dxf-route-end dxf-ico", dangerous_inner_html: icons::CHEVRON_RIGHT }
         }
     }
 }

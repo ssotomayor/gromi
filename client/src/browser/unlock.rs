@@ -40,9 +40,9 @@ pub fn Unlock(on_open: EventHandler<Option<Identity>>) -> Element {
         )
     };
     rsx! {
-        div { class: "h-full w-full flex items-center justify-center bg-[var(--bg)] px-6",
+        div { class: "h-full w-full flex items-center justify-center bg-[var(--bg)] px-8",
             form {
-                class: "w-full max-w-sm space-y-4",
+                class: "w-full max-w-md space-y-4",
                 onsubmit: move |event: FormEvent| {
                     event.prevent_default();
                     if busy() {

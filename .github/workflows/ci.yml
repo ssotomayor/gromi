@@ -101,7 +101,7 @@ jobs:
           fi
           if [ "$lock" != "$DIOXUS_CLI_VERSION" ]; then
             echo "DIOXUS_CLI_VERSION is $DIOXUS_CLI_VERSION but Cargo.lock resolves dioxus $lock."
-            echo "Bump the pin in ci.yml AND linux-client.yml, and the literal in windows-release.yml."
+            echo "Bump the pin in ci.yml, linux-client.yml AND web-client.yml, and the literal in windows-release.yml."
             exit 1
           fi
           echo "dx pin and Cargo.lock agree at $lock"

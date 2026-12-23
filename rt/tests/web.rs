@@ -118,6 +118,34 @@ async fn a_refused_connection_is_an_error() {
 }
 
 #[wasm_bindgen_test]
+async fn a_held_file_is_read_by_path_until_it_is_released() {
+    use gromi_rt::fs;
+    use std::io::{ErrorKind, Read};
+    use std::path::Path;
+
+    let path = Path::new("/gromi-picked/1/photo.png");
+    assert_eq!(
+        fs::File::open(path).err().map(|e| e.kind()),
+        Some(ErrorKind::NotFound)
+    );
+    fs::hold(path, vec![7u8; 1000]);
+
+    let file = fs::File::open(path).unwrap();
+    let metadata = file.metadata().unwrap();
+    assert!(metadata.is_file() && metadata.len() == 1000);
+    let mut some = Vec::new();
+    file.take(11).read_to_end(&mut some).unwrap();
+    assert_eq!(some, [7u8; 11]);
+    assert_eq!(fs::read(path).unwrap().len(), 1000);
+    assert_eq!(gromi_rt::async_fs::read(path).await.unwrap().len(), 1000);
+    assert!(!fs::exists(path), "held, not stored");
+
+    fs::release(path);
+    assert!(fs::File::open(path).is_err() && fs::read(path).is_err());
+    assert!(gromi_rt::async_fs::read(path).await.is_err());
+}
+
+#[wasm_bindgen_test]
 fn a_file_is_a_page_storage_entry_under_its_path() {
     use gromi_rt::fs;
     use std::io::ErrorKind;
@@ -154,10 +182,10 @@ fn a_file_is_a_page_storage_entry_under_its_path() {
         ErrorKind::InvalidData
     );
 
-    assert_eq!(fs::read_dir(dir).unwrap(), [settings.clone()]);
+    assert_eq!(fs::read_dir(dir).unwrap(), std::slice::from_ref(&settings));
     assert_eq!(
         fs::read_dir(dir.join("bookmarks")).unwrap(),
-        [sealed.clone()]
+        std::slice::from_ref(&sealed)
     );
     assert!(fs::read_dir(dir.join("never")).unwrap().is_empty());
 

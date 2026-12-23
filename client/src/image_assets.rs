@@ -298,12 +298,12 @@ fn gif_still(bytes: &[u8]) -> Option<Vec<u8>> {
 
 pub(crate) fn use_image_assets() {
     use_image_density();
-    let assets = use_hook(|| dioxus::core::provide_root_context(Assets::default()));
+    // A page has no scheme of its own to serve `/image-data/` from, so with no
+    // registry `source` hands `<img>` the data URL itself.
     #[cfg(not(target_family = "wasm"))]
-    use_asset_server(assets);
-    // A page has no scheme of its own to serve `/image-data/` from (#731).
-    #[cfg(target_family = "wasm")]
-    let _ = assets;
+    use_asset_server(use_hook(|| {
+        dioxus::core::provide_root_context(Assets::default())
+    }));
 }
 
 #[cfg(not(target_family = "wasm"))]

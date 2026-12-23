@@ -1,5 +1,5 @@
-//! Blob files, awaited. Natively tokio's. A page has no blob store yet (#731),
-//! so there nothing is ever found and a caller fetches again.
+//! Blob files, awaited. Natively tokio's. A page has no blob store yet (#746), so
+//! there only a file it was handed (`fs::hold`) is found, and a caller fetches the rest again.
 
 #[cfg(not(target_family = "wasm"))]
 pub use tokio::fs::{create_dir_all, metadata, read};
@@ -42,8 +42,10 @@ mod web {
         Err(missing())
     }
 
-    pub async fn read(_path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
-        Err(missing())
+    pub async fn read(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
+        crate::fs::held(path.as_ref())
+            .map(|bytes| bytes.to_vec())
+            .ok_or_else(missing)
     }
 
     pub async fn create_dir_all(_path: impl AsRef<Path>) -> io::Result<()> {

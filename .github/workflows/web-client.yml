@@ -1,0 +1,81 @@
+name: Web client
+
+# Opt-in, like the Linux client's: run it by hand on any branch, or label a pull
+# request `web`. Two release-sized client builds are too much for every push (#731).
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled, opened, synchronize, reopened]
+
+concurrency:
+  group: web-client-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  DIOXUS_CLI_VERSION: "0.7.10"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  smoke:
+    name: web client runs (jsdom · gateway · relay)
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'web')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: web
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: cargo-bins/cargo-binstall@main
+      - name: wasm-bindgen CLI, at Cargo.lock's version
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/[",]/,""); print $3; exit}' Cargo.lock)
+          cargo binstall "wasm-bindgen-cli@$version" --no-confirm --locked
+      - name: Sign in, send a message, send a DM
+        run: scripts/test-web-smoke.sh
+
+  bundle:
+    name: web bundle (release)
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'web')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: cargo-bins/cargo-binstall@main
+      - name: Install Dioxus CLI
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cargo binstall dioxus-cli@${{ env.DIOXUS_CLI_VERSION }} --no-confirm --force --locked
+          dx --version
+      - name: Bundle the web client
+        working-directory: client
+        run: dx bundle --web --release --no-default-features --features web
+      - name: Collect the page
+        run: |
+          found=$(find target/dx -type d -name public -path '*web*')
+          test "$(printf '%s\n' "$found" | grep -c .)" -eq 1 || { echo "expected one web folder, found: $found"; exit 1; }
+          test -f "$found/index.html"
+          du -sh "$found"
+          find "$found" -type f -printf '%s %P\n' | sort -rn | head -20
+          tar -C "$found" -czf Gromi-web.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Gromi-web
+          path: Gromi-web.tar.gz
+          if-no-files-found: error
+          retention-days: 7

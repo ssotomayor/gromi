@@ -19,6 +19,8 @@ for (const [input, builds, images] of [
   ['rt/src/time.rs', ['android', 'windows', 'macos', 'server'], ['server', 'push-relay']],
   ['site/components/Downloads.tsx', [], []],
   ['.github/workflows/linux-client.yml', [], []],
+  ['.github/workflows/web-client.yml', [], []],
+  ['scripts/test-web-smoke/page.mjs', [], []],
   ['docs/MAP.md', [], []],
   ['scripts/test-chat-scroll.cjs', [], []],
   ['client/tests/fixtures/optimized-profile.gif', [], []],

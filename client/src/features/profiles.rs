@@ -110,7 +110,7 @@ pub(crate) fn image_mime(reported: Option<String>) -> String {
 
 fn read_profile_image(path: &std::path::Path, limit: usize) -> Result<String, String> {
     use std::io::Read;
-    let file = std::fs::File::open(path).map_err(|_| "Couldn't read that file.")?;
+    let file = gromi_rt::fs::File::open(path).map_err(|_| "Couldn't read that file.")?;
     let size = file
         .metadata()
         .map_err(|_| "Couldn't read that file.")?
