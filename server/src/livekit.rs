@@ -120,6 +120,8 @@ pub struct LiveKitConfig {
     pub lan_host: Option<String>,
     pub public_host: Option<String>,
     pub alternate_hosts: Vec<std::net::IpAddr>,
+    /// Sent after `explicit_url`: a desktop built without TLS cannot dial a `wss://` one.
+    pub explicit_fallbacks: Vec<String>,
     pub fallback: Option<std::sync::Arc<VoiceFallback>>,
     pub api_key: String,
     pub api_secret: String,
@@ -211,6 +213,7 @@ impl LiveKitConfig {
             lan_host: None,
             public_host: None,
             alternate_hosts: Vec::new(),
+            explicit_fallbacks: Vec::new(),
             fallback: None,
             ice_servers: shared_ice_servers(ice_servers),
             local_sfu: LocalSfu::default(),
@@ -277,7 +280,16 @@ impl LiveKitConfig {
         client_host: Option<&str>,
         peer: Option<std::net::IpAddr>,
     ) -> Vec<String> {
-        if self.alternate_hosts.is_empty() || self.explicit_url.is_some() {
+        if let Some(url) = &self.explicit_url {
+            let mut urls = vec![url.clone()];
+            for fallback in &self.explicit_fallbacks {
+                if !urls.contains(fallback) {
+                    urls.push(fallback.clone());
+                }
+            }
+            return urls;
+        }
+        if self.alternate_hosts.is_empty() {
             return vec![self.url_for_client(client_host, peer)];
         }
         let mut hosts = Vec::new();
@@ -442,6 +454,7 @@ impl LiveKitConfig {
             cfg.explicit_url = Some(fallback.url.clone());
             cfg.minter = Some(fallback.minter.clone());
             cfg.alternate_hosts.clear();
+            cfg.explicit_fallbacks.clear();
         }
         (cfg, placement.route_revision())
     }
@@ -627,6 +640,7 @@ mod tests {
                 "203.0.113.5".parse().unwrap(),
                 "2800:810::123".parse().unwrap(),
             ],
+            explicit_fallbacks: Vec::new(),
             fallback: Some(std::sync::Arc::new(VoiceFallback::new(
                 "wss://last-option".into(),
                 std::sync::Arc::new(FakeMinter),
@@ -676,9 +690,37 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_configured_sfu_is_followed_by_its_fallbacks_in_order() {
+        let cfg = LiveKitConfig {
+            explicit_url: Some("wss://voice.example".into()),
+            explicit_fallbacks: vec![
+                "ws://203.0.113.5:7880".into(),
+                "wss://voice.example".into(),
+                "ws://[2800:810::123]:7880".into(),
+            ],
+            fallback: None,
+            ..direct_routes()
+        };
+        let peer = Some("198.51.100.9".parse().unwrap());
+        assert_eq!(
+            cfg.urls_for_client(Some("app.example"), peer),
+            [
+                "wss://voice.example",
+                "ws://203.0.113.5:7880",
+                "ws://[2800:810::123]:7880"
+            ]
+        );
+        assert_eq!(cfg.url_for_client(None, peer), "wss://voice.example");
+    }
+
     #[tokio::test]
     async fn failover_changes_urls_and_signing_together_for_all_config_clones() {
-        let cfg = direct_routes();
+        // A fallback beside the shared SFU would split its rooms across two SFUs.
+        let cfg = LiveKitConfig {
+            explicit_fallbacks: vec!["ws://203.0.113.5:7880".into()],
+            ..direct_routes()
+        };
         let other = cfg.clone();
         let (before, revision) = cfg.route();
         assert_eq!(revision, 0);
@@ -771,6 +813,7 @@ mod tests {
             lan_host: None,
             public_host: None,
             alternate_hosts: Vec::new(),
+            explicit_fallbacks: Vec::new(),
             fallback: None,
             local_sfu: Default::default(),
         };
@@ -827,6 +870,7 @@ mod tests {
             lan_host: None,
             public_host: None,
             alternate_hosts: Vec::new(),
+            explicit_fallbacks: Vec::new(),
             fallback: None,
             local_sfu: Default::default(),
         };
@@ -848,6 +892,7 @@ mod tests {
             lan_host: None,
             public_host: None,
             alternate_hosts: Vec::new(),
+            explicit_fallbacks: Vec::new(),
             fallback: None,
             local_sfu: Default::default(),
         };
@@ -870,6 +915,7 @@ mod tests {
             lan_host: Some("192.168.0.61".into()),
             public_host: None,
             alternate_hosts: Vec::new(),
+            explicit_fallbacks: Vec::new(),
             fallback: None,
             local_sfu: Default::default(),
         };
@@ -894,6 +940,7 @@ mod tests {
             lan_host: Some("192.168.0.61".into()),
             public_host: Some("203.0.113.5".into()),
             alternate_hosts: Vec::new(),
+            explicit_fallbacks: Vec::new(),
             fallback: None,
             local_sfu: Default::default(),
         };
@@ -919,6 +966,7 @@ mod tests {
             lan_host: Some("192.168.0.61".into()),
             public_host: Some("203.0.113.5".into()),
             alternate_hosts: Vec::new(),
+            explicit_fallbacks: Vec::new(),
             fallback: None,
             local_sfu: Default::default(),
         };

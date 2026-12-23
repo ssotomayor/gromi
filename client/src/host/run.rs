@@ -490,6 +490,7 @@ pub async fn start_self_host(
         lan_host: local_ip_address::local_ip().ok().map(|ip| ip.to_string()),
         public_host: advertise_ip.map(|ip| ip.to_string()),
         alternate_hosts: voice_hosts,
+        explicit_fallbacks: Vec::new(),
         ice_servers: ice_servers.clone(),
         local_sfu: gromi_server::livekit::LocalSfu::new(voice_bundled),
     };

@@ -61,6 +61,10 @@ pub struct ServerOptions {
     #[arg(long, env = "LIVEKIT_URL")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub livekit_url: Option<String>,
+    /// Tried after livekit_url, in order, by clients that cannot dial it (a build without TLS for wss://)
+    #[arg(long, env = "LIVEKIT_FALLBACK_URLS", value_delimiter = ',')]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub livekit_fallback_urls: Option<Vec<String>>,
     /// With the secret, overrides <data dir>/livekit-keys; must match an external SFU
     #[arg(long, env = "LIVEKIT_API_KEY")]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -146,6 +150,7 @@ impl ServerOptions {
             media_max_bytes: self.media_max_bytes.or(file.media_max_bytes),
             ice_servers: self.ice_servers.or(file.ice_servers),
             livekit_url: self.livekit_url.or(file.livekit_url),
+            livekit_fallback_urls: self.livekit_fallback_urls.or(file.livekit_fallback_urls),
             livekit_api_key: self.livekit_api_key.or(file.livekit_api_key),
             livekit_api_secret: self.livekit_api_secret.or(file.livekit_api_secret),
             livekit_autospawn: self.livekit_autospawn.or(file.livekit_autospawn),

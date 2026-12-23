@@ -21,6 +21,7 @@ fn local_with_fallback() -> LiveKitConfig {
             "203.0.113.5".parse().unwrap(),
             "2800:810::123".parse().unwrap(),
         ],
+        explicit_fallbacks: Vec::new(),
         fallback: Some(Arc::new(gromi_server::livekit::VoiceFallback::new(
             "wss://last-option".into(),
             Arc::new(ScriptedMinter {
@@ -291,6 +292,7 @@ fn local_signing() -> LiveKitConfig {
         lan_host: None,
         public_host: None,
         alternate_hosts: Vec::new(),
+        explicit_fallbacks: Vec::new(),
         fallback: None,
         api_key: API_KEY.into(),
         api_secret: API_SECRET.into(),
