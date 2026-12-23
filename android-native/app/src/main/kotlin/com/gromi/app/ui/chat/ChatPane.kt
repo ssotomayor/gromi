@@ -249,7 +249,7 @@ private fun Conversation(window: ChatWindow, vm: ChatViewModel, nav: ChatNav, mo
                             modifier = Modifier.align(Alignment.BottomCenter),
                         )
                     }
-                    ComposerPanelHost(window, vm, recent, unicode, saving) {
+                    ComposerPanelHost(window, vm, recent, unicode, saving, nav.place.orEmpty()) {
                         vm.showPanel(null)
                         tools.openPoll(window.channelId)
                     }
@@ -413,6 +413,7 @@ private fun BoxScope.ComposerPanelHost(
     recent: List<String>,
     unicode: List<UnicodeEmoji>,
     saving: EmojiSaving,
+    guildName: String,
     onPoll: () -> Unit,
 ) {
     val panel = vm.panel ?: return
@@ -437,13 +438,13 @@ private fun BoxScope.ComposerPanelHost(
         ComposerPanel.Stickers -> if (window.stickers) {
             StickerPicker(
                 shelf,
-                vm.stickerDraft,
+                guildName,
+                vm.madeSticker,
                 StickerActions(
                     onSend = { vm.sendSticker(window.channelId, it) },
-                    onDelete = vm::deleteSticker,
-                    onPickImage = vm::pickStickerImage,
-                    onName = vm::nameSticker,
-                    onCreate = vm::createSticker,
+                    onCopyName = { vm.copyStickerName(it) },
+                    onDelete = vm::askDeleteSticker,
+                    onNew = vm::openNewSticker,
                 ),
                 onClose = close,
                 modifier = right,

@@ -205,6 +205,7 @@ fun stickerShelf(s: FfiStickerShelf) = StickerShelf(
     stickers = s.stickers.map { Sticker(it.id, it.shortcode, it.media) },
     canManage = s.canManage,
     maxBytes = s.maxBytes.toLong(),
+    loaded = s.loaded,
 )
 
 fun attachmentDraft(d: FfiAttachmentDraft) = AttachmentDraft(d.path, d.name, d.bytes.toLong(), d.image)

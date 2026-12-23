@@ -803,6 +803,8 @@ pub struct StickerShelf {
     pub stickers: Vec<Sticker>,
     pub can_manage: bool,
     pub max_bytes: u64,
+    /// The guild has answered, so no stickers means it has none.
+    pub loaded: bool,
 }
 
 /// A picked or pasted file the core read and holds until it is sent or replaced.
@@ -2029,6 +2031,7 @@ pub(crate) fn sticker_shelf(s: &AppState) -> StickerShelf {
             stickers: Vec::new(),
             can_manage: false,
             max_bytes: s.file_policy().max_sticker_bytes,
+            loaded: false,
         };
     };
     StickerShelf {
@@ -2048,6 +2051,7 @@ pub(crate) fn sticker_shelf(s: &AppState) -> StickerShelf {
             .unwrap_or_default(),
         can_manage: s.can(gid, crate::protocol::Permission::ManageEmojis),
         max_bytes: s.file_policy().max_sticker_bytes,
+        loaded: s.guild_stickers.contains_key(&gid),
     }
 }
 
@@ -2969,6 +2973,7 @@ mod tests {
         let gid = Id::new_v4();
         s.guilds.push(guild_json(gid, "me", serde_json::json!({})));
         s.selected_guild = Some(gid);
+        assert!(!sticker_shelf(&s).loaded);
         s.guild_stickers.insert(
             gid,
             vec![crate::protocol::GuildEmoji {
@@ -2982,7 +2987,7 @@ mod tests {
         );
         let shelf = sticker_shelf(&s);
         assert_eq!(shelf.guild_id, Some(gid.to_string()));
-        assert!(shelf.can_manage);
+        assert!(shelf.can_manage && shelf.loaded);
         assert_eq!(shelf.stickers[0].media, "media:cd.webp");
         assert_eq!(
             shelf.max_bytes,

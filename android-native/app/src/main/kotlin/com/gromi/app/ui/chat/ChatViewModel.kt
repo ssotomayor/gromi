@@ -23,13 +23,18 @@ import com.gromi.app.model.MessageRow
 import com.gromi.app.model.Sticker
 import com.gromi.app.model.StickerShelf
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** `state::ReplyDraft`: the name is a fallback, resolved again from the window while the row is held (trap 8). */
 data class ReplyDraft(
@@ -97,10 +102,20 @@ class ChatViewModel(
         private set
     private var attachJob: Job? = null
 
-    var stickerDraft by mutableStateOf(StickerDraft(saved.get<String>(STICKER_NAME) ?: "", saved.get<String>(STICKER_PATH)))
+    /** The New sticker sheet; null while it is closed. */
+    var newSticker by mutableStateOf(restoreSticker())
+        private set
+    private var stickerJob: Job? = null
+
+    /** The name of the sticker just made, which the picker opens on. */
+    var madeSticker by mutableStateOf<String?>(null)
         private set
 
-    /** A picked picture in the crop editor; the copy goes once the editor answers. */
+    /** The sticker whose delete is being asked about. */
+    var deletingSticker by mutableStateOf<Sticker?>(null)
+        private set
+
+    /** A picked picture in the crop editor, or the sheet's own being cropped again. */
     var stickerCrop by mutableStateOf(restoreCrop())
         private set
 
@@ -187,6 +202,7 @@ class ChatViewModel(
     fun showPanel(next: ComposerPanel?) {
         panel = next
         saved[PANEL] = next?.name
+        madeSticker = null
         if (next == ComposerPanel.Stickers) core.refreshStickers()
     }
 
@@ -225,11 +241,38 @@ class ChatViewModel(
         showPanel(null)
     }
 
+    fun askDeleteSticker(sticker: Sticker?) {
+        deletingSticker = sticker
+    }
+
     fun deleteSticker(sticker: Sticker) {
+        deletingSticker = null
         stickers.value.guildId?.let { core.deleteSticker(it, sticker.id) }
     }
 
-    fun nameSticker(name: String) = storeSticker(stickerDraft.copy(name = name))
+    /** `:name:`, as the desktop's Copy name. */
+    fun copyStickerName(sticker: Sticker) = platform.copyText(":${sticker.shortcode}:")
+
+    fun openNewSticker() {
+        val guildId = stickers.value.guildId ?: return
+        showPanel(null)
+        storeSticker(StickerDraft(guildId))
+    }
+
+    fun closeNewSticker() {
+        stickerJob?.cancel()
+        leaveNewSticker(made = null)
+    }
+
+    /** Back to the picker that opened it, as `NewStickerDialog` does. */
+    private fun leaveNewSticker(made: String?) {
+        newSticker?.let { setOfNotNull(it.path, it.source).forEach(::discardCopy) }
+        storeSticker(null)
+        showPanel(ComposerPanel.Stickers)
+        madeSticker = made
+    }
+
+    fun nameSticker(name: String) = changeSticker { it.copy(name = name, refused = null) }
 
     /** `STORED_IMAGE_EXTENSIONS`, then the crop editor, which checks the input limit as it decodes. */
     fun pickStickerImage() {
@@ -237,38 +280,45 @@ class ChatViewModel(
             val path = runCatching { platform.pickDocument(STORED_IMAGE_EXTENSIONS) }
                 .getOrElse { error ->
                     if (error is CancellationException) throw error
-                    storeSticker(stickerDraft.copy(error = error.message))
+                    changeSticker { it.copy(unreadable = error.message) }
                     return@launch
                 } ?: return@launch
+            if (newSticker == null) {
+                discardCopy(path)
+                return@launch
+            }
             val bytes = withContext(Dispatchers.IO) { File(path).length() }
-            stickerCrop?.let { discardCopy(it.path) }
+            changeSticker { it.copy(unreadable = null) }
+            stickerCropCancelled()
             storeCrop(StickerCrop(path, bytes, stickers.value.maxBytes))
         }
     }
 
-    /** `on_apply`: a crop still over the guild's limit is refused, saying the limit. */
-    fun stickerCropped(image: CroppedImage) {
-        val crop = stickerCrop ?: return
-        discardCopy(crop.path)
-        storeCrop(null)
-        stickerDraft.path?.let(::discardCopy)
-        if (image.bytes > crop.limit) {
-            storeSticker(stickerDraft.copy(path = null, error = OVER_STICKER_LIMIT.replace("{0}", (crop.limit / 1000).toString())))
-        } else {
-            storeSticker(stickerDraft.copy(path = image.path, error = null))
-        }
+    /** Crop, on a picture already placed: the editor starts from the whole of it again. */
+    fun recropSticker() {
+        val draft = newSticker ?: return
+        val source = draft.source ?: return
+        storeCrop(StickerCrop(source, draft.sourceBytes, stickers.value.maxBytes))
     }
+
+    /** `on_apply`: a crop still over the limit is kept, and the sheet says by how much. */
+    fun stickerCropped(image: CroppedImage) = placeSticker(image.path, image.bytes)
 
     /** `on_original`: the picture already fits, so the picked copy itself is the sticker. */
     fun stickerOriginal() {
+        stickerCrop?.let { placeSticker(it.path, it.bytes) }
+    }
+
+    private fun placeSticker(path: String, bytes: Long) {
         val crop = stickerCrop ?: return
         storeCrop(null)
-        stickerDraft.path?.let(::discardCopy)
-        storeSticker(stickerDraft.copy(path = crop.path, error = null))
+        newSticker?.source?.takeIf { it != crop.path }?.let(::discardCopy)
+        changeSticker { it.copy(path = path, bytes = bytes, source = crop.path, sourceBytes = crop.bytes, refused = null) }
     }
 
     fun stickerCropCancelled() {
-        stickerCrop?.let { discardCopy(it.path) }
+        // Crop opens on the sheet's own source, which Cancel must leave for the next Crop.
+        stickerCrop?.path?.takeIf { it != newSticker?.source }?.let(::discardCopy)
         storeCrop(null)
     }
 
@@ -282,24 +332,56 @@ class ChatViewModel(
         return StickerCrop(fields[0], fields[1].toLongOrNull() ?: return null, fields[2].toLongOrNull() ?: return null)
     }
 
+    /** The core only sends it: the sheet waits for the guild's stickers to hold it, or for the refusal. */
     fun createSticker() {
-        val draft = stickerDraft
+        val draft = newSticker ?: return
         val path = draft.path ?: return
-        val guildId = stickers.value.guildId ?: return
-        viewModelScope.launch {
-            core.createSticker(guildId, draft.name, path)
-                .onSuccess {
-                    discardCopy(path)
-                    storeSticker(StickerDraft())
+        if (draft.adding || draft.name.isBlank()) return
+        val code = draft.name.trim().lowercase(Locale.ROOT)
+        val taken = stickers.value.stickers.any { it.shortcode == code }
+        val before = core.errorToast.value
+        storeSticker(draft.copy(adding = true, refused = null))
+        stickerJob = viewModelScope.launch {
+            val failed = core.createSticker(draft.guildId, draft.name, path).exceptionOrNull()
+            if (failed != null) {
+                changeSticker { it.copy(adding = false, refused = failed.message ?: failed.toString()) }
+                return@launch
+            }
+            val answer = withTimeoutOrNull(STICKER_PATIENCE_MILLIS) {
+                combine(stickers, core.errorToast) { shelf, error -> stickerAnswer(shelf, code, taken, error, before) }.filterNotNull().first()
+            }
+            when (answer) {
+                StickerAnswer.Made -> leaveNewSticker(made = code)
+                is StickerAnswer.Refused -> {
+                    core.dismissToast()
+                    changeSticker { it.copy(adding = false, refused = answer.why) }
                 }
-                .onFailure { storeSticker(stickerDraft.copy(error = it.message ?: it.toString())) }
+                null -> changeSticker { it.copy(adding = false, refused = NO_ANSWER) }
+            }
         }
     }
 
-    private fun storeSticker(next: StickerDraft) {
-        stickerDraft = next
-        saved[STICKER_NAME] = next.name
-        saved[STICKER_PATH] = next.path
+    private fun changeSticker(change: (StickerDraft) -> StickerDraft) {
+        newSticker?.let { storeSticker(change(it)) }
+    }
+
+    private fun storeSticker(next: StickerDraft?) {
+        newSticker = next
+        saved[STICKER] = next?.let {
+            arrayListOf(it.guildId, it.name, it.path.orEmpty(), it.bytes.toString(), it.source.orEmpty(), it.sourceBytes.toString())
+        }
+    }
+
+    private fun restoreSticker(): StickerDraft? {
+        val fields = saved.get<ArrayList<String>>(STICKER)?.takeIf { it.size == 6 } ?: return null
+        return StickerDraft(
+            guildId = fields[0],
+            name = fields[1],
+            path = fields[2].ifEmpty { null },
+            bytes = fields[3].toLongOrNull() ?: 0,
+            source = fields[4].ifEmpty { null },
+            sourceBytes = fields[5].toLongOrNull() ?: 0,
+        )
     }
 
     /** The Image item: a picture, read and checked by the core before it is held. */
@@ -616,15 +698,15 @@ class ChatViewModel(
         const val PANEL = "panel"
         const val REACTING = "reacting"
         const val ATTACH = "attach"
-        const val STICKER_NAME = "stickerName"
-        const val STICKER_PATH = "stickerPath"
+        const val STICKER = "sticker"
         const val STICKER_CROP = "stickerCrop"
 
         /** `protocol::MAX_GUILD_UPLOAD_BYTES`. */
         const val MAX_GUILD_UPLOAD_BYTES = 10_000_000
 
-        /** The editor's refusal, in English for `I18n.message` like any core error. */
-        const val OVER_STICKER_LIMIT = "That sticker is over this community's {0} KB limit. Zoom in or choose a smaller image."
+        /** `stickers.rs` `PATIENCE`, and what the sheet says once it runs out. */
+        const val STICKER_PATIENCE_MILLIS = 10_000L
+        const val NO_ANSWER = "No answer from the server. Try again."
         const val DRAFT = "draft"
         const val DRAFT_START = "draftStart"
         const val DRAFT_END = "draftEnd"
