@@ -234,7 +234,13 @@ fn open_checked(
     Ok((format, decoder))
 }
 
-#[cfg(feature = "ui")]
+/// A page gets a pasted picture from the paste event, never by asking the clipboard.
+#[cfg(all(feature = "ui", target_family = "wasm"))]
+pub fn read_clipboard(_max_bytes: usize) -> Result<String, String> {
+    Err("Couldn't read an image from the clipboard.".into())
+}
+
+#[cfg(all(feature = "ui", not(target_family = "wasm")))]
 pub fn read_clipboard(max_bytes: usize) -> Result<String, String> {
     // The system clipboard is not to be read from two threads at once; a second ask is refused, not queued.
     static READING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
@@ -315,6 +321,21 @@ pub(crate) fn data_url(mime: &str, bytes: &[u8]) -> String {
         "data:{mime};base64,{}",
         base64::engine::general_purpose::STANDARD.encode(bytes)
     )
+}
+
+/// The kinds a bot may send as its picture (`gromi_bot::Bot::set_profile`).
+pub fn picture_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF8") {
+        Some("image/gif")
+    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]

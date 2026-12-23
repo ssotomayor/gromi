@@ -299,6 +299,15 @@ fn gif_still(bytes: &[u8]) -> Option<Vec<u8>> {
 pub(crate) fn use_image_assets() {
     use_image_density();
     let assets = use_hook(|| dioxus::core::provide_root_context(Assets::default()));
+    #[cfg(not(target_family = "wasm"))]
+    use_asset_server(assets);
+    // A page has no scheme of its own to serve `/image-data/` from (#731).
+    #[cfg(target_family = "wasm")]
+    let _ = assets;
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn use_asset_server(assets: Assets) {
     let assets_handler = assets.clone();
     crate::platform::use_asset_handler("image-data", move |request, responder| {
         let path = request

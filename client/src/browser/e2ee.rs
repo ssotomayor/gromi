@@ -4,3 +4,11 @@
 pub fn apply_key(_key: &[u8; crate::mediakey::KEY_LEN], _epoch: u32) {}
 
 pub fn clear_key() {}
+
+pub fn enabled() -> bool {
+    true
+}
+
+pub fn current_key() -> Option<String> {
+    None
+}

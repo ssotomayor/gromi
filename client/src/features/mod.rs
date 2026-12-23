@@ -7,6 +7,7 @@ pub mod activities;
 #[cfg(feature = "ui")]
 pub mod add_server;
 #[cfg(feature = "ui")]
+#[cfg_attr(target_family = "wasm", path = "../browser/agents_ui.rs")]
 pub mod agents;
 #[cfg(feature = "ui")]
 pub mod app_notices;
@@ -52,6 +53,7 @@ pub(crate) mod dm_menu;
 #[cfg(feature = "ui")]
 mod dm_requests;
 #[cfg(feature = "ui")]
+#[cfg_attr(target_family = "wasm", path = "../browser/dm_transfer_ui.rs")]
 mod dm_transfer;
 #[cfg(feature = "ui")]
 mod events;
@@ -80,7 +82,7 @@ pub mod guild_settings;
 pub mod guilds;
 #[cfg(feature = "ui")]
 pub mod home;
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", feature = "selfhost"))]
 mod host_connections;
 #[cfg(feature = "ui")]
 pub mod icons;
@@ -152,6 +154,7 @@ pub mod stickers;
 #[cfg(feature = "ui")]
 mod stream_layout;
 #[cfg(feature = "ui")]
+#[cfg_attr(target_family = "wasm", path = "../browser/stream_viewer.rs")]
 mod stream_viewer;
 #[cfg(feature = "ui")]
 pub mod tooltip;

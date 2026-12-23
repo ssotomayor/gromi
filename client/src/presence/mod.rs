@@ -10,6 +10,7 @@ mod installed;
 pub mod ipc;
 mod processes;
 #[cfg(feature = "ui")]
+#[cfg_attr(target_family = "wasm", path = "../browser/presence_service.rs")]
 mod service;
 mod xbox;
 

@@ -728,7 +728,13 @@ pub fn config_dir() -> PathBuf {
     {
         crate::android::config_dir()
     }
-    #[cfg(not(target_os = "android"))]
+    // A name, not a folder: `gromi_rt::fs` keys the page's storage by it, and
+    // `temp_dir` panics there.
+    #[cfg(target_family = "wasm")]
+    {
+        PathBuf::from("/gromi")
+    }
+    #[cfg(not(any(target_os = "android", target_family = "wasm")))]
     {
         if let Some(dir) = std::env::var_os("GROMI_CONFIG_DIR") {
             return PathBuf::from(dir);

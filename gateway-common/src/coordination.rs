@@ -11,6 +11,7 @@ impl Coordination {
         matches!(self, Coordination::Relay(_))
     }
 
+    #[cfg(not(target_family = "wasm"))]
     pub fn relay_mode(&self) -> Result<iroh::RelayMode, String> {
         match self {
             Coordination::None => Ok(iroh::RelayMode::Disabled),

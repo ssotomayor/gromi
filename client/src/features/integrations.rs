@@ -552,7 +552,7 @@ fn BundleRow(
                                 };
                                 busy.set(true);
                                 error.set(None);
-                                match tokio::fs::read(&*path).await {
+                                match gromi_rt::async_fs::read(&*path).await {
                                     Ok(bytes) => upload.call(bytes),
                                     Err(message) => error.set(Some(message.to_string())),
                                 }
@@ -621,7 +621,7 @@ async fn download_bundle(url: &str) -> Result<Vec<u8>, String> {
     {
         return Err("the bundle is over 2 MiB".into());
     }
-    let mut response = response;
+    let mut response = crate::http::Body::of(response);
     let mut bytes = Vec::new();
     while let Some(chunk) = response
         .chunk()
