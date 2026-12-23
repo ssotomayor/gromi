@@ -550,6 +550,17 @@ fn network_interrupted(reason: &str) -> bool {
     )
 }
 
+/// A page cannot resolve a name or pin an address: `fetch` dials, and the browser's
+/// own rules stand between a page and a private network (#731).
+#[cfg(target_family = "wasm")]
+async fn client(url: &url::Url) -> Result<reqwest::Client, String> {
+    url.host_str().ok_or("Missing file server.")?;
+    reqwest::Client::builder()
+        .build()
+        .map_err(|_| "Could not create file connection.".into())
+}
+
+#[cfg(not(target_family = "wasm"))]
 async fn client(url: &url::Url) -> Result<reqwest::Client, String> {
     let host = url
         .host_str()
@@ -647,7 +658,12 @@ fn unsent(error: &reqwest::Error) -> String {
         cause = next.source();
     }
     tracing::warn!(%reason, "encrypted image upload did not reach the file server");
-    if error.is_connect() {
+    #[cfg(not(target_family = "wasm"))]
+    let unreachable = error.is_connect();
+    // `fetch` reports every failure to connect as one opaque request error.
+    #[cfg(target_family = "wasm")]
+    let unreachable = error.is_request();
+    if unreachable {
         CONNECT_FAILED
     } else if error.is_timeout() {
         UPLOAD_TIMEOUT
@@ -692,10 +708,11 @@ fn authorization(
     ))
 }
 
-async fn bounded_body(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>, String> {
+async fn bounded_body(response: reqwest::Response, limit: usize) -> Result<Vec<u8>, String> {
     if response.content_length().is_some_and(|n| n > limit as u64) {
         return Err("File response too large.".into());
     }
+    let mut response = crate::http::Body::of(response);
     let mut bytes = Vec::new();
     while let Some(chunk) = response
         .chunk()
@@ -855,13 +872,16 @@ pub async fn receive(owner: &str, image: &Descriptor) -> Result<String, String> 
     image.validate()?;
     let cache = cache_root(owner)?.join("cache");
     let thumb_path = cache.join(format!("{}.preview-v2.thumb", image.hash));
-    if tokio::fs::metadata(&thumb_path).await.is_ok_and(|m| {
-        m.is_file()
-            && m.modified()
-                .ok()
-                .and_then(|at| at.elapsed().ok())
-                .is_some_and(|age| age <= CACHE_TTL)
-    }) && let Ok(bytes) = tokio::fs::read(&thumb_path).await
+    if gromi_rt::async_fs::metadata(&thumb_path)
+        .await
+        .is_ok_and(|m| {
+            m.is_file()
+                && m.modified()
+                    .ok()
+                    .and_then(|at| at.elapsed().ok())
+                    .is_some_and(|age| age <= CACHE_TTL)
+        })
+        && let Ok(bytes) = gromi_rt::async_fs::read(&thumb_path).await
     {
         let metadata = image.clone();
         if let Ok(Ok(data)) =
@@ -871,19 +891,19 @@ pub async fn receive(owner: &str, image: &Descriptor) -> Result<String, String> 
         }
     }
     let path = cache.join(format!("{}.bin", image.hash));
-    let bytes = if tokio::fs::metadata(&path).await.is_ok_and(|m| {
+    let bytes = if gromi_rt::async_fs::metadata(&path).await.is_ok_and(|m| {
         m.len() <= MAX_CIPHER_BYTES as u64
             && (image.size == 0 || m.len() == image.size as u64)
             && m.modified()
                 .ok()
                 .and_then(|at| at.elapsed().ok())
                 .is_some_and(|age| age <= CACHE_TTL)
-    }) && let Ok(bytes) = tokio::fs::read(&path).await
+    }) && let Ok(bytes) = gromi_rt::async_fs::read(&path).await
     {
         bytes
     } else {
         let downloaded = download_ciphertext(image).await?;
-        if tokio::fs::create_dir_all(&cache).await.is_ok() {
+        if gromi_rt::async_fs::create_dir_all(&cache).await.is_ok() {
             let cache_ref = cache.clone();
             let path_ref = path.clone();
             let dl_bytes = downloaded.clone();
@@ -903,7 +923,7 @@ pub async fn receive(owner: &str, image: &Descriptor) -> Result<String, String> 
     .await
     .map_err(|_| "Could not decode image.")??;
 
-    if tokio::fs::create_dir_all(&cache).await.is_ok() {
+    if gromi_rt::async_fs::create_dir_all(&cache).await.is_ok() {
         let cache_ref = cache.clone();
         let thumb_ref = thumb_path.clone();
         let _ =
@@ -925,18 +945,20 @@ pub(crate) async fn receive_uploaded_preview(
     preview.validate()?;
     let cache = cache_root(owner)?.join("cache");
     let path = cache.join(format!("{}.bin", preview.hash));
-    let cached = tokio::fs::metadata(&path).await.is_ok_and(|metadata| {
-        metadata.is_file()
-            && metadata.len() <= MAX_CIPHER_BYTES as u64
-            && metadata.len() == preview.size as u64
-            && metadata
-                .modified()
-                .ok()
-                .and_then(|at| at.elapsed().ok())
-                .is_some_and(|age| age <= CACHE_TTL)
-    });
+    let cached = gromi_rt::async_fs::metadata(&path)
+        .await
+        .is_ok_and(|metadata| {
+            metadata.is_file()
+                && metadata.len() <= MAX_CIPHER_BYTES as u64
+                && metadata.len() == preview.size as u64
+                && metadata
+                    .modified()
+                    .ok()
+                    .and_then(|at| at.elapsed().ok())
+                    .is_some_and(|age| age <= CACHE_TTL)
+        });
     let bytes = if cached {
-        tokio::fs::read(&path).await.ok()
+        gromi_rt::async_fs::read(&path).await.ok()
     } else {
         None
     };
@@ -944,7 +966,7 @@ pub(crate) async fn receive_uploaded_preview(
         Some(bytes) => bytes,
         None => {
             let downloaded = download_ciphertext(preview).await?;
-            if tokio::fs::create_dir_all(&cache).await.is_ok() {
+            if gromi_rt::async_fs::create_dir_all(&cache).await.is_ok() {
                 let cache_ref = cache.clone();
                 let path_ref = path.clone();
                 let saved = downloaded.clone();
@@ -980,19 +1002,19 @@ pub async fn load_original(owner: &str, image: &Descriptor) -> Result<String, St
     image.validate()?;
     let cache = cache_root(owner)?.join("cache");
     let path = cache.join(format!("{}.bin", image.hash));
-    let bytes = if tokio::fs::metadata(&path).await.is_ok_and(|m| {
+    let bytes = if gromi_rt::async_fs::metadata(&path).await.is_ok_and(|m| {
         m.len() <= MAX_CIPHER_BYTES as u64
             && (image.size == 0 || m.len() == image.size as u64)
             && m.modified()
                 .ok()
                 .and_then(|at| at.elapsed().ok())
                 .is_some_and(|age| age <= CACHE_TTL)
-    }) && let Ok(bytes) = tokio::fs::read(&path).await
+    }) && let Ok(bytes) = gromi_rt::async_fs::read(&path).await
     {
         bytes
     } else {
         let downloaded = download_ciphertext(image).await?;
-        if tokio::fs::create_dir_all(&cache).await.is_ok() {
+        if gromi_rt::async_fs::create_dir_all(&cache).await.is_ok() {
             let cache_ref = cache.clone();
             let path_ref = path.clone();
             let dl_bytes = downloaded.clone();
@@ -1195,7 +1217,7 @@ async fn upload_with_backups(
 }
 
 async fn read_pending_blob(path: &std::path::Path, expected: usize) -> Result<Vec<u8>, String> {
-    if tokio::fs::metadata(path)
+    if gromi_rt::async_fs::metadata(path)
         .await
         .map_err(|_| "Pending image is missing.")?
         .len()
@@ -1203,7 +1225,7 @@ async fn read_pending_blob(path: &std::path::Path, expected: usize) -> Result<Ve
     {
         return Err("Pending image size does not match.".into());
     }
-    tokio::fs::read(path)
+    gromi_rt::async_fs::read(path)
         .await
         .map_err(|_| "Could not read pending image.".into())
 }
@@ -1659,7 +1681,7 @@ pub fn finish_load(
 pub struct Queue {
     pub jobs: std::collections::HashMap<String, Job>,
     pub failed: std::collections::HashSet<String>,
-    tasks: std::collections::HashMap<String, tokio::task::JoinHandle<()>>,
+    tasks: std::collections::HashMap<String, gromi_rt::Task>,
 }
 
 impl Drop for Queue {
@@ -1756,7 +1778,7 @@ impl Queue {
             let backups = backups.to_vec();
             self.tasks.insert(
                 key.clone(),
-                tokio::spawn(async move {
+                gromi_rt::spawn(async move {
                     let mut job = job;
                     let uploaded = job.upload(&secret, &backups, &result).await;
                     // Android may suspend DNS or sockets on Home. Keep the same job cancellable
@@ -2108,7 +2130,9 @@ mod tests {
         let (mut descriptor, ciphertext) = encrypt(PNG).unwrap();
         descriptor.url = format!("https://example.invalid/{}", descriptor.hash);
         let directory = cache_root(&owner).unwrap().join("cache");
-        tokio::fs::create_dir_all(&directory).await.unwrap();
+        gromi_rt::async_fs::create_dir_all(&directory)
+            .await
+            .unwrap();
         let original = directory.join(format!("{}.bin", descriptor.hash));
         tokio::fs::write(&original, ciphertext).await.unwrap();
         let obsolete = directory.join(format!("{}.thumb", descriptor.hash));

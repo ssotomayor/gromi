@@ -1,21 +1,30 @@
-use std::io::{self, SeekFrom};
+use std::io;
+#[cfg(not(target_family = "wasm"))]
+use std::io::SeekFrom;
+#[cfg(not(target_family = "wasm"))]
 use std::time::Duration;
 
+#[cfg(not(target_family = "wasm"))]
 #[cfg(any(test, any(feature = "ffi", feature = "ui")))]
 use iroh::{Endpoint, RelayMode, endpoint::presets};
+#[cfg(not(target_family = "wasm"))]
 use iroh::{EndpointAddr, EndpointId, TransportAddr, endpoint::Connection};
 use serde::{Deserialize, Serialize};
+#[cfg(not(target_family = "wasm"))]
 use tokio::{
     fs::File,
     io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
 };
 
 use crate::protocol::Id;
+#[cfg(not(target_family = "wasm"))]
 #[cfg(any(feature = "ffi", feature = "ui"))]
 use crate::quic::ClosingEndpoint;
 
+#[cfg(not(target_family = "wasm"))]
 const ALPN: &[u8] = b"gromi/dm-file/2";
 pub const INVITATION_LABEL: &str = "Direct file transfer";
+#[cfg(not(target_family = "wasm"))]
 const BLOCK_BYTES: usize = 1024 * 1024;
 /// Every version's invitations start so; only v2 is accepted, but an older one still reads as a label.
 const INVITE_FAMILY: &str = "gromi-file-transfer/";
@@ -33,7 +42,11 @@ pub struct Offer {
 pub struct Invitation {
     pub offer: Offer,
     pub name: String,
+    #[cfg(not(target_family = "wasm"))]
     pub endpoint: EndpointAddr,
+    /// A page dials nobody (#731), but an invitation still has to parse to be shown.
+    #[cfg(target_family = "wasm")]
+    endpoint: serde_json::Value,
 }
 
 impl Invitation {
@@ -69,12 +82,20 @@ impl Invitation {
                 .name
                 .chars()
                 .any(|c| c.is_control() || "/\\:*?\"<>|".contains(c))
-            || invitation.endpoint.addrs.len() > 16
         {
             return None;
         }
+        invitation.keep_dialable().then_some(invitation)
+    }
+
+    /// Whether an address worth dialling is left once the others are dropped.
+    #[cfg(not(target_family = "wasm"))]
+    fn keep_dialable(&mut self) -> bool {
+        if self.endpoint.addrs.len() > 16 {
+            return false;
+        }
         let relays = iroh::defaults::prod::default_relay_map();
-        invitation.endpoint.addrs.retain(|addr| match addr {
+        self.endpoint.addrs.retain(|addr| match addr {
             TransportAddr::Relay(url) => relays.contains(url),
             TransportAddr::Ip(addr) => {
                 let ip = addr.ip().to_canonical();
@@ -82,10 +103,16 @@ impl Invitation {
             }
             _ => false,
         });
-        (!invitation.endpoint.addrs.is_empty()).then_some(invitation)
+        !self.endpoint.addrs.is_empty()
+    }
+
+    #[cfg(target_family = "wasm")]
+    fn keep_dialable(&mut self) -> bool {
+        !self.endpoint.is_null()
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 impl Offer {
     pub async fn from_file(id: Id, file: &File) -> io::Result<Self> {
         let metadata = file.metadata().await?;
@@ -99,6 +126,7 @@ impl Offer {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[cfg(any(feature = "ffi", feature = "ui"))]
 async fn endpoint() -> io::Result<ClosingEndpoint> {
     Endpoint::builder(presets::Minimal)
@@ -110,6 +138,7 @@ async fn endpoint() -> io::Result<ClosingEndpoint> {
         .map_err(|error| io::Error::new(io::ErrorKind::AddrNotAvailable, error))
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[cfg(any(feature = "ffi", feature = "ui"))]
 pub(crate) async fn prepare_invitation(
     offer: Offer,
@@ -134,6 +163,7 @@ pub(crate) async fn prepare_invitation(
     Ok((endpoint, text))
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[cfg(any(feature = "ffi", feature = "ui"))]
 pub(crate) fn transfer_error(kind: io::ErrorKind) -> &'static str {
     use io::ErrorKind::*;
@@ -155,6 +185,7 @@ pub(crate) fn transfer_error(kind: io::ErrorKind) -> &'static str {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[cfg(any(feature = "ffi", feature = "ui"))]
 pub(crate) async fn serve(
     endpoint: &Endpoint,
@@ -203,6 +234,7 @@ pub(crate) async fn serve(
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[cfg(any(feature = "ffi", feature = "ui"))]
 pub(crate) async fn receive_file(
     invite: &Invitation,
@@ -220,6 +252,7 @@ pub(crate) async fn receive_file(
     .await
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[cfg(any(feature = "ffi", feature = "ui"))]
 fn retryable(kind: io::ErrorKind) -> bool {
     use io::ErrorKind::*;
@@ -237,6 +270,7 @@ fn retryable(kind: io::ErrorKind) -> bool {
     )
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[cfg(any(feature = "ffi", feature = "ui"))]
 async fn retry_download(
     mut attempt: impl AsyncFnMut() -> io::Result<()>,
@@ -259,6 +293,7 @@ async fn retry_download(
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[cfg(any(feature = "ffi", feature = "ui"))]
 async fn receive_once(
     invite: &Invitation,
@@ -290,6 +325,7 @@ async fn receive_once(
     result
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub async fn send(
     connection: &Connection,
     offer: Offer,
@@ -303,6 +339,7 @@ pub async fn send(
     send_stream(&mut tokio::io::join(recv, send), offer, source, progress).await
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub async fn receive(
     connection: &Connection,
     sender: EndpointId,
@@ -324,6 +361,7 @@ pub async fn receive(
     receive_stream(&mut tokio::io::join(recv, send), offer, partial, progress).await
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn check_protocol(connection: &Connection) -> io::Result<()> {
     if connection.alpn() != ALPN {
         return Err(io::Error::new(
@@ -334,6 +372,7 @@ fn check_protocol(connection: &Connection) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(not(target_family = "wasm"))]
 async fn send_stream(
     stream: &mut (impl AsyncReadExt + AsyncWriteExt + Unpin),
     offer: Offer,
@@ -396,6 +435,7 @@ async fn send_stream(
     stream.shutdown().await
 }
 
+#[cfg(not(target_family = "wasm"))]
 async fn receive_stream(
     stream: &mut (impl AsyncReadExt + AsyncWriteExt + Unpin),
     offer: Offer,
@@ -452,11 +492,13 @@ async fn receive_stream(
     stream.shutdown().await
 }
 
+#[cfg(not(target_family = "wasm"))]
 async fn write_block(writer: &mut (impl AsyncWriteExt + Unpin), bytes: &[u8]) -> io::Result<()> {
     writer.write_all(blake3::hash(bytes).as_bytes()).await?;
     writer.write_all(bytes).await
 }
 
+#[cfg(not(target_family = "wasm"))]
 async fn read_verified_block(
     reader: &mut (impl AsyncReadExt + Unpin),
     remaining: u64,
@@ -474,6 +516,7 @@ async fn read_verified_block(
     Ok(count)
 }
 
+#[cfg(not(target_family = "wasm"))]
 async fn hash_prefix(
     file: &mut File,
     mut remaining: u64,
@@ -489,6 +532,7 @@ async fn hash_prefix(
     Ok(hash)
 }
 
+#[cfg(not(target_family = "wasm"))]
 async fn read_block(
     reader: &mut (impl AsyncReadExt + Unpin),
     remaining: u64,
@@ -503,6 +547,7 @@ fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[cfg(test)]
 mod tests {
     use super::*;
