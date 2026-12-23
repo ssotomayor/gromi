@@ -93,6 +93,18 @@ pub async fn serve(opts: ServerOptions) -> Result<(), String> {
         tracing::info!(?identities, "public names clients may dial");
     }
 
+    let web_origins = opts
+        .web_origins
+        .iter()
+        .flatten()
+        .filter(|origin| !origin.trim().is_empty())
+        .map(|origin| gromi_server::admission::page_origin(origin))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("GROMI_WEB_ORIGINS: {e}"))?;
+    if !web_origins.is_empty() {
+        tracing::info!(origins = ?web_origins, "web pages allowed to connect");
+    }
+
     let mut cfg = gromi_server::ServerConfig {
         livekit: livekit_cfg,
         operators,
@@ -101,6 +113,7 @@ pub async fn serve(opts: ServerOptions) -> Result<(), String> {
         launch: crate::publish::launch(&opts, !publish_to.is_empty())?,
         admission: gromi_server::admission::Admission {
             trusted_proxies: opts.trusted_proxies.clone().unwrap_or_default(),
+            web_origins,
             ..Default::default()
         },
     };

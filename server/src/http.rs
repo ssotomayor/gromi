@@ -45,6 +45,7 @@ async fn root() -> &'static str {
 /// A browser always sends `Origin` and the native client never does, so the
 /// header alone marks a web page reaching for a gateway on someone's machine
 /// or LAN — which CORS would not stop, since it does not cover WebSockets.
+/// Only a page the operator named gets past it (`Admission::web_origins`).
 ///
 /// `peer` is absent over relayed QUIC, which is charged to its relaying peer's
 /// key instead (`admission::origin_of`).
@@ -56,10 +57,14 @@ async fn gateway_upgrade(
     relay: Option<axum::Extension<crate::admission::RelayPeer>>,
     route: Option<axum::Extension<crate::connection_routes::RouteSource>>,
 ) -> Response {
-    if headers.contains_key(header::ORIGIN) {
+    let from_a_stranger = headers
+        .get_all(header::ORIGIN)
+        .iter()
+        .any(|origin| !origin.to_str().is_ok_and(|o| ctx.admission.accepts_page(o)));
+    if from_a_stranger {
         return (
             StatusCode::FORBIDDEN,
-            "this gateway does not accept connections from web pages",
+            "this gateway does not accept connections from this web page",
         )
             .into_response();
     }

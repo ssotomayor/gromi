@@ -348,6 +348,50 @@ async fn one_address_cannot_hold_more_than_its_share_of_sockets() {
     );
 }
 
+/// The web client is a page too, so an operator names its origin; every other
+/// page stays refused, a lookalike of the named one included.
+#[tokio::test]
+async fn only_the_page_an_operator_named_may_upgrade() {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let admission = gromi_server::admission::Admission {
+        web_origins: vec![gromi_server::admission::page_origin("https://app.example").unwrap()],
+        ..Default::default()
+    };
+    let (url, _h) = spawn_gateway_with(admission).await;
+    let from = |origins: &[&str]| {
+        let mut request = url.as_str().into_client_request().expect("request");
+        for origin in origins {
+            request
+                .headers_mut()
+                .append("Origin", origin.parse().expect("header value"));
+        }
+        request
+    };
+
+    let (mut named, _) = tokio_tungstenite::connect_async(from(&["https://app.example"]))
+        .await
+        .expect("the named page connects");
+    let hello = named.next().await.expect("hello").expect("frame");
+    assert!(matches!(hello, WsMessage::Text(t) if t.contains("hello")));
+
+    for strangers in [
+        &["https://evil.example"][..],
+        &["https://app.example.evil.example"],
+        &["http://app.example"],
+        &["null"],
+        &["https://app.example", "https://evil.example"],
+    ] {
+        match tokio_tungstenite::connect_async(from(strangers)).await {
+            Ok(_) => panic!("{strangers:?} was accepted"),
+            Err(tokio_tungstenite::tungstenite::Error::Http(response)) => {
+                assert_eq!(response.status(), 403, "{strangers:?}");
+            }
+            Err(other) => panic!("{strangers:?} refused, but not as a status: {other}"),
+        }
+    }
+}
+
 /// A browser always sends `Origin`; the desktop client and the bot SDK never
 /// do. Refusing the header is what keeps a web page from driving the gateway
 /// on a user's own machine or LAN — CORS does not apply to WebSockets.
