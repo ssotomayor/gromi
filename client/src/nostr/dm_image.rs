@@ -10,6 +10,9 @@ use zeroize::{Zeroize, Zeroizing};
 
 use super::{blossom, event, nip44};
 
+mod servers;
+use servers::{AttemptError, Servers};
+
 pub const KIND: u16 = 15;
 pub const MAX_BYTES: usize = crate::chat_image::MAX_DM_BYTES;
 pub const MAX_CIPHER_BYTES: usize = MAX_BYTES + 16;
@@ -577,15 +580,12 @@ async fn client(url: &url::Url) -> Result<reqwest::Client, String> {
         .map_err(|_| "Could not create file connection.".into())
 }
 
-pub async fn upload(
+async fn upload(
     server: &str,
     secret: &secp256k1::SecretKey,
-    bytes: Vec<u8>,
+    bytes: bytes::Bytes,
     hash: &str,
-) -> Result<String, String> {
-    if bytes.len() > MAX_CIPHER_BYTES || blossom::sha256_hex(&bytes) != hash {
-        return Err("Invalid encrypted upload.".into());
-    }
+) -> Result<String, AttemptError> {
     let url = public_url(&format!("{}/upload", server.trim_end_matches('/')))?;
     let header = authorization(secret, &url, hash, "upload")?;
     let expected_size = bytes.len();
@@ -609,14 +609,16 @@ pub async fn upload(
         response = retry.send().await.map_err(|error| unsent(&error))?;
     }
     if !response.status().is_success() {
-        return Err(upload_error(response.status().as_u16()));
+        return Err(AttemptError::Http(response.status().as_u16()));
     }
     let body = bounded_body(response, 16 * 1024).await?;
-    let raw = std::str::from_utf8(&body).map_err(|_| "Invalid upload response.")?;
+    let raw = std::str::from_utf8(&body).map_err(|_| "Invalid upload response.".to_owned())?;
     let descriptor: serde_json::Value =
-        serde_json::from_str(raw).map_err(|_| "Invalid upload response.")?;
+        serde_json::from_str(raw).map_err(|_| "Invalid upload response.".to_owned())?;
     if descriptor.get("size").and_then(|value| value.as_u64()) != Some(expected_size as u64) {
-        return Err("The file server reported a different size.".into());
+        return Err(AttemptError::Other(
+            "The file server reported a different size.".into(),
+        ));
     }
     let url = blossom::blob_url(raw, hash)?;
     public_url(&url)?;
@@ -630,7 +632,9 @@ fn transient_upload(status: u16) -> bool {
 fn upload_error(status: u16) -> String {
     let reason = match status {
         413 => "The file server does not accept attachments of this size.",
-        415 => "This server does not accept encrypted attachments. Choose another server.",
+        415 => {
+            "No available server accepts encrypted attachments. Add another file server or retry later."
+        }
         401 | 403 => "The file server refused access.",
         402 => "This file server requires payment. Choose another server.",
         429 => "The file server is busy. Retry later.",
@@ -1141,7 +1145,7 @@ impl Job {
     async fn upload(
         &mut self,
         secret: &secp256k1::SecretKey,
-        backups: &[String],
+        servers: &Servers,
         progress: &tokio::sync::mpsc::UnboundedSender<(String, UploadEvent)>,
     ) -> Result<(), String> {
         let owner = event::xonly_hex(secret);
@@ -1154,44 +1158,16 @@ impl Job {
         {
             let preview_path = path.with_extension("preview-bin");
             let bytes = read_pending_blob(&preview_path, preview.size).await?;
-            preview.url =
-                upload_with_backups(&self.server, backups, secret, bytes, &preview.hash).await?;
+            preview.url = servers.upload(secret, bytes, &preview.hash).await?;
         }
         if self.checkpoint() == UploadStage::PreviewSaved {
             self.save(secret)?;
             let _ = progress.send((self.id.clone(), UploadEvent::Preview(self.clone())));
         }
         let bytes = read_pending_blob(&path.with_extension("bin"), self.image.size).await?;
-        self.image.url =
-            upload_with_backups(&self.server, backups, secret, bytes, &self.image.hash).await?;
+        self.image.url = servers.upload(secret, bytes, &self.image.hash).await?;
         self.save(secret)
     }
-}
-
-async fn upload_with_backups(
-    preferred: &str,
-    backups: &[String],
-    secret: &secp256k1::SecretKey,
-    bytes: Vec<u8>,
-    hash: &str,
-) -> Result<String, String> {
-    let mut unique = vec![preferred.trim_end_matches('/')];
-    for backup in backups.iter().take(8) {
-        let server = backup.trim_end_matches('/');
-        if !unique.contains(&server) {
-            unique.push(server);
-        }
-    }
-    let mut servers = unique.into_iter().peekable();
-    while let Some(server) = servers.next() {
-        if servers.peek().is_none() {
-            return upload(server, secret, bytes, hash).await;
-        }
-        if let Ok(url) = upload(server, secret, bytes.clone(), hash).await {
-            return Ok(url);
-        }
-    }
-    Err("No file server is configured.".into())
 }
 
 async fn read_pending_blob(path: &std::path::Path, expected: usize) -> Result<Vec<u8>, String> {
@@ -1657,6 +1633,7 @@ pub fn finish_load(
 
 #[derive(Default)]
 pub struct Queue {
+    providers: servers::History,
     pub jobs: std::collections::HashMap<String, Job>,
     pub failed: std::collections::HashSet<String>,
     tasks: std::collections::HashMap<String, tokio::task::JoinHandle<()>>,
@@ -1710,10 +1687,11 @@ impl Queue {
             return false;
         }
         self.failed.remove(key);
-        if let Some(server) = preferred
-            && let Some(job) = self.jobs.get_mut(key)
-        {
-            job.server = server.to_owned();
+        if let Some(job) = self.jobs.get_mut(key) {
+            if let Some(server) = preferred {
+                job.server = server.to_owned();
+            }
+            self.providers.retry(&job.server);
         }
         true
     }
@@ -1753,12 +1731,12 @@ impl Queue {
             }
             let key = job.id.clone();
             let result = tx.clone();
-            let backups = backups.to_vec();
+            let servers = self.providers.plan(&job.server, backups);
             self.tasks.insert(
                 key.clone(),
                 tokio::spawn(async move {
                     let mut job = job;
-                    let uploaded = job.upload(&secret, &backups, &result).await;
+                    let uploaded = job.upload(&secret, &servers, &result).await;
                     // Android may suspend DNS or sockets on Home. Keep the same job cancellable
                     // and retry only the encrypted upload, before any message reaches the relays.
                     #[cfg(target_os = "android")]
@@ -1774,7 +1752,7 @@ impl Queue {
                             Ok(true)
                         ) {
                         gromi_rt::time::sleep(Duration::from_secs(1)).await;
-                        job.upload(&secret, &backups, &result).await
+                        job.upload(&secret, &servers, &result).await
                     } else {
                         uploaded
                     };
@@ -1826,18 +1804,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn failover_reuses_ciphertext_and_stops_at_the_first_verified_success() {
+        let (image, encrypted) = encrypt(PNG).unwrap();
+        let [backup, unused, _, preferred, _] = blossom::PRESETS;
+        let history = servers::History::default();
+        let mut calls = Vec::new();
+        for _ in 0..2 {
+            let servers = history.plan(preferred, &[]);
+            let url = servers
+                .send(encrypted.clone(), &image.hash, |server, body| {
+                    calls.push(server.to_owned());
+                    assert_eq!(body.as_ref(), encrypted.as_slice());
+                    assert_eq!(image.decrypt(&body).unwrap(), PNG);
+                    assert_ne!(server, unused);
+                    std::future::ready(if server == preferred {
+                        Err(AttemptError::Http(415))
+                    } else {
+                        Ok(format!("{server}/{}", image.hash))
+                    })
+                })
+                .await
+                .unwrap();
+            assert_eq!(url, format!("{backup}/{}", image.hash));
+        }
+        assert_eq!(calls, [preferred, backup, backup]);
+    }
+
+    #[tokio::test]
     async fn rejected_preferred_file_server_reaches_the_configured_backup() {
         let secret = secp256k1::SecretKey::from_slice(&[7; 32]).unwrap();
         let (image, bytes) = encrypt(PNG).unwrap();
-        let error = upload_with_backups(
-            "https://localhost",
-            &["https://127.0.0.1".into()],
-            &secret,
-            bytes,
-            &image.hash,
-        )
-        .await
-        .unwrap_err();
+        let error = servers::History::default()
+            .plan("https://localhost", &["https://127.0.0.1".into()])
+            .upload(&secret, bytes, &image.hash)
+            .await
+            .unwrap_err();
         assert_eq!(error, "Private file server addresses are not allowed.");
     }
 
@@ -2565,7 +2566,7 @@ mod tests {
         for server in servers {
             let (mut image, ciphertext) = encrypt(PNG).unwrap();
             let started = gromi_rt::clock::Instant::now();
-            let result = match upload(&server, &secret, ciphertext, &image.hash.clone()).await {
+            let result = match upload(&server, &secret, ciphertext.into(), &image.hash).await {
                 Ok(url) => {
                     image.url = url;
                     open_once(&image).await.map(|data| {
@@ -2576,7 +2577,7 @@ mod tests {
                         }
                     })
                 }
-                Err(error) => Err(error),
+                Err(error) => Err(error.message()),
             };
             println!("{server}: {result:?} after {:?}", started.elapsed());
         }
