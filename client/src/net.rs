@@ -257,7 +257,9 @@ async fn resolve_session(
                 Ok(Some(entry)) => entry,
                 Ok(None) => return Err(format!("no host answers to '{code}' at {base}")),
                 Err(()) => {
-                    let (key, addrs) = saved_route(&mode).ok_or_else(|| {
+                    // The saved route is QUIC, which a page cannot dial.
+                    let saved = saved_route(&mode).filter(|_| !cfg!(target_family = "wasm"));
+                    let (key, addrs) = saved.ok_or_else(|| {
                         format!("{base} is unavailable and there is no saved route for {code}")
                     })?;
                     state.write().resolved_share =
@@ -275,6 +277,9 @@ async fn resolve_session(
                 addrs.push(relay);
             }
             state.write().resolved_share = Some(crate::protocol::format_quic_share(&key, &addrs));
+            #[cfg(target_family = "wasm")]
+            return Ok((page_dial(&entry.web_urls)?, None));
+            #[cfg(not(target_family = "wasm"))]
             Ok((Dial::Quic { key, addrs }, None))
         }
     }
@@ -335,7 +340,13 @@ pub(crate) async fn probe(mode: &SessionMode) -> Reach {
                 Ok(Some(entry)) if entry.transport_key.is_none() => {
                     Reach::Down("it needs a newer Gromi".into())
                 }
-                Ok(Some(entry)) => Reach::Up { name: entry.name },
+                Ok(Some(entry)) => {
+                    #[cfg(target_family = "wasm")]
+                    if let Err(why) = probe_page(&entry.web_urls).await {
+                        return Reach::Down(why);
+                    }
+                    Reach::Up { name: entry.name }
+                }
             }
         }
         SessionMode::Remote { server_url } => {
@@ -364,6 +375,57 @@ pub(crate) async fn probe(mode: &SessionMode) -> Reach {
 #[cfg(target_family = "wasm")]
 const NO_QUIC: &str = "A browser reaches a server over wss:// only.";
 
+#[cfg(any(target_family = "wasm", test))]
+const NO_WEB_ADDRESS: &str =
+    "A browser reaches a server over wss:// only, and this server offers no web address.";
+
+/// What a page dials of a rendezvous's answer. Read through `web_url` again, since the
+/// rendezvous is not ours to trust.
+#[cfg(any(target_family = "wasm", test))]
+fn page_dial(web_urls: &[String]) -> Result<Dial, String> {
+    let url = web_urls
+        .iter()
+        .find_map(|url| crate::protocol::rendezvous::web_url(url))
+        .ok_or(NO_WEB_ADDRESS)?;
+    parse_target(&url)
+}
+
+#[cfg(target_family = "wasm")]
+async fn probe_page(web_urls: &[String]) -> Result<(), String> {
+    let Dial::Socket { url, .. } = page_dial(web_urls)? else {
+        return Err(NO_QUIC.into());
+    };
+    gromi_rt::time::timeout(PROBE_TIMEOUT, probe_tcp(&url))
+        .await
+        .unwrap_or_else(|_| Err("no answer".into()))
+}
+
+#[cfg(any(target_family = "wasm", test))]
+const PAGE_NOT_ACCEPTED: &str = "this server does not accept this web page";
+
+/// Whether an HTTP answer to a page is the gateway refusing the page itself.
+#[cfg(any(target_family = "wasm", test))]
+fn refuses_page(status: reqwest::StatusCode, body: &str) -> bool {
+    status == reqwest::StatusCode::FORBIDDEN && body == crate::protocol::gateway::PAGE_REFUSED
+}
+
+/// A browser says only that a socket failed, so the same address is asked over HTTP,
+/// where the gateway's refusal can be read.
+#[cfg(target_family = "wasm")]
+async fn page_refused_by(gateway_url: &str) -> bool {
+    let Some(rest) = gateway_url.strip_prefix("wss://") else {
+        return false;
+    };
+    let asked = reqwest::Client::new()
+        .get(format!("https://{rest}"))
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await;
+    let Ok(answer) = asked else { return false };
+    let status = answer.status();
+    refuses_page(status, &answer.text().await.unwrap_or_default())
+}
+
 #[cfg(target_family = "wasm")]
 async fn probe_quic(_key: &str, _addrs: &[String]) -> Result<(), String> {
     Err(NO_QUIC.into())
@@ -385,7 +447,11 @@ async fn probe_quic(key: &str, addrs: &[String]) -> Result<(), String> {
 /// A page cannot open a TCP connection; the socket it would use says the same.
 #[cfg(target_family = "wasm")]
 async fn probe_tcp(url: &str) -> Result<(), String> {
-    ws::connect(url).await.map(drop).map_err(|e| e.to_string())
+    match ws::connect(url).await {
+        Ok(_) => Ok(()),
+        Err(_) if page_refused_by(url).await => Err(PAGE_NOT_ACCEPTED.into()),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -728,10 +794,14 @@ async fn connect_gateway(dial: &Dial) -> Result<(Socket, Transport, String), Str
             origin,
             transport,
         } => {
-            let ws = gromi_rt::time::timeout(QUIC_ATTEMPT, ws::connect(url))
+            let connected = gromi_rt::time::timeout(QUIC_ATTEMPT, ws::connect(url))
                 .await
-                .map_err(|_| "gateway connection timed out".to_string())?
-                .map_err(|e| format!("connect failed: {e}"))?;
+                .map_err(|_| "gateway connection timed out".to_string())?;
+            #[cfg(target_family = "wasm")]
+            if connected.is_err() && page_refused_by(url).await {
+                return Err(format!("gateway admission: {PAGE_NOT_ACCEPTED}"));
+            }
+            let ws = connected.map_err(|e| format!("connect failed: {e}"))?;
             Ok((Socket::Tcp(Box::new(ws)), *transport, origin.clone()))
         }
         Dial::Quic { key, addrs } => {
@@ -2929,6 +2999,53 @@ fn should_play_peer_join(
     ours: [Option<Id>; 3],
 ) -> bool {
     !is_self && next.is_some() && previous != next && ours.contains(&next)
+}
+
+#[cfg(test)]
+mod page_tests {
+    use super::*;
+
+    #[test]
+    fn a_page_dials_the_first_web_address_and_signs_for_it() {
+        let listed = [
+            "ws://127.0.0.1:9000",
+            "wss://chat.example",
+            "wss://other.example",
+        ]
+        .map(String::from);
+        match page_dial(&listed).unwrap() {
+            Dial::Socket {
+                url,
+                origin,
+                transport,
+            } => {
+                assert_eq!(url, "wss://chat.example/gateway");
+                assert_eq!(origin, "chat.example:443");
+                assert_eq!(transport, Transport::Proxied);
+            }
+            other => panic!("dialled {other:?}"),
+        }
+        for none in [&[][..], &listed[..1]] {
+            assert_eq!(page_dial(none).unwrap_err(), NO_WEB_ADDRESS);
+        }
+    }
+
+    #[test]
+    fn only_the_gateways_own_words_mean_the_page_is_refused() {
+        use crate::protocol::gateway::PAGE_REFUSED;
+        use reqwest::StatusCode;
+        assert!(refuses_page(StatusCode::FORBIDDEN, PAGE_REFUSED));
+        assert!(!refuses_page(
+            StatusCode::FORBIDDEN,
+            "<h1>403 Forbidden</h1>"
+        ));
+        assert!(!refuses_page(StatusCode::BAD_GATEWAY, PAGE_REFUSED));
+        let report =
+            gateway_failure_report(&format!("gateway admission: {PAGE_NOT_ACCEPTED}"), None);
+        assert!(report.starts_with(
+            "The server did not accept the session: this server does not accept this web page"
+        ));
+    }
 }
 
 #[cfg(all(test, feature = "ui"))]

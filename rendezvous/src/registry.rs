@@ -16,6 +16,7 @@ pub struct HostEntry {
     pub public: bool,
     pub transport_key: Option<String>,
     pub transport_addrs: Vec<String>,
+    pub web_urls: Vec<String>,
     pub location: Option<GeoPoint>,
     /// Who registered it, as `origin` spells them: what the per-address caps count.
     pub address: Option<String>,
@@ -644,6 +645,7 @@ fn entry_for(shortcode: &str, host: &HostEntry) -> DiscoverEntry {
         idle_secs: host.idle_secs(),
         transport_key: host.transport_key.clone(),
         transport_addrs: host.transport_addrs.clone(),
+        web_urls: host.web_urls.clone(),
         relay_url: None,
         location: host.location,
     }
@@ -660,6 +662,7 @@ mod tests {
             public: false,
             transport_key: None,
             transport_addrs: Vec::new(),
+            web_urls: Vec::new(),
             location: None,
             address: None,
             owner: None,

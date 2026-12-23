@@ -278,6 +278,7 @@ mod tests {
             idle_secs,
             transport_key: None,
             transport_addrs: addrs.iter().map(|a| a.to_string()).collect(),
+            web_urls: Vec::new(),
             relay_url: None,
             location: Some(crate::protocol::rendezvous::GeoPoint {
                 lat: 1.5,

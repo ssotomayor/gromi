@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::extract::ws::WebSocketUpgrade;
+use axum::extract::ws::{WebSocketUpgrade, rejection::WebSocketUpgradeRejection};
 use axum::extract::{ConnectInfo, State};
 use axum::http::{Request, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -14,7 +14,7 @@ use crate::gateway;
 
 /// No `/media` route on purpose: blobs travel over the identified socket
 /// (`FetchEmoji`), so the server is not an anonymous file host by URL. No CORS
-/// layer either: nothing here is for a browser, and `gateway_upgrade` says so.
+/// layer either: the one answer a page may read is `page_refused`.
 pub fn router(ctx: Arc<AppContext>) -> Router {
     Router::new()
         .route("/", get(root))
@@ -42,6 +42,17 @@ async fn root() -> &'static str {
     "gromi-server. Connect a WebSocket to /gateway."
 }
 
+/// A page's WebSocket never says why it failed, so the web client asks again over
+/// HTTP. Readable only behind a proxy: a self-host must not answer every website.
+fn page_refused(behind_proxy: bool) -> Response {
+    let refusal = (StatusCode::FORBIDDEN, gromi_protocol::gateway::PAGE_REFUSED);
+    if behind_proxy {
+        ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")], refusal).into_response()
+    } else {
+        refusal.into_response()
+    }
+}
+
 /// A browser always sends `Origin` and the native client never does, so the
 /// header alone marks a web page reaching for a gateway on someone's machine
 /// or LAN — which CORS would not stop, since it does not cover WebSockets.
@@ -50,7 +61,7 @@ async fn root() -> &'static str {
 /// `peer` is absent over relayed QUIC, which is charged to its relaying peer's
 /// key instead (`admission::origin_of`).
 async fn gateway_upgrade(
-    ws: WebSocketUpgrade,
+    ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
     State(ctx): State<Arc<AppContext>>,
     headers: axum::http::HeaderMap,
     peer: Option<ConnectInfo<SocketAddr>>,
@@ -61,18 +72,18 @@ async fn gateway_upgrade(
         .get_all(header::ORIGIN)
         .iter()
         .any(|origin| !origin.to_str().is_ok_and(|o| ctx.admission.accepts_page(o)));
+    let peer_ip = peer.map(|ConnectInfo(addr)| addr.ip());
     if from_a_stranger {
-        return (
-            StatusCode::FORBIDDEN,
-            "this gateway does not accept connections from this web page",
-        )
-            .into_response();
+        return page_refused(peer_ip.is_some_and(|ip| ctx.admission.trusts(ip)));
     }
+    let ws = match ws {
+        Ok(ws) => ws,
+        Err(not_an_upgrade) => return not_an_upgrade.into_response(),
+    };
     let client_host = headers
         .get(header::HOST)
         .and_then(|v| v.to_str().ok())
         .map(String::from);
-    let peer_ip = peer.map(|ConnectInfo(addr)| addr.ip());
     let origin = crate::admission::origin_of(
         &ctx.admission,
         peer_ip,
