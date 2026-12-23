@@ -122,7 +122,9 @@ jobs:
         run: cargo clippy -p gromi-protocol -p gromi-nostr -p gromi-rt -p gromi-gateway-common -p gromi-server -p gromi-bot -p gromi-agent -p gromi-rendezvous -p gromi-push-relay -p uniffi-bindgen --all-targets -- -D warnings
 
       - name: Clippy (what a browser client shares, wasm)
-        run: cargo clippy -p gromi-protocol -p gromi-nostr -p gromi-rt -p gromi-image-policy -p gromi-gateway-common --target wasm32-unknown-unknown -- -D warnings
+        run: |
+          cargo clippy -p gromi-protocol -p gromi-nostr -p gromi-rt -p gromi-image-policy -p gromi-gateway-common --target wasm32-unknown-unknown -- -D warnings
+          cargo clippy -p gromi --no-default-features --lib --target wasm32-unknown-unknown -- -D warnings
 
       - uses: actions/setup-node@v4
         with:

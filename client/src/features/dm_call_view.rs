@@ -30,3 +30,24 @@ pub struct CallView {
     pub phase: Phase,
     pub microphone_error: Option<String>,
 }
+
+pub enum Action {
+    Start(String),
+    Accept,
+    End,
+}
+
+pub struct Incoming {
+    pub author: String,
+    pub signal: crate::nostr::calls::Signal,
+}
+
+pub(crate) fn guild_busy(state: &crate::state::AppState) -> bool {
+    use crate::state::VoicePhase;
+    state.server_voice_channel().is_some()
+        || state.voice.channel_id().is_some()
+        || matches!(
+            state.voice.phase(),
+            VoicePhase::Connecting | VoicePhase::Connected
+        )
+}
