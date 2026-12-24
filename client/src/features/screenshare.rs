@@ -3116,6 +3116,25 @@ pub(super) fn grid_style(count: usize, width: f64, height: f64) -> String {
     )
 }
 
+/// Tells the server whose screens this client watches, once per call and change.
+pub(super) fn use_watching_report(state: Signal<crate::state::AppState>) {
+    let gateway = use_gateway();
+    let mut reported = use_signal(|| None);
+    use_effect(move || {
+        let s = state.read();
+        let sharers: Vec<_> = s.screen_viewing.iter().cloned().collect();
+        let next = (s.voice_session_epoch, s.voice.channel_id(), sharers);
+        if reported.peek().as_ref() != Some(&next) {
+            if next.1.is_some() {
+                gateway.send(crate::protocol::ClientMessage::SetScreenWatching {
+                    sharers: next.2.clone(),
+                });
+            }
+            reported.set(Some(next));
+        }
+    });
+}
+
 pub(super) fn use_fullscreen_escape(on_escape: EventHandler<()>) {
     use_drop(|| {
         document::eval("window.__dxfStreamEscapeOff?.();");
