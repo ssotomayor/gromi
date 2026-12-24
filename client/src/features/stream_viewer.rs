@@ -43,22 +43,8 @@ pub(super) struct Popouts {
 
 pub(super) fn use_popouts(mut state: Signal<AppState>) -> Popouts {
     let locale = use_context::<crate::i18n::Locale>();
-    let gateway = crate::state::use_gateway();
-    let renewal_gateway = gateway.clone();
-    let mut reported = use_signal(|| None);
-    use_effect(move || {
-        let s = state.read();
-        let sharers: Vec<_> = s.screen_viewing.iter().cloned().collect();
-        let next = (s.voice_session_epoch, s.voice.channel_id(), sharers);
-        if reported.peek().as_ref() != Some(&next) {
-            if next.1.is_some() {
-                gateway.send(crate::protocol::ClientMessage::SetScreenWatching {
-                    sharers: next.2.clone(),
-                });
-            }
-            reported.set(Some(next));
-        }
-    });
+    let renewal_gateway = crate::state::use_gateway();
+    super::screenshare::use_watching_report(state);
     // `None` at mount: a workspace that mounts again starts with every stream in the app.
     let mut placement_epoch = use_signal(|| None::<u64>);
     use_effect(move || {
