@@ -33,7 +33,10 @@ pub struct FileLimits {
     pub files_kb: u64,
     pub avatars_kb: u64,
     pub stickers_kb: u64,
+    /// Days a chat file is kept, and a chat picture and a message: `None` is forever.
     pub days: u32,
+    pub image_days: Option<u32>,
+    pub message_days: Option<u32>,
 }
 
 #[uniffi::export]
@@ -130,11 +133,14 @@ impl Core {
 
 pub(crate) fn file_limits(s: &AppState) -> FileLimits {
     let policy = s.file_policy();
+    let limits = &s.server_info.limits;
     FileLimits {
         files_kb: policy.max_bytes / 1000,
         avatars_kb: policy.max_avatar_bytes / 1000,
         stickers_kb: policy.max_sticker_bytes / 1000,
         days: policy.retention_days,
+        image_days: limits.max_image_retention_days,
+        message_days: limits.max_message_retention_days,
     }
 }
 

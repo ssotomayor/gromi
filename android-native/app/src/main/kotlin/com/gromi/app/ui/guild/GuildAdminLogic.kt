@@ -23,7 +23,6 @@ fun countChanges(stored: GuildSettingsDraft, draft: GuildSettingsDraft): Int {
         stored.icon != draft.icon,
         stored.banner != draft.banner,
         stored.`private` != draft.`private`,
-        stored.retention != draft.retention,
         stored.gate != draft.gate,
         stored.rules != draft.rules,
         stored.panicMode != draft.panicMode,
@@ -98,12 +97,12 @@ fun argbHex(argb: Long): String = "#%06x".format(argb and 0xFFFFFF)
 
 /** A draft as saved state holds it, so an Activity recreated mid-edit keeps every tab's edits. */
 object DraftCodec {
-    private const val FIELDS = 16
+    private const val FIELDS = 15
 
     fun encode(d: GuildSettingsDraft): ArrayList<String> {
         val l = d.leveling
         val out = arrayListOf(
-            d.name, d.description, d.icon.orEmpty(), d.banner.orEmpty(), d.`private`.toString(), d.retention,
+            d.name, d.description, d.icon.orEmpty(), d.banner.orEmpty(), d.`private`.toString(),
             d.gate.name, d.rules, d.panicMode.toString(),
             l.enabled.toString(), l.perMessage.toString(), l.perReaction.toString(), l.perVoiceMinute.toString(),
             l.cooldownSecs.toString(), l.memberSort.name, l.channels.size.toString(),
@@ -122,7 +121,7 @@ object DraftCodec {
 
     fun decode(parts: List<String>): GuildSettingsDraft? {
         if (parts.size < FIELDS + 1) return null
-        val channelCount = parts[15].toIntOrNull() ?: return null
+        val channelCount = parts[14].toIntOrNull() ?: return null
         val tierAt = FIELDS + channelCount
         val tierCount = parts.getOrNull(tierAt)?.toIntOrNull() ?: return null
         val postAt = tierAt + 1 + tierCount * 4
@@ -143,22 +142,21 @@ object DraftCodec {
             icon = parts[2].ifEmpty { null },
             banner = parts[3].ifEmpty { null },
             `private` = parts[4].toBoolean(),
-            retention = parts[5],
-            gate = JoinGate.entries.firstOrNull { it.name == parts[6] } ?: return null,
-            rules = parts[7],
+            gate = JoinGate.entries.firstOrNull { it.name == parts[5] } ?: return null,
+            rules = parts[6],
             leveling = LevelingDraft(
-                enabled = parts[9].toBoolean(),
-                perMessage = parts[10].toIntOrNull() ?: 0,
-                perReaction = parts[11].toIntOrNull() ?: 0,
-                perVoiceMinute = parts[12].toIntOrNull() ?: 0,
-                cooldownSecs = parts[13].toIntOrNull() ?: 0,
+                enabled = parts[8].toBoolean(),
+                perMessage = parts[9].toIntOrNull() ?: 0,
+                perReaction = parts[10].toIntOrNull() ?: 0,
+                perVoiceMinute = parts[11].toIntOrNull() ?: 0,
+                cooldownSecs = parts[12].toIntOrNull() ?: 0,
                 channels = parts.subList(FIELDS, tierAt).toList(),
                 tiers = tiers,
-                memberSort = MemberSort.entries.firstOrNull { it.name == parts[14] } ?: return null,
+                memberSort = MemberSort.entries.firstOrNull { it.name == parts[13] } ?: return null,
                 levelUpPost = post,
                 levelUpMessage = parts[postAt + 2],
             ),
-            panicMode = parts[8].toBoolean(),
+            panicMode = parts[7].toBoolean(),
         )
     }
 }

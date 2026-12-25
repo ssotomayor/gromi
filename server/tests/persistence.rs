@@ -92,6 +92,7 @@ async fn state_survives_restart_and_media_is_offloaded() {
                 image: Some(TINY_PNG.into()),
                 image_preview: None,
                 reply_to: None,
+                request_id: None,
             })
             .await
             .unwrap();
@@ -411,6 +412,7 @@ async fn every_kind_of_blob_reference_is_found() {
             image: Some(TINY_PNG.into()),
             image_preview: None,
             reply_to: None,
+            request_id: None,
         })
         .await
         .unwrap();

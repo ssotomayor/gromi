@@ -295,6 +295,7 @@ fn a_member_who_may_not_create_guilds_is_refused_by_the_server() {
     let discord = front.runtime.block_on(fake_discord());
     pat.connect(url.clone());
     pat.send(ClientMessage::SetServerSettings {
+        free: false,
         settings: ServerSettings {
             limits: ServerLimits {
                 guild_creation: GuildCreation::Operators,

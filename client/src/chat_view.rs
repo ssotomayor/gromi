@@ -130,6 +130,7 @@ pub(crate) fn text_message(channel_id: Id, content: String, reply_to: Option<Id>
         image: None,
         image_preview: None,
         reply_to,
+        request_id: None,
     }
 }
 

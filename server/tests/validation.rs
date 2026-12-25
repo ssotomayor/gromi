@@ -93,6 +93,7 @@ async fn send_image(bot: &mut Bot, channel_id: Id, image: &str) -> Result<(), St
         image: Some(image.to_string()),
         image_preview: None,
         reply_to: None,
+        request_id: None,
     })
     .await
     .unwrap();
@@ -382,6 +383,12 @@ async fn a_profile_picture_may_not_be_a_link() {
         }
     };
     assert!(refused.contains("not a link"), "{refused}");
+    let saved = loop {
+        if let ServerMessage::ProfileUpdate(p) = next_timeout(&mut bot).await {
+            break p;
+        }
+    };
+    assert_eq!(saved.avatar, None, "the rest is saved, without the picture");
 
     bot.send(&ClientMessage::SetProfile {
         avatar: Some(TINY_PNG.into()),

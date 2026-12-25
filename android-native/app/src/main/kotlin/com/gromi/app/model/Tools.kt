@@ -26,6 +26,9 @@ data class FileLimits(
     val avatarsKb: Long,
     val stickersKb: Long,
     val days: Int,
+    /** Null keeps chat pictures as long as their message, and messages forever. */
+    val imageDays: Int? = null,
+    val messageDays: Int? = null,
 )
 
 /** One answer: [percent] fills the bar; [voters] are names joined, empty on an anonymous poll. */

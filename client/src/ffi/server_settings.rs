@@ -34,8 +34,12 @@ pub struct ServerSettingsForm {
     pub sticker_kb: String,
     /// File expiry, days.
     pub file_days: String,
+    /// Chat pictures, days; blank keeps them as long as their message.
+    pub image_days: String,
     /// Message history, days; blank keeps it forever.
     pub message_days: String,
+    /// A full server deletes the oldest chat pictures and files instead of refusing new ones.
+    pub delete_oldest: bool,
     /// Guilds per person.
     pub max_guilds: String,
     /// Guilds on this server; blank is no limit.
@@ -250,7 +254,9 @@ fn form_record(f: Form) -> ServerSettingsForm {
         avatar_kb: f.avatar_kb,
         sticker_kb: f.sticker_kb,
         file_days: f.file_days,
+        image_days: f.image_days,
         message_days: f.message_days,
+        delete_oldest: f.delete_oldest,
         max_guilds: f.max_guilds,
         max_total_guilds: f.max_total_guilds,
         operators_only: f.operators_only,
@@ -269,7 +275,9 @@ fn form_of(f: ServerSettingsForm) -> Form {
         avatar_kb: f.avatar_kb,
         sticker_kb: f.sticker_kb,
         file_days: f.file_days,
+        image_days: f.image_days,
         message_days: f.message_days,
+        delete_oldest: f.delete_oldest,
         max_guilds: f.max_guilds,
         max_total_guilds: f.max_total_guilds,
         operators_only: f.operators_only,
@@ -291,7 +299,7 @@ pub(crate) fn snapshot(s: &AppState) -> ServerSettingsSnapshot {
         },
         pin_hint: form::pin_hint(view.map_or(LaunchSource::Config, |v| v.source)),
         publishes: view.is_some_and(|v| v.publishes),
-        media_used_mb: form::megabytes(view.map_or(0, |v| v.media_used_bytes)),
+        media_used_mb: form::megabytes(view.map_or(0, |v| v.usage.total())),
         media_min_mb: crate::protocol::MIN_MEDIA_MAX_BYTES / form::MIB,
         default_guild: s.default_guild.map(|g| g.to_string()),
         default_choices: form::public_guilds(s)
@@ -342,7 +350,10 @@ mod tests {
             },
             source: LaunchSource::SelfHost,
             publishes: true,
-            media_used_bytes: 3 * form::MIB,
+            usage: crate::protocol::StorageUsage {
+                images: 3 * form::MIB,
+                ..Default::default()
+            },
         });
         let read = snapshot(&s);
         let f = read.form.unwrap();

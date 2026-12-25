@@ -31,11 +31,11 @@ fun adoptSaved(before: ServerSettingsForm?, next: ServerSettingsForm?, typed: Se
 
 /** [ServerSettingsForm] as saved state holds it. */
 object ServerFormCodec {
-    private const val FIELDS = 14
+    private const val FIELDS = 16
 
     fun encode(f: ServerSettingsForm): ArrayList<String> = arrayListOf(
         f.name, f.description, f.listedPublic.toString(), f.lat, f.lon, f.mediaMb, f.uploadKb, f.avatarKb,
-        f.stickerKb, f.fileDays, f.messageDays, f.maxGuilds, f.maxTotalGuilds, f.operatorsOnly.toString(),
+        f.stickerKb, f.fileDays, f.messageDays, f.maxGuilds, f.maxTotalGuilds, f.operatorsOnly.toString(), f.imageDays, f.deleteOldest.toString(),
     )
 
     fun decode(p: List<String>): ServerSettingsForm? {
@@ -51,7 +51,9 @@ object ServerFormCodec {
             avatarKb = p[7],
             stickerKb = p[8],
             fileDays = p[9],
+            imageDays = p[14],
             messageDays = p[10],
+            deleteOldest = p[15].toBoolean(),
             maxGuilds = p[11],
             maxTotalGuilds = p[12],
             operatorsOnly = p[13].toBoolean(),

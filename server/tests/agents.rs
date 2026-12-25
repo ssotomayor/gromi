@@ -283,6 +283,7 @@ async fn only_a_mention_or_a_reply_to_the_agent_wakes_it() {
             image_preview: None,
             image_name: None,
             reply_to: Some(answer.id),
+            request_id: None,
         })
         .await
         .unwrap();

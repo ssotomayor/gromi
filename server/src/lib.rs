@@ -182,6 +182,7 @@ async fn build_context(
         loop {
             tick.tick().await;
             voice_xp_state.sweep_files().await;
+            voice_xp_state.share_storage_level();
             for (guild_id, member) in voice_xp_state.award_voice_minute().await {
                 let targets = voice_xp_state.guild_member_pubkeys(guild_id);
                 voice_xp_state.deliver(
@@ -209,6 +210,9 @@ async fn build_context(
             let deleted = sweep_state.sweep_retention().await;
             if deleted > 0 {
                 tracing::info!(deleted, "retention sweep removed expired messages");
+            }
+            if let Err(error) = sweep_state.apply_expiry().await {
+                tracing::error!(%error, "picture and file expiry skipped");
             }
             sweep_state.prune_push_registrations().await;
             let media = sweep_state.sweep_media().await;

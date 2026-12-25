@@ -78,6 +78,8 @@ data class MessageRow(
     val reply: ReplyPreview?,
     val reactions: List<ReactionChip>,
     val image: ImageRef?,
+    /** The server deleted the picture; the row says so in its place. */
+    val imageRemoved: Boolean = false,
     val attachment: FileRef?,
     val card: MessageCard?,
     val pinned: Boolean,

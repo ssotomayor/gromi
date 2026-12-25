@@ -64,6 +64,7 @@ async fn pending() -> Fixture {
             channel_id,
             content: "photo".into(),
             preview: PREVIEW.into(),
+            bytes: 0,
             image_name: None,
             reply_to: None,
         })
@@ -223,6 +224,7 @@ async fn a_closing_socket_takes_back_only_its_own_uploads() {
             channel_id: f.channel_id,
             content: String::new(),
             preview: PREVIEW.into(),
+            bytes: 0,
             image_name: None,
             reply_to: None,
         })

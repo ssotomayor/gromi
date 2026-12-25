@@ -117,7 +117,6 @@ data class GuildSettingsDraft(
     /** Invite-only: hidden from Explore. */
     val `private`: Boolean,
     /** Days as typed; blank keeps them, up to the server's cap. */
-    val retention: String,
     val gate: JoinGate,
     val rules: String,
     val leveling: LevelingDraft,
@@ -208,8 +207,6 @@ data class SettingsLimits(
     val nameChars: Int,
     val descriptionChars: Int,
     val rulesChars: Int,
-    /** The server's longest retention; null keeps messages forever when blank. */
-    val retentionCap: Int?,
     val maxXpPerAction: Int,
     val maxCooldownSecs: Int,
     val maxTiers: Int,
@@ -242,7 +239,6 @@ data class GuildSettings(
     /** Access: the standing code, null while it is fetched. */
     val invite: String?,
     val gates: List<GateChoice>,
-    val retentionHint: String,
     val bans: List<BannedUser>,
     /** Newest first, at most 50. */
     val audit: List<AuditRow>,

@@ -531,7 +531,7 @@ async fn send_dm_attachment(
         .unwrap_or_else(|_| Err(crate::compose::IMAGE_NOT_QUEUED.into()))
 }
 
-/// One attachment of a guild batch: a file waits for the server's word, a picture for its preview.
+/// One attachment of a guild batch: each waits for the server's word.
 async fn send_guild_attachment(
     state: Signal<crate::state::AppState>,
     gateway: crate::state::GatewayTx,
@@ -563,7 +563,7 @@ async fn send_guild_attachment(
                 return Err(crate::chat_view::RECONNECTING.into());
             }
             let progressive = state.peek().server_progressive_image_uploads;
-            for message in crate::compose::guild_image(
+            let picture = crate::compose::guild_image(
                 progressive,
                 channel_id,
                 text,
@@ -571,10 +571,8 @@ async fn send_guild_attachment(
                 preview,
                 image.name,
                 reply_to,
-            ) {
-                gateway.send(message);
-            }
-            Ok(())
+            );
+            crate::compose::send_guild_image(state, &gateway, picture).await
         }
     }
 }
@@ -1748,6 +1746,12 @@ fn PersonRow(message: Message, grouped: bool, on_jump: Option<EventHandler<()>>)
                     super::chat_tools::FileAttachment { attachment }
                 }
                 if let Some(card) = direct_card.clone() { {card} }
+                if message.image_metadata.as_ref().is_some_and(|metadata| metadata.removed) {
+                    div { class: "dxf-image-removed",
+                        span { aria_hidden: "true", dangerous_inner_html: super::icons::IMAGE_OFF }
+                        span { {crate::i18n::text("Picture removed", &[])} }
+                    }
+                }
                 if let Some(address) = message.image.as_ref() {
                     ChatImage {
                         address: address.clone(),

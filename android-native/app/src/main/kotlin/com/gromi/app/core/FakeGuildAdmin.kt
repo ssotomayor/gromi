@@ -75,7 +75,6 @@ internal class FakeGuildAdmin(
         var description: String,
         var banner: String?,
         var inviteOnly: Boolean,
-        var retention: Int?,
         var gate: JoinGate,
         var rules: String,
         var panic: Boolean,
@@ -317,7 +316,6 @@ internal class FakeGuildAdmin(
             admin.inviteOnly = draft.`private`
             workspace.setPublic(guildId, !draft.`private`)
         }
-        if (moved.retention) admin.retention = retentionDays(draft.retention)
         if (moved.gate) {
             admin.gate = draft.gate
             admin.rules = draft.rules.trim()
@@ -509,7 +507,6 @@ internal class FakeGuildAdmin(
         icon = guild.iconImage,
         banner = admin.banner,
         `private` = admin.inviteOnly,
-        retention = (admin.retention?.coerceAtMost(RETENTION_CAP) ?: RETENTION_CAP).toString(),
         gate = admin.gate,
         rules = admin.rules,
         leveling = admin.leveling,
@@ -531,7 +528,6 @@ internal class FakeGuildAdmin(
             imageHelp = "Icon: square works best. Banner: wide (about 4:1). $IMAGE_HELP",
             invite = admin.invite,
             gates = GATES,
-            retentionHint = "Messages older than this are deleted (hourly sweep). This server keeps them at most $RETENTION_CAP days, which also applies when blank.",
             bans = admin.bans.toList(),
             audit = admin.audit.asReversed().take(AUDIT_SHOWN),
             earningChannels = here.filter { !it.kind.isDivider && it.access == null }
@@ -565,7 +561,6 @@ internal class FakeGuildAdmin(
             description = if (sample) "Monthly reads, spoiler-free until the meeting." else "",
             banner = FakeMedia.sentinel("guild-banner:$guildId", "jpg").takeIf { sample },
             inviteOnly = !workspace.isPublic(guildId),
-            retention = 90.takeIf { sample },
             gate = if (sample) JoinGate.Rules else JoinGate.Open,
             rules = if (sample) "1. No spoilers outside #planning.\n2. Be kind about other people's taste." else "",
             panic = false,
@@ -639,7 +634,6 @@ internal class FakeGuildAdmin(
         const val MAX_SOUNDS = 48
         const val SOUND_BYTES = 512L * 1024
         const val SOUND_NAME_CHARS = 32
-        const val RETENTION_CAP = 365
         const val CONNECT_FIRST = "Connect to a server first."
         const val NO_GUILD = "That guild is not here."
         const val IMAGE_HELP = "PNG, JPEG, GIF or WebP. Originals: avatars up to 8 MB, banners up to 10 MB. Up to 2 MiB once cropped."
@@ -651,7 +645,6 @@ internal class FakeGuildAdmin(
             nameChars = GUILD_NAME_CHARS,
             descriptionChars = 280,
             rulesChars = 1000,
-            retentionCap = RETENTION_CAP,
             maxXpPerAction = MAX_XP_PER_ACTION,
             maxCooldownSecs = MAX_XP_COOLDOWN,
             maxTiers = MAX_TIERS,
@@ -699,7 +692,7 @@ internal class FakeGuildAdmin(
             Permission.KickMembers to ("Kick members" to "Remove members; they can come back with an invite."),
             Permission.BanMembers to ("Ban members" to "Ban members so they can't come back, and lift bans."),
             Permission.ManageRoles to ("Manage roles" to "Create, edit and reorder roles, and give or take roles made only of permissions already held."),
-            Permission.ManageGuild to ("Manage guild" to "Change the guild's profile, accent, access, panic mode, file limits, retention and leveling; read the audit log; manage soundboard sounds; install apps; make invites."),
+            Permission.ManageGuild to ("Manage guild" to "Change the guild's profile, accent, access, panic mode and leveling; read the audit log; manage soundboard sounds; install apps; make invites."),
             Permission.CreateInvite to ("Create invites" to "Make and replace the invite link."),
             Permission.ManageEmojis to ("Manage emojis & stickers" to "Add, rename and remove custom emoji and stickers."),
             Permission.DisconnectMembers to ("Disconnect from voice" to "Drop someone from a voice channel."),

@@ -20,8 +20,12 @@ data class ServerSettingsForm(
     val avatarKb: String,
     val stickerKb: String,
     val fileDays: String,
+    /** Blank keeps chat pictures as long as their message. */
+    val imageDays: String,
     /** Blank keeps it forever. */
     val messageDays: String,
+    /** A full server deletes the oldest chat pictures and files instead of refusing new ones. */
+    val deleteOldest: Boolean,
     val maxGuilds: String,
     /** Blank is no limit. */
     val maxTotalGuilds: String,

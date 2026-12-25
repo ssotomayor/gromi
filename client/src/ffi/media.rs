@@ -359,7 +359,7 @@ impl Core {
                 return Err(crate::chat_view::RECONNECTING.into());
             }
             let progressive = state.peek().server_progressive_image_uploads;
-            for message in crate::compose::guild_image(
+            let picture = crate::compose::guild_image(
                 progressive,
                 channel,
                 content,
@@ -367,8 +367,11 @@ impl Core {
                 preview,
                 name,
                 reply_to,
-            ) {
-                gateway.send(message);
+            );
+            gateway.send(picture.first);
+            file_answer(state, picture.request_id).await?;
+            if let Some(original) = picture.original {
+                gateway.send(original);
             }
             Ok(())
         })
@@ -410,7 +413,7 @@ impl Core {
     }
 }
 
-/// The server's word on a file, or the composer's after its patience.
+/// The server's word on a file or a picture, or the composer's after its patience.
 async fn file_answer(state: Store<AppState>, request_id: Id) -> Answer<()> {
     let mut changes = state.changes();
     let wait = async {

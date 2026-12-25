@@ -138,6 +138,7 @@ fn say(gateway: &GatewayTx, channel_id: Id, content: &str) {
         image: None,
         image_preview: None,
         reply_to: None,
+        request_id: None,
     });
 }
 
