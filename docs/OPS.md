@@ -130,8 +130,8 @@ then `import f.json` on the target. Fresh ids, pubkeys preserved.
 
 | Setting | Default | Where |
 |---|---|---|
-| File size | 10 MB | Server Settings → Storage and limits (operator only); the same in every guild |
-| File lifetime | 7 days | Same place; 1–365 days, applied to stored files too. Pinned files stay |
+| File size | 10 MB | Server settings → Upload sizes (operator only); the same in every guild |
+| File lifetime | 7 days | Server settings → Storage; 1–365 days, applied to stored files too. Pinned files stay |
 | Chat picture lifetime | forever | Same place; an expired picture leaves its message, marked "Picture removed". Pinned pictures stay |
 | Total media storage | 2 GiB | `GROMI_MEDIA_MAX_BYTES`; shared by files, pictures and sounds |
 

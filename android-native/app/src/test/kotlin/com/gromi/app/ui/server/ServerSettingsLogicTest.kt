@@ -1,7 +1,10 @@
 package com.gromi.app.ui.server
 
-import com.gromi.app.model.ServerSettingsChanges
+import com.gromi.app.model.CleanupOutcome
+import com.gromi.app.model.ServerSettingsAsk
 import com.gromi.app.model.ServerSettingsForm
+import com.gromi.app.model.StorageCleanup
+import com.gromi.app.model.StorageOver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -16,18 +19,50 @@ class ServerSettingsLogicTest {
     )
 
     @Test
-    fun saveIsOfferedEverywhereButAppsAndOnGuildsOnlyOnceSomethingMoved() {
-        assertTrue(saveShown(ServerSection.Identity, dirty = false))
-        assertTrue(saveShown(ServerSection.Storage, dirty = false))
-        assertFalse(saveShown(ServerSection.Guilds, dirty = false))
-        assertTrue(saveShown(ServerSection.Guilds, dirty = true))
-        assertFalse(saveShown(ServerSection.Apps, dirty = true))
+    fun onlyTheSectionsThatMovedAreMarked() {
+        assertEquals(emptyList<ServerSection>(), unsavedSections(saved, saved))
+        assertEquals(emptyList<ServerSection>(), unsavedSections(null, saved))
+        assertEquals(
+            listOf(ServerSection.Identity, ServerSection.Storage),
+            unsavedSections(saved, saved.copy(lat = "1", deleteOldest = true)),
+        )
+        assertEquals(listOf(ServerSection.Uploads), unsavedSections(saved, saved.copy(stickerKb = "1000")))
     }
 
     @Test
-    fun aShorterHistoryAsksBeforeItIsSent() {
-        assertEquals(SaveStep.Confirm(30), saveStep(ServerSettingsChanges(dirty = true, shortensHistory = 30)))
-        assertEquals(SaveStep.Send, saveStep(ServerSettingsChanges(dirty = true, shortensHistory = null)))
+    fun anUploadSizeIsTypedInMbAndKeptInKb() {
+        assertEquals("2097", kbOf("2.097"))
+        assertEquals("1500", kbOf("1,5"))
+        assertEquals(UNSET, kbOf(UNSET))
+        assertEquals("2.097", mbTyped("2097"))
+        assertEquals("10", mbTyped("10000"))
+    }
+
+    @Test
+    fun anEmptiedNumberIsNotNoLimit() {
+        assertEquals(UNSET, numberTyped("", decimal = false))
+        assertEquals("12", numberTyped("1a2.", decimal = false))
+        assertEquals("1.5", numberTyped("1.5", decimal = true))
+    }
+
+    @Test
+    fun freeingSpaceTakesOnlyTheKindsLeftOn() {
+        val found = StorageCleanup(
+            90, 90, 3, 0, "3 MB", "0 MB",
+            CleanupOutcome("3 MB", "7 MB"), CleanupOutcome("0 MB", "10 MB"), CleanupOutcome("3 MB", "7 MB"), done = false,
+        )
+        assertEquals("3 MB", cleanupOutcome(found, pictures = true, files = true)?.freed)
+        assertNull("no file is that old", cleanupOutcome(found, pictures = false, files = true))
+        assertNull(cleanupOutcome(found, pictures = false, files = false))
+    }
+
+    @Test
+    fun aLowerLimitDeletesOnlyWhenToldTo() {
+        val over = ServerSettingsAsk("", "", null, null, null, StorageOver("256 MB", "213 MB", alwaysFrees = false))
+        assertFalse(asksToDelete(over, free = false))
+        assertTrue(asksToDelete(over, free = true))
+        assertTrue(asksToDelete(over.copy(over = over.over?.copy(alwaysFrees = true)), free = false))
+        assertTrue(asksToDelete(over.copy(over = null, historyDays = 30), free = false))
     }
 
     @Test

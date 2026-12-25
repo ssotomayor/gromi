@@ -5,7 +5,14 @@ import com.gromi.app.model.ConnectionStatus
 import com.gromi.app.model.GuildChoice
 import com.gromi.app.model.ServerAppsTab
 import com.gromi.app.model.ServerSettingPins
+import com.gromi.app.model.CleanupOutcome
+import com.gromi.app.model.ServerSettingsAsk
 import com.gromi.app.model.ServerSettingsChanges
+import com.gromi.app.model.StorageCleanup
+import com.gromi.app.model.StorageLevel
+import com.gromi.app.model.StorageOver
+import com.gromi.app.model.StorageOverview
+import com.gromi.app.model.StoragePart
 import com.gromi.app.model.ServerSettingsForm
 import com.gromi.app.model.ServerSettingsSnapshot
 import com.gromi.app.ui.workspace.pubkeyFromInput
@@ -21,7 +28,7 @@ import kotlinx.coroutines.launch
 
 /**
  * [FakeCore]'s Server Settings: what the operator's server holds, a location pinned by the host
- * form, a history ceiling whose drop must be confirmed, and the apps policy with its lists.
+ * form, limits whose drop must be confirmed, storage that can be freed, and the apps policy.
  */
 internal class FakeServerSettings(
     private val scope: CoroutineScope,
@@ -34,6 +41,9 @@ internal class FakeServerSettings(
     private var loaded = false
     private var appsLoaded = false
     private var policy = AppsPolicy.Open
+    private var imagesMb = 331L
+    private var filesMb = 84L
+    private var cleaned: StorageCleanup? = null
     private val approved = mutableListOf<String>()
     private val banned = mutableListOf(FakeApps.CURATOR_KEY)
     private val revision = MutableStateFlow(0L)
@@ -80,8 +90,9 @@ internal class FakeServerSettings(
             pinned = ServerSettingPins(location = true),
             pinHint = "Set in the form you host from; change it there next time you host.",
             publishes = true,
-            mediaUsedMb = "412.3",
             mediaMinMb = 16,
+            storage = storage().takeIf { loaded },
+            cleanup = cleaned,
             defaultGuild = current,
             defaultChoices = guilds.filter { workspace.isPublic(it.id) }.map { GuildChoice(it.id, it.name) },
             unlistedDefault = unlisted,
@@ -97,18 +108,76 @@ internal class FakeServerSettings(
     fun changes(form: ServerSettingsForm): Result<ServerSettingsChanges> {
         if (!shown()) return Result.failure(CoreError(FakeAgents.NOT_OPERATOR))
         if (!loaded) return Result.failure(CoreError(NOT_LOADED))
-        val shortens = runCatching { days(form.messageDays) }.getOrNull()?.let { shortensHistory(days(saved.messageDays), it) }
-        return Result.success(ServerSettingsChanges(dirty = form != saved, shortensHistory = shortens))
+        return Result.success(ServerSettingsChanges(dirty = form != saved, ask = if (parse(form) == null) ask(form) else null))
     }
 
-    fun save(form: ServerSettingsForm, confirmed: Boolean): Result<Unit> {
+    private fun usedMb() = imagesMb + filesMb + OTHER_MB
+
+    private fun storage(): StorageOverview {
+        val limit = saved.mediaMb.trim().toLongOrNull() ?: 1L
+        val used = usedMb()
+        val part = { label: String, mb: Long -> StoragePart(label, "$mb MB", mb.toFloat() / maxOf(limit, used)) }
+        val percent = (used * 100 / limit).toInt()
+        val level = when {
+            saved.deleteOldest || percent < 80 -> StorageLevel.Ok
+            percent >= 99 -> StorageLevel.Full
+            else -> StorageLevel.Near
+        }
+        return StorageOverview(
+            "$used MB", "$limit MB", percent, level,
+            listOf(part("Chat pictures", imagesMb), part("Chat files", filesMb), part("Avatars and banners", 22), part("Emojis and sounds", 18), part("Apps", 14), part("Everything else", 0)),
+        )
+    }
+
+    /** `form::ask`: what this save would delete. */
+    private fun ask(form: ServerSettingsForm): ServerSettingsAsk? {
+        val history = shortens(days(saved.messageDays), days(form.messageDays))
+        val images = shortens(days(saved.imageDays), days(form.imageDays))
+        val files = shortens(days(saved.fileDays), days(form.fileDays))
+        val limit = form.mediaMb.trim().toLong()
+        val lowered = limit < saved.mediaMb.trim().toLong()
+        val over = StorageOver("$limit MB", "${minOf(usedMb() - limit, imagesMb + filesMb)} MB", form.deleteOldest)
+            .takeIf { limit < usedMb() && (lowered || (form.deleteOldest && !saved.deleteOldest)) }
+        if (history == null && images == null && files == null && over == null) return null
+        return ServerSettingsAsk(
+            title = if (over != null) "${over.limit} is less than what's stored" else "Delete what is already stored?",
+            help = if (over != null) "This server is using ${usedMb()} MB, which is ${usedMb() - limit} MB over the new limit." else "The new limits apply to every guild, including what is already stored.",
+            historyDays = history, imageDays = images, fileDays = files, over = over,
+        )
+    }
+
+    /** Half of each kind for every age, so there is something to see go. */
+    fun cleanup(imageDays: Int?, fileDays: Int?, delete: Boolean) {
+        if (!shown()) return
+        cleaned = null
+        bump()
+        scope.launch {
+            delay(FETCH)
+            val images = if (imageDays == null) 0 else imagesMb / 2
+            val files = if (fileDays == null) 0 else filesMb / 2
+            val used = usedMb()
+            val outcome = { mb: Long -> CleanupOutcome("$mb MB", "${used - mb} MB") }
+            if (delete) {
+                imagesMb -= images
+                filesMb -= files
+            }
+            cleaned = StorageCleanup(
+                imageDays, fileDays, images.toInt(), files.toInt(), "$images MB", "$files MB",
+                outcome(images), outcome(files), outcome(images + files), done = delete,
+            )
+            bump()
+        }
+    }
+
+    fun save(form: ServerSettingsForm, confirmed: Boolean, free: Boolean): Result<Unit> {
         if (!shown()) return Result.failure(CoreError(FakeAgents.NOT_OPERATOR))
         if (!loaded) return Result.failure(CoreError(NOT_LOADED))
         val problem = parse(form)
         if (problem != null) return Result.failure(CoreError(problem))
-        if (!confirmed && shortensHistory(days(saved.messageDays), days(form.messageDays)) != null) {
-            return Result.failure(CoreError("That deletes older messages. Confirm to save."))
-        }
+        val asked = ask(form)
+        if (!confirmed && asked != null) return Result.failure(CoreError("That deletes what is already stored. Confirm to save."))
+        val limit = form.mediaMb.trim().toLong()
+        if (asked?.over != null && (free || form.deleteOldest)) imagesMb = maxOf(0, limit - filesMb - OTHER_MB)
         saved = form.copy(name = form.name.trim(), description = form.description.trim(), lat = form.lat.trim(), lon = form.lon.trim())
         bump()
         return Result.success(Unit)
@@ -144,24 +213,26 @@ internal class FakeServerSettings(
     /** `Form::parse`'s refusals: only what is not a number, the server checking the rest. */
     private fun parse(form: ServerSettingsForm): String? {
         val numbers = listOf(
-            form.mediaMb to "Media storage",
-            form.uploadKb to "Chat files",
-            form.avatarKb to "Avatars and banners",
-            form.stickerKb to "Emojis and stickers",
-            form.fileDays to "File expiry",
+            form.mediaMb to "Storage limit",
+            form.uploadKb to "Chat pictures and files",
+            form.avatarKb to "Guild icons, banners and event covers",
+            form.stickerKb to "Stickers",
+            form.fileDays to "Chat files",
             form.maxGuilds to "Guilds per person",
         )
         if (form.lat.isBlank() != form.lon.isBlank() || listOf(form.lat, form.lon).any { it.isNotBlank() && it.trim().toDoubleOrNull() == null }) {
             return "A location is a latitude and a longitude, or both left blank."
         }
         numbers.firstOrNull { it.first.trim().toLongOrNull()?.takeIf { n -> n >= 0 } == null }?.let { return "${it.second} must be a whole number." }
-        if (form.messageDays.isNotBlank() && form.messageDays.trim().toIntOrNull() == null) return "Message history must be a whole number."
+        if (form.messageDays.isNotBlank() && form.messageDays.trim().toIntOrNull() == null) return "Messages must be a whole number."
+        if (form.imageDays.isNotBlank() && form.imageDays.trim().toIntOrNull() == null) return "Chat pictures must be a whole number."
         if (form.maxTotalGuilds.isNotBlank() && form.maxTotalGuilds.trim().toIntOrNull() == null) return "Guilds on this server must be a whole number."
         return null
     }
 
     companion object {
         const val FETCH = 500L
+        const val OTHER_MB = 54L
         const val NOT_LOADED = "The server has not sent its settings yet."
 
         val SAMPLE = ServerSettingsForm(
@@ -185,8 +256,8 @@ internal class FakeServerSettings(
 
         private fun days(text: String): Int? = text.trim().takeIf { it.isNotEmpty() }?.toInt()
 
-        /** `shortens_history`: a lower ceiling deletes history for good. */
-        fun shortensHistory(before: Int?, after: Int?): Int? = when {
+        /** `form::shortens`: fewer days delete what more kept. */
+        fun shortens(before: Int?, after: Int?): Int? = when {
             after == null -> null
             before == null -> after
             after < before -> after

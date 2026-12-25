@@ -56,23 +56,23 @@ fn an_operator_reads_and_saves_server_settings_and_a_member_is_refused() {
     assert_eq!(snap.apps.unwrap().policy, AppsPolicy::Open);
     form.name = "Book Club".into();
     form.upload_kb = "lots".into();
-    let bad = front.ask(front.core.save_server_settings(form.clone(), false));
+    let bad = front.ask(front.core.save_server_settings(form.clone(), false, false));
     assert!(
-        matches!(bad, Err(CoreError::Failed { ref detail }) if detail == "Chat files must be a whole number."),
+        matches!(bad, Err(CoreError::Failed { ref detail }) if detail == "Chat pictures and files must be a whole number."),
         "{bad:?}"
     );
     form.upload_kb = "2000".into();
     form.message_days = "30".into();
     let changes = front.call(front.core.server_settings_changes(form.clone()));
     assert!(changes.dirty);
-    assert_eq!(changes.shortens_history, Some(30));
+    assert_eq!(changes.ask.and_then(|a| a.history_days), Some(30));
     assert!(
         front
-            .ask(front.core.save_server_settings(form.clone(), false))
+            .ask(front.core.save_server_settings(form.clone(), false, false))
             .is_err(),
         "a shorter history asks first"
     );
-    front.call(front.core.save_server_settings(form, true));
+    front.call(front.core.save_server_settings(form, true, false));
     front.until(
         "the saved name",
         |core| async move { core.server_settings().await },
@@ -81,6 +81,22 @@ fn an_operator_reads_and_saves_server_settings_and_a_member_is_refused() {
                 .filter(|f| f.name == "Book Club" && f.message_days == "30")
                 .map(|_| ())
         },
+    );
+    front.call(front.core.preview_storage_cleanup(Some(30), None));
+    front.until(
+        "the count of what is older",
+        |core| async move { core.server_settings().await },
+        |s| {
+            s.cleanup
+                .filter(|c| !c.done && c.image_days == Some(30) && c.file_days.is_none())
+                .map(|_| ())
+        },
+    );
+    front.call(front.core.free_storage(Some(30), None));
+    front.until(
+        "what was deleted",
+        |core| async move { core.server_settings().await },
+        |s| s.cleanup.filter(|c| c.done).map(|_| ()),
     );
     front.call(front.core.set_apps_policy(AppsPolicy::Approved));
     front.until(
