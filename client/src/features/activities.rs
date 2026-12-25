@@ -1209,6 +1209,7 @@ fn handle_rpc(
                             image: None,
                             image_preview: None,
                             reply_to: None,
+                            request_id: None,
                         })
                         .is_err()
                     {

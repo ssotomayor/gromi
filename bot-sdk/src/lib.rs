@@ -349,6 +349,7 @@ impl Bot {
             image: None,
             image_preview: None,
             reply_to: None,
+            request_id: None,
         })
         .await
     }
@@ -366,6 +367,7 @@ impl Bot {
             image: None,
             image_preview: None,
             reply_to: Some(reply_to),
+            request_id: None,
         })
         .await
     }

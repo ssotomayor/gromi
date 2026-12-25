@@ -122,6 +122,7 @@ async fn sender_preview_is_stored_beside_the_unchanged_original_and_persisted() 
             channel_id: channel,
             content: "photo".into(),
             preview: preview.clone(),
+            bytes: 0,
             image_name: None,
             reply_to: None,
         })

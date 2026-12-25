@@ -2051,10 +2051,14 @@ pub(crate) fn apply(
             channel_id,
             message_id,
             pinned,
+            file_expires_ms,
         } => {
             if let Some(messages) = s.messages.get_mut(&channel_id) {
                 for message in messages.iter_mut().filter(|m| m.id == message_id) {
                     message.pinned = pinned;
+                    if let Some(file) = &mut message.attachment {
+                        file.expires_ms = file_expires_ms;
+                    }
                 }
             }
             if let Some((cid, _, messages)) = &mut s.message_search
@@ -2062,6 +2066,9 @@ pub(crate) fn apply(
             {
                 for message in messages.iter_mut().filter(|m| m.id == message_id) {
                     message.pinned = pinned;
+                    if let Some(file) = &mut message.attachment {
+                        file.expires_ms = file_expires_ms;
+                    }
                 }
             }
         }
@@ -2293,6 +2300,39 @@ pub(crate) fn apply(
         ServerMessage::ServerSettings { view } => {
             s.server_settings = Some(view);
         }
+        ServerMessage::StorageCleanup {
+            scope,
+            totals,
+            done,
+        } => {
+            s.storage_cleanup = Some(crate::state::StorageCleanup {
+                scope,
+                totals,
+                done,
+            });
+        }
+        ServerMessage::StorageStatus {
+            level,
+            used_bytes,
+            max_bytes,
+        } => {
+            let status = crate::state::StorageStatus {
+                level,
+                used_bytes,
+                max_bytes,
+            };
+            if let Some(warning) =
+                crate::server_settings_form::storage_warning(s.storage_status, status)
+            {
+                s.error_toast = Some(warning);
+            }
+            s.storage_status = Some(status);
+        }
+        ServerMessage::MediaRemoved {
+            channel_id,
+            images,
+            files,
+        } => s.media_removed(channel_id, &images, &files),
         ServerMessage::GuildUpdate(guild) => {
             if let Some(slot) = s.guilds.iter_mut().find(|g| g.id == guild.id) {
                 *slot = guild;

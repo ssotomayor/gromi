@@ -180,7 +180,7 @@ private fun StorageSection(vm: ServerSettingsViewModel, snapshot: ServerSettings
     val pinned = snapshot.pinned.mediaMaxBytes
     Field(t("Media storage (MB)")) {
         Input(form.mediaMb, { typed -> vm.edit { it.copy(mediaMb = typed) } }, enabled = !pinned, number = true)
-        val used = t("{0} MB in use. Past the cap, uploads are refused; nothing is deleted.", snapshot.mediaUsedMb)
+        val used = t("{0} MB in use.", snapshot.mediaUsedMb)
         Hint(if (pinned) used + " " + snapshot.pinHint else used)
     }
     Field(t("Largest upload any guild may allow (KB)")) {
@@ -198,15 +198,15 @@ private fun StorageSection(vm: ServerSettingsViewModel, snapshot: ServerSettings
                 Input(form.stickerKb, { typed -> vm.edit { it.copy(stickerKb = typed) } }, number = true)
             }
         }
-        Hint(t("Up to 10000 KB. A guild keeps its own lower limit; one set higher is held to this."))
+        Hint(t("Up to 10000 KB, the same in every guild."))
     }
     Field(t("Longest a chat file is kept (days)")) {
         Input(form.fileDays, { typed -> vm.edit { it.copy(fileDays = typed) } }, number = true)
-        Hint(t("Applies to files uploaded from now on."))
+        Hint(t("Applies to every guild, including what is already stored."))
     }
     Field(t("Longest message history any guild keeps (days)")) {
         Input(form.messageDays, { typed -> vm.edit { it.copy(messageDays = typed) } }, placeholder = t("forever"), number = true)
-        Hint(t("Blank lets each guild decide. Older messages are deleted by the hourly sweep, in every guild."))
+        Hint(t("Applies to every guild, including what is already stored."))
     }
 }
 

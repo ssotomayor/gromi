@@ -623,8 +623,8 @@ pub(crate) async fn image_preview(image: String) -> Option<String> {
     .flatten()
 }
 
-/// A guild picture as the server takes it: the preview first when it shows the
-/// row before the original arrives, else one message.
+/// A guild picture as the server takes it: what is sent first, the id its answer
+/// carries, and the original to send once the preview was taken.
 pub(crate) fn guild_image(
     progressive: bool,
     channel_id: Id,
@@ -633,31 +633,63 @@ pub(crate) fn guild_image(
     preview: Option<String>,
     image_name: Option<String>,
     reply_to: Option<Id>,
-) -> Vec<ClientMessage> {
+) -> GuildImage {
+    let request_id = Id::new_v4();
     match preview {
-        Some(preview) if progressive => {
-            let upload_id = Id::new_v4();
-            vec![
-                ClientMessage::BeginImageUpload {
-                    upload_id,
-                    channel_id,
-                    content,
-                    preview,
-                    image_name,
-                    reply_to,
-                },
-                ClientMessage::CompleteImageUpload { upload_id, image },
-            ]
-        }
-        image_preview => vec![ClientMessage::SendMessage {
-            image_name,
-            channel_id,
-            content,
-            image: Some(image),
-            image_preview,
-            reply_to,
-        }],
+        Some(preview) if progressive => GuildImage {
+            request_id,
+            first: ClientMessage::BeginImageUpload {
+                upload_id: request_id,
+                channel_id,
+                content,
+                preview,
+                bytes: image
+                    .split_once(";base64,")
+                    .map_or(0, |(_, b64)| (b64.len() / 4 * 3) as u64),
+                image_name,
+                reply_to,
+            },
+            original: Some(ClientMessage::CompleteImageUpload {
+                upload_id: request_id,
+                image,
+            }),
+        },
+        image_preview => GuildImage {
+            request_id,
+            first: ClientMessage::SendMessage {
+                image_name,
+                channel_id,
+                content,
+                image: Some(image),
+                image_preview,
+                reply_to,
+                request_id: Some(request_id),
+            },
+            original: None,
+        },
     }
+}
+
+pub(crate) struct GuildImage {
+    pub(crate) request_id: Id,
+    pub(crate) first: ClientMessage,
+    pub(crate) original: Option<ClientMessage>,
+}
+
+/// Sends a picture, waiting for the server to take it, so a refusal leaves the
+/// draft where it was. The original follows on its own: its row is already shown.
+#[cfg(feature = "ui")]
+pub(crate) async fn send_guild_image(
+    state: Store<AppState>,
+    gateway: &crate::state::GatewayTx,
+    picture: GuildImage,
+) -> Result<(), String> {
+    gateway.send(picture.first);
+    file_confirmed(state, picture.request_id).await?;
+    if let Some(original) = picture.original {
+        gateway.send(original);
+    }
+    Ok(())
 }
 
 /// A picked GIF goes on its own, leaving the draft where it is.
@@ -688,6 +720,7 @@ pub(crate) fn send_gif(
         image: None,
         image_preview: None,
         reply_to,
+        request_id: None,
     });
     Ok(())
 }

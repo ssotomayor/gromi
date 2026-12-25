@@ -11,7 +11,7 @@ import org.junit.Test
 class ServerSettingsLogicTest {
     private val saved = ServerSettingsForm(
         name = "purple-fox-42", description = "", listedPublic = true, lat = "", lon = "", mediaMb = "2048",
-        uploadKb = "10000", avatarKb = "2000", stickerKb = "2000", fileDays = "30", messageDays = "365",
+        uploadKb = "10000", avatarKb = "2000", stickerKb = "2000", fileDays = "30", imageDays = "", messageDays = "365", deleteOldest = false,
         maxGuilds = "5", maxTotalGuilds = "", operatorsOnly = false,
     )
 

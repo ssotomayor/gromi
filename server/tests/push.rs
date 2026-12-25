@@ -502,6 +502,7 @@ async fn a_file_and_a_finished_image_upload_push_too() {
             channel_id: s.text,
             content: "@bob a picture".into(),
             preview: upload::PREVIEW.into(),
+            bytes: 0,
             image_name: Some("p.png".into()),
             reply_to: None,
         },

@@ -494,6 +494,7 @@ private fun Body(row: MessageRow, customEmoji: Set<String>, zone: ZoneId, action
     if (row.pinned) Text(t("📌 Pinned"), color = colors.textDim, fontSize = 12.sp)
     row.attachment?.let { FileCard(it, zone, actions.downloadOf(it.media), actions.onDownload) }
     row.image?.let { ChatImage(it, actions.onImage) }
+    if (row.imageRemoved) Text(t("Picture removed"), color = colors.textDim, fontSize = 12.sp)
     row.dmImage?.let { image ->
         val bytes = image.fileBytes
         if (bytes == null || image.upload) {

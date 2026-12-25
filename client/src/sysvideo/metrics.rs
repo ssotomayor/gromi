@@ -117,13 +117,13 @@ impl Snapshot {
     ) -> Option<f64> {
         let frames = samples.checked_sub(previous_samples)?;
         let elapsed = current_us.checked_sub(previous_us)?;
-        (frames > 0).then(|| elapsed as f64 / frames as f64 / 1000.0)
+        (frames > 0).then_some(elapsed as f64 / frames as f64 / 1000.0)
     }
 
     pub fn processing_ms_since(self, previous: Self) -> Option<f64> {
         let frames = self.frames.checked_sub(previous.frames)?;
         let elapsed = self.processing_us.checked_sub(previous.processing_us)?;
-        (frames > 0).then(|| elapsed as f64 / frames as f64 / 1000.0)
+        (frames > 0).then_some(elapsed as f64 / frames as f64 / 1000.0)
     }
 }
 

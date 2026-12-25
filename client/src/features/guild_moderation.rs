@@ -1,67 +1,16 @@
-//! Guild settings' Moderation tab: retention (held for Save), and kicks, bans and
-//! the audit log, which act at once.
+//! Guild settings' Moderation tab: kicks, bans and the audit log, which act at once.
 
 use dioxus::prelude::*;
 
-use super::form_kit::{Card, Stepper, Switch, icon};
+use super::form_kit::{Card, icon};
 use crate::guild_settings_form as form;
 use crate::identity::truncate_pubkey;
 use crate::protocol::{ClientMessage, Id};
 use crate::state::{use_app_state, use_gateway};
 
-/// Where the days start when "as long as the server allows" is turned off.
-const FIRST_DAYS: u64 = 7;
-
 #[component]
-pub fn ModerationTab(
-    guild_id: Id,
-    retention: Signal<String>,
-    can_kick: bool,
-    can_ban: bool,
-) -> Element {
-    let state = use_app_state();
-    let cap = state.read().server_info.limits.max_message_retention_days;
-    // With a cap, "blank" is stored as the cap (`Draft::of`), so both read as the switch on.
-    let longest = cap.map(|c| c.to_string()).unwrap_or_default();
-    let typed = retention().trim().to_string();
-    let as_long = typed.is_empty() || typed == longest;
-    let days = typed.parse::<u64>().unwrap_or(FIRST_DAYS);
-    let max = u64::from(cap.unwrap_or(3650));
-
+pub fn ModerationTab(guild_id: Id, can_kick: bool, can_ban: bool) -> Element {
     rsx! {
-        Card {
-            icon_svg: super::icons::CLOCK,
-            title: crate::i18n::text("Message retention", &[]),
-            sub: match cap {
-                Some(cap) => crate::i18n::text("Messages older than this are deleted (hourly sweep). This server keeps them at most {0} days, which also applies when blank.", &[cap.to_string()]),
-                None => crate::i18n::text("Messages older than this are deleted (hourly sweep). Blank keeps everything forever.", &[]),
-            },
-            Switch {
-                label: crate::i18n::text("Keep as long as the server allows", &[]),
-                help: match cap {
-                    Some(cap) => crate::i18n::text("At most {0} days on this server.", &[cap.to_string()]),
-                    None => crate::i18n::text("Forever, on this server.", &[]),
-                },
-                on: as_long,
-                onchange: move |on: bool| {
-                    let next = if on { longest.clone() } else { FIRST_DAYS.min(max).to_string() };
-                    retention.set(next);
-                },
-            }
-            if !as_long {
-                div { class: "dxf-gs-row",
-                    span { class: "dxf-kit-label dxf-gs-grow", {crate::i18n::text("Delete messages older than", &[])} }
-                    Stepper {
-                        value: days.min(max),
-                        min: 1,
-                        max,
-                        label: crate::i18n::text("Days to keep messages", &[]),
-                        suffix: crate::i18n::text("days", &[]),
-                        onset: move |v: u64| retention.set(v.to_string()),
-                    }
-                }
-            }
-        }
         if can_kick || can_ban {
             ByKeyModeration { guild_id, can_kick, can_ban }
         }

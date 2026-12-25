@@ -88,7 +88,6 @@ class GuildAdminLogicTest {
             icon = null,
             banner = "media:x.jpg",
             `private` = true,
-            retention = "90",
             gate = JoinGate.Rules,
             rules = "1. Be kind.\n2. No spoilers.",
             leveling = LevelingDraft(
@@ -119,7 +118,6 @@ class GuildAdminLogicTest {
             icon = null,
             banner = null,
             `private` = false,
-            retention = "",
             gate = JoinGate.Open,
             rules = "",
             leveling = LevelingDraft(true, 1, 0, 0, 60, listOf("c1", "c2"), emptyList(), MemberSort.Name),
@@ -130,11 +128,10 @@ class GuildAdminLogicTest {
         assertEquals(1, countChanges(stored, stored.copy(`private` = true)))
         val moved = stored.copy(
             name = "Readers",
-            retention = "30",
             panicMode = true,
             leveling = stored.leveling.copy(perMessage = 2, tiers = listOf(TierDraft(0, "New", null, DEFAULT_TIER_EMOJI))),
         )
-        assertEquals(5, countChanges(stored, moved))
+        assertEquals(4, countChanges(stored, moved))
         assertEquals(1, countChanges(stored, stored.copy(leveling = stored.leveling.copy(levelUpPost = LevelUpPost.Earned))))
     }
 

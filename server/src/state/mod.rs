@@ -20,6 +20,7 @@ mod commands;
 mod events;
 mod instances;
 mod polls;
+mod storage;
 mod voice_session;
 pub use apps::ManifestOutcome;
 pub use voice_session::{VoiceCall, VoiceJoin, VoiceSession};
@@ -132,6 +133,8 @@ pub struct BeginImageUploadInput {
     pub channel_id: Id,
     pub content: String,
     pub preview: String,
+    /// The original's size as the client gives it; the real one is checked when it arrives.
+    pub bytes: u64,
     pub image_name: Option<String>,
     pub reply_to: Option<Id>,
 }
@@ -185,6 +188,12 @@ pub struct Invite {
 
 const MEDIA_GRACE: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
+/// What a base64 data URL decodes to, near enough to ask for room.
+fn data_url_bytes(url: &str) -> u64 {
+    url.split_once(";base64,")
+        .map_or(0, |(_, payload)| (payload.len() / 4 * 3) as u64)
+}
+
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
@@ -221,6 +230,7 @@ pub struct AppState {
     pub agent_host: std::sync::Arc<crate::agents::AgentHost>,
     pub apps_policy: std::sync::Mutex<crate::protocol::AppsPolicy>,
     pub server_settings: std::sync::Mutex<crate::server_settings::Settings>,
+    storage_level: std::sync::Mutex<crate::protocol::StorageLevel>,
     pub publish_options: tokio::sync::watch::Sender<crate::rendezvous::PublishOptions>,
     /// Keys the operator approved or banned (#455).
     pub app_rules: DashMap<String, crate::server_apps::AppRule>,
@@ -282,6 +292,7 @@ impl AppState {
             agent_host: Default::default(),
             apps_policy: Default::default(),
             server_settings: Default::default(),
+            storage_level: Default::default(),
             publish_options: tokio::sync::watch::Sender::new(Default::default()),
             app_rules: DashMap::new(),
             activity_instances: Default::default(),
@@ -471,7 +482,6 @@ impl AppState {
             description: None,
             icon_image: None,
             banner: None,
-            retention_days: None,
             join_gate: crate::protocol::JoinGate::Open,
             rules: None,
             panic_mode: false,
@@ -872,6 +882,13 @@ impl AppState {
     pub fn newer_profile(&self, pubkey: &str, updated_at: i64) -> Option<Profile> {
         let held = self.profiles.get(pubkey).map(|p| p.value().clone())?;
         (held.updated_at > updated_at).then(|| self.shown_profile(held))
+    }
+
+    pub fn held_profile(&self, pubkey: &str) -> Profile {
+        self.profiles
+            .get(pubkey)
+            .map(|p| p.value().clone())
+            .unwrap_or_default()
     }
 
     fn shown_profile(&self, mut p: Profile) -> Profile {
@@ -1511,7 +1528,6 @@ impl AppState {
             description: None,
             icon_image: None,
             banner: None,
-            retention_days: None,
             join_gate: spec.join_gate,
             rules: None,
             panic_mode: false,
@@ -3137,11 +3153,7 @@ impl AppState {
         let _write = self.durable_writes.lock().await;
         match self.store.referenced_media().await {
             Ok(mut referenced) => {
-                for pending in self.pending_image_uploads.iter() {
-                    if let Some(name) = pending.preview.strip_prefix("media:") {
-                        referenced.insert(name.to_owned());
-                    }
-                }
+                referenced.extend(self.pending_previews());
                 self.media.sweep(&referenced, MEDIA_GRACE)
             }
             Err(e) => {
@@ -3149,36 +3161,6 @@ impl AppState {
                 crate::media::SweepReport::default()
             }
         }
-    }
-
-    pub async fn set_guild_retention(
-        &self,
-        guild_id: Id,
-        days: Option<u32>,
-        by_pubkey: &str,
-    ) -> Result<Guild, String> {
-        let _write = self.durable_writes.lock().await;
-        self.require_permission(guild_id, by_pubkey, Permission::ManageGuild)?;
-        let days = days.map(|d| d.clamp(1, 3650));
-        if let (Some(d), Some(cap)) = (
-            days,
-            crate::server_settings::limits(self).max_message_retention_days,
-        ) && d > cap
-        {
-            return Err(format!("this server keeps messages at most {cap} days"));
-        }
-        let updated = {
-            let mut guild = self
-                .guilds
-                .get(&guild_id)
-                .map(|v| v.clone())
-                .ok_or_else(|| "unknown guild".to_string())?;
-            guild.retention_days = days;
-            guild.clone()
-        };
-        durable(self.store.upsert_guild(&updated).await, "guild retention")?;
-        self.guilds.insert(guild_id, updated.clone());
-        Ok(updated)
     }
 
     pub async fn set_join_gate(
@@ -3386,25 +3368,14 @@ impl AppState {
     }
 
     pub async fn sweep_retention(&self) -> u64 {
-        let limits = crate::server_settings::limits(self);
-        let targets: Vec<(Id, u32)> = self
-            .guilds
-            .iter()
-            .filter_map(|g| {
-                limits
-                    .message_retention(g.retention_days)
-                    .map(|d| (g.id, d))
-            })
-            .collect();
-        let mut total = 0u64;
-        for (gid, days) in targets {
-            let cutoff = chrono::Utc::now().timestamp_millis() - (days as i64) * 86_400_000;
-            match self.store.sweep_guild_messages(gid, cutoff).await {
-                Ok(n) => total += n,
-                Err(e) => tracing::error!(error = %e, %gid, "retention sweep failed"),
-            }
-        }
-        total
+        let Some(days) = crate::server_settings::limits(self).max_message_retention_days else {
+            return 0;
+        };
+        let cutoff = chrono::Utc::now().timestamp_millis() - i64::from(days) * 86_400_000;
+        self.store.sweep_messages(cutoff).await.unwrap_or_else(|e| {
+            tracing::error!(error = %e, "retention sweep failed");
+            0
+        })
     }
 
     pub fn channel_read_only(&self, channel_id: Id) -> bool {
@@ -3716,6 +3687,10 @@ impl AppState {
                     (img.len() as u64)
                         .saturating_add(image_preview.as_ref().map_or(0, |p| p.len() as u64)),
                 )?;
+                self.room_for(
+                    data_url_bytes(&img) + image_preview.as_deref().map_or(0, data_url_bytes),
+                )
+                .await?;
                 let (stored, preview_address) = match image_preview.as_deref() {
                     Some(preview) => self
                         .media
@@ -3772,6 +3747,7 @@ impl AppState {
             channel_id,
             content,
             preview,
+            bytes,
             image_name,
             reply_to,
         } = input;
@@ -3812,6 +3788,18 @@ impl AppState {
         {
             return Err("too many pending image uploads".into());
         }
+        let limit = self
+            .file_policy()
+            .max_bytes
+            .min(crate::protocol::MAX_GUILD_UPLOAD_BYTES as u64);
+        if bytes > limit {
+            return Err(format!(
+                "image too large: this community's size limit is {} KB",
+                limit / 1000
+            ));
+        }
+        self.room_for(bytes.saturating_add(data_url_bytes(&preview)))
+            .await?;
         self.charge_upload(&author.pubkey, preview.len() as u64)?;
         let preview_address = self
             .media
@@ -3911,6 +3899,7 @@ impl AppState {
             .media
             .inline(&pending.preview)
             .ok_or("image preview expired during upload")?;
+        self.room_for(data_url_bytes(&image)).await?;
         let (stored, preview_address) = self
             .media
             .store_chat_image_pair(&image, &preview, limit)
@@ -4007,6 +3996,7 @@ impl AppState {
             return Err("that attachment is not an image".into());
         }
         if let Some(address) = self.media.existing(img) {
+            self.media.hold(&address);
             if self
                 .media
                 .stored_size(&address)
@@ -4056,9 +4046,10 @@ impl AppState {
     ) -> Result<String, String> {
         self.charge_upload(by_pubkey, data_url.len() as u64)?;
         self.media
-            .store_chat_image(data_url, limit)
+            .store_image(data_url, limit)
             .map_err(|e| e.to_string())
     }
+
     pub fn store_sound_upload(&self, by_pubkey: &str, data_url: &str) -> Result<String, String> {
         self.charge_upload(by_pubkey, data_url.len() as u64)?;
         self.media

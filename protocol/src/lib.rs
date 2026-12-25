@@ -251,8 +251,6 @@ pub struct Guild {
     #[serde(default)]
     pub banner: Option<String>,
     #[serde(default)]
-    pub retention_days: Option<u32>,
-    #[serde(default)]
     pub join_gate: JoinGate,
     #[serde(default)]
     pub rules: Option<String>,
@@ -1529,7 +1527,7 @@ pub struct Attachment {
     pub expires_ms: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ImageMetadata {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -1544,6 +1542,9 @@ pub struct ImageMetadata {
     /// Set by the server on `SendSticker`; nothing else about the message says so.
     #[serde(default)]
     pub sticker: bool,
+    /// The server deleted the picture to make room, or it expired; the message stays.
+    #[serde(default)]
+    pub removed: bool,
 }
 
 /// What every guild's uploads are held to: the operator's `ServerLimits`,
@@ -1675,7 +1676,7 @@ impl Permission {
                 "Create, edit and reorder roles, and give or take roles made only of permissions already held."
             }
             Permission::ManageGuild => {
-                "Change the guild's profile, accent, access, panic mode, message retention and leveling; read the audit log; manage soundboard sounds; install apps; make invites."
+                "Change the guild's profile, accent, access, panic mode and leveling; read the audit log; manage soundboard sounds; install apps; make invites."
             }
             Permission::CreateInvite => "Make and replace the invite link.",
             Permission::ManageEmojis => "Add, rename and remove custom emoji and stickers.",
@@ -2134,15 +2135,17 @@ pub const MAX_GUILDS_CEILING: u32 = 100_000;
 pub const MIN_MEDIA_MAX_BYTES: u64 = 16 * 1024 * 1024;
 pub const DEFAULT_MEDIA_MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
-/// The operator's limits. File sizes and file expiry apply to every guild as
-/// they are; a guild's message retention may only be shorter.
+/// The operator's limits, the same in every guild.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ServerLimits {
     pub max_upload_bytes: u64,
     pub max_avatar_bytes: u64,
     pub max_sticker_bytes: u64,
     pub max_file_retention_days: u32,
-    /// `None`: a guild may keep its history forever.
+    /// `None`: chat pictures are kept as long as their message.
+    #[serde(default)]
+    pub max_image_retention_days: Option<u32>,
+    /// `None`: messages are kept forever.
     #[serde(default)]
     pub max_message_retention_days: Option<u32>,
     pub max_guilds_per_owner: u32,
@@ -2160,6 +2163,7 @@ impl Default for ServerLimits {
             max_avatar_bytes: MAX_GUILD_UPLOAD_BYTES as u64,
             max_sticker_bytes: MAX_GUILD_UPLOAD_BYTES as u64,
             max_file_retention_days: DEFAULT_FILE_RETENTION_DAYS,
+            max_image_retention_days: None,
             max_message_retention_days: None,
             max_guilds_per_owner: 10,
             max_guilds: None,
@@ -2177,13 +2181,6 @@ impl ServerLimits {
             max_sticker_bytes: self.max_sticker_bytes,
         }
     }
-
-    pub fn message_retention(&self, guild: Option<u32>) -> Option<u32> {
-        match (guild, self.max_message_retention_days) {
-            (Some(days), Some(cap)) => Some(days.min(cap)),
-            (days, cap) => days.or(cap),
-        }
-    }
 }
 
 /// What every member is told about the server they are on.
@@ -2198,6 +2195,77 @@ pub struct ServerInfo {
     #[serde(default)]
     pub push: Option<String>,
 }
+
+/// What happens to a chat picture or file that no longer fits.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WhenFull {
+    #[default]
+    Refuse,
+    DeleteOldest,
+}
+
+/// Which chat pictures and files a cleanup takes: those older than so many
+/// days, `None` for neither. Pinned messages keep theirs.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
+pub struct CleanupScope {
+    #[serde(default)]
+    pub image_days: Option<u32>,
+    #[serde(default)]
+    pub file_days: Option<u32>,
+}
+
+/// `bytes` is what the disk gets back: a blob something else still shows is not counted.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CleanupTotals {
+    pub images: u32,
+    pub image_bytes: u64,
+    pub files: u32,
+    pub file_bytes: u64,
+}
+
+/// What the media store holds, by what shows it. `other` waits for the sweep.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StorageUsage {
+    pub images: u64,
+    pub files: u64,
+    /// Avatars, banners, guild icons and event covers.
+    pub profiles: u64,
+    /// Emojis, stickers and sounds.
+    pub emojis: u64,
+    pub apps: u64,
+    pub other: u64,
+}
+
+impl StorageUsage {
+    pub fn total(&self) -> u64 {
+        self.images + self.files + self.profiles + self.emojis + self.apps + self.other
+    }
+}
+
+/// Always `Ok` under `WhenFull::DeleteOldest`, which sits near the cap by design.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum StorageLevel {
+    #[default]
+    Ok,
+    Near,
+    Full,
+}
+
+impl StorageLevel {
+    /// Full a little early: at 100% exactly, large uploads were already being refused.
+    pub fn of(used: u64, max: u64, when_full: WhenFull) -> Self {
+        let percent = u128::from(used) * 100 / u128::from(max.max(1));
+        match (when_full, percent) {
+            (WhenFull::DeleteOldest, _) | (_, 0..=79) => Self::Ok,
+            (_, 80..=98) => Self::Near,
+            _ => Self::Full,
+        }
+    }
+}
+
+pub const STORAGE_FULL: &str = "This server's storage is full. Its owner can free up space.";
 
 /// Everything the operator sets in Server Settings. The guild newcomers land
 /// in and the apps policy keep their own commands.
@@ -2214,6 +2282,8 @@ pub struct ServerSettings {
     pub location: Option<rendezvous::GeoPoint>,
     pub media_max_bytes: u64,
     #[serde(default)]
+    pub when_full: WhenFull,
+    #[serde(default)]
     pub limits: ServerLimits,
 }
 
@@ -2225,6 +2295,7 @@ impl Default for ServerSettings {
             listed_public: false,
             location: None,
             media_max_bytes: DEFAULT_MEDIA_MAX_BYTES,
+            when_full: WhenFull::default(),
             limits: ServerLimits::default(),
         }
     }
@@ -2268,7 +2339,7 @@ pub struct ServerSettingsView {
     #[serde(default)]
     pub publishes: bool,
     #[serde(default)]
-    pub media_used_bytes: u64,
+    pub usage: StorageUsage,
 }
 
 /// Refused whole, like an agent: the operator is editing it.
@@ -2306,6 +2377,13 @@ pub fn validate_server_settings(raw: ServerSettings) -> Result<ServerSettings, S
     if !(1..=MAX_FILE_RETENTION_DAYS).contains(&l.max_file_retention_days) {
         return Err(format!(
             "files can be kept 1 to {MAX_FILE_RETENTION_DAYS} days"
+        ));
+    }
+    if l.max_image_retention_days
+        .is_some_and(|d| !(1..=MAX_MESSAGE_RETENTION_DAYS).contains(&d))
+    {
+        return Err(format!(
+            "pictures can be kept 1 to {MAX_MESSAGE_RETENTION_DAYS} days, or forever"
         ));
     }
     if l.max_message_retention_days
@@ -3140,12 +3218,19 @@ pub enum ClientMessage {
         image_preview: Option<String>,
         #[serde(default)]
         reply_to: Option<Id>,
+        /// Named, the answer is a `FileUploadResult` and not a bare `Error`.
+        #[serde(default)]
+        request_id: Option<Id>,
     },
+    /// Answered by `FileUploadResult` under `upload_id` once there is room for `bytes`.
     BeginImageUpload {
         upload_id: Id,
         channel_id: Id,
         content: String,
         preview: String,
+        /// The original's size, so a full server says so before anyone sees the message.
+        #[serde(default)]
+        bytes: u64,
         #[serde(default)]
         image_name: Option<String>,
         #[serde(default)]
@@ -3293,8 +3378,19 @@ pub enum ClientMessage {
     /// Operator only. Answered by `ServerSettings`.
     FetchServerSettings,
     /// Operator only. Pinned fields are kept as the launch configuration set them.
+    /// `free` deletes the oldest chat pictures and files until what is held fits.
     SetServerSettings {
         settings: ServerSettings,
+        #[serde(default)]
+        free: bool,
+    },
+    /// Operator only. What `FreeStorage` with this scope would delete; answered by `StorageCleanup`.
+    PreviewStorageCleanup {
+        scope: CleanupScope,
+    },
+    /// Operator only. Answered by `StorageCleanup` with `done`.
+    FreeStorage {
+        scope: CleanupScope,
     },
     /// Operator only. Answered by `ServerApps`.
     FetchServerApps,
@@ -3590,11 +3686,6 @@ pub enum ClientMessage {
         #[serde(default)]
         banner: Option<String>,
     },
-    SetGuildRetention {
-        guild_id: Id,
-        #[serde(default)]
-        days: Option<u32>,
-    },
     SetJoinGate {
         guild_id: Id,
         gate: JoinGate,
@@ -3707,6 +3798,17 @@ pub enum ServerMessage {
         channel_id: Id,
         message_id: Id,
         pinned: bool,
+        /// When its file expires now; a pinned one never does.
+        #[serde(default)]
+        file_expires_ms: Option<i64>,
+    },
+    /// The messages stay; their pictures, or their files, are gone.
+    MediaRemoved {
+        channel_id: Id,
+        #[serde(default)]
+        images: Vec<Id>,
+        #[serde(default)]
+        files: Vec<Id>,
     },
     MessageSearchResults {
         channel_id: Id,
@@ -3938,6 +4040,18 @@ pub enum ServerMessage {
     /// Only ever sent to operators.
     ServerSettings {
         view: ServerSettingsView,
+    },
+    /// Only to the operator who asked. `done`: deleted, not only counted.
+    StorageCleanup {
+        scope: CleanupScope,
+        totals: CleanupTotals,
+        done: bool,
+    },
+    /// Only ever sent to operators: after Ready, and when the level changes.
+    StorageStatus {
+        level: StorageLevel,
+        used_bytes: u64,
+        max_bytes: u64,
     },
     /// To everyone, whenever the operator changes it.
     ServerInfo(ServerInfo),

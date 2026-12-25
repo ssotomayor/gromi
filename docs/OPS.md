@@ -37,7 +37,7 @@ when it exists; a misspelt key or table is refused at start. `LIVEKIT_PORT` is a
 | `GROMI_QUIC_PORT` | `9001` | UDP port the QUIC endpoint binds — the one to publish and open; `0` takes a random free one |
 | `GROMI_RELAY_URL` | — | an iroh relay (a rendezvous's `/config` names one) that introduces friends behind NAT and carries ciphertext when a punch fails |
 | `GROMI_DATA_DIR` | `./gromi-data` | SQLite, media blobs, `livekit-keys`, `quic-secret` (the key in the share string; back it up or friends re-add you) |
-| `GROMI_MEDIA_MAX_BYTES` | `2 GiB` | cap on `<data dir>/media`; uploads are refused past it. ⚙ |
+| `GROMI_MEDIA_MAX_BYTES` | `2 GiB` | cap on `<data dir>/media`. Past it chat pictures and files are refused, or the oldest deleted, as Server Settings says; avatars, icons, emojis and sounds have 64 MiB more. ⚙ |
 | `GROMI_OPERATORS` | — | comma-separated hex pubkeys who own the system guilds, the seeded Lobby among them: every owner right but transfer and leave, and delete only while another guild is the server default. `setup` requires one for a server |
 | `GROMI_PUBLIC_HOSTS` | — | comma-separated `host`, `host:port` or URLs clients dial (a DNS name, a reverse proxy). Loopback and every interface IP are always accepted; a login signed for any other address is refused. A `wss://` entry is also listed on every `GROMI_PUBLISH_TO` rendezvous, the first four of them, so the web client can join from the list or by name; it dials the first |
 | `GROMI_TRUSTED_PROXIES` | — (trust nobody) | comma-separated IPs whose `X-Forwarded-For` names the client — the TLS proxy's address as the gateway sees it, usually `127.0.0.1`. Without it every proxied client shares the proxy's per-address socket share (32), so one client can lock out the rest; a header from any other peer is ignored. The proxy must set it: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. Under Docker the proxy arrives from the bridge's gateway (the `peer_ip` in the gateway's "upgrade requested" log), and trusting it is safe only when 9000 is published on `127.0.0.1` alone, or anyone reaching 9000 directly could name any client |
@@ -131,7 +131,8 @@ then `import f.json` on the target. Fresh ids, pubkeys preserved.
 | Setting | Default | Where |
 |---|---|---|
 | File size | 10 MB | Server Settings → Storage and limits (operator only); the same in every guild |
-| File lifetime | 7 days | Same place; 1–365 days, applied to new uploads |
+| File lifetime | 7 days | Same place; 1–365 days, applied to stored files too. Pinned files stay |
+| Chat picture lifetime | forever | Same place; an expired picture leaves its message, marked "Picture removed". Pinned pictures stay |
 | Total media storage | 2 GiB | `GROMI_MEDIA_MAX_BYTES`; shared by files, pictures and sounds |
 
 Expired files cannot be downloaded; the message retains its name and size. The
@@ -141,8 +142,7 @@ Files remain opaque `.bin` blobs; neither host nor client opens them. After a
 successful download the client opens its destination folder, never the file. Windows
 marks stored blobs and saved downloads as Internet files. There is no malware
 scanner. Expiry cannot remove copies someone already downloaded. Profile and
-community artwork, stickers and inline chat pictures follow their existing
-reference/retention rules; file expiry applies to **Attach file** uploads.
+community artwork and stickers never expire.
 
 ## DM voice calls
 
