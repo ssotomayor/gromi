@@ -1,0 +1,29 @@
+/* Server Settings (features/server_settings.rs, server_apps.rs); its frame is guild_settings.css. */
+.dxf-sv-mark { width: 40px; height: 40px; flex: none; border-radius: 12px; display: flex; align-items: center; justify-content: center; background-color: var(--accent-soft); color: var(--accent-strong); }
+.dxf-sv-owner { color: var(--amber); }
+.dxf-sv-banner { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.dxf-sv-used { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.dxf-sv-used .dxf-kit-display { font-size: calc(30px * var(--ui-scale, 1)); }
+.dxf-sv-used[data-full='true'] .dxf-kit-display { color: var(--danger); }
+.dxf-sv-bar { display: flex; gap: 2px; height: 12px; border-radius: 6px; overflow: hidden; background-color: var(--panel2); }
+.dxf-sv-bar > span { display: block; height: 100%; min-width: 2px; }
+.dxf-sv-parts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px 24px; font-size: calc(13px * var(--ui-scale, 1)); }
+.dxf-sv-parts li { display: flex; align-items: center; gap: 8px; color: var(--text-muted); }
+.dxf-sv-parts b { margin-left: auto; font-family: 'JetBrains Mono', monospace; font-weight: 500; color: var(--text); }
+.dxf-sv-swatch { width: 9px; height: 9px; flex: none; border-radius: 3px; }
+.dxf-sv-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.dxf-sv-line + .dxf-sv-line, .dxf-sv-ruled { border-top: 1px solid var(--border); padding-top: 14px; }
+.dxf-sv-line-text { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px; }
+.dxf-sv-pick { display: flex; gap: 6px; flex-wrap: wrap; }
+.dxf-sv-wide { width: 92px; }
+.dxf-sv-dialog .dxf-kit-switch-row:disabled { opacity: .6; cursor: not-allowed; }
+.dxf-sv-pin { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: calc(12.5px * var(--ui-scale, 1)); }
+.dxf-sv-pin .dxf-ico svg { width: 13px; height: 13px; }
+.dxf-sv-ask { width: 500px; max-height: calc(100% - 32px); overflow-y: auto; gap: 16px; }
+.dxf-sv-ask-head { display: flex; flex-direction: column; gap: 6px; }
+.dxf-sv-result { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 12px 14px; border-radius: 12px; background-color: var(--panel2); }
+.dxf-sv-result .dxf-kit-display { font-size: calc(24px * var(--ui-scale, 1)); }
+.dxf-sv-app { width: 34px; height: 34px; flex: none; border-radius: 10px; background-color: var(--panel2); color: var(--text-muted); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: calc(12px * var(--ui-scale, 1)); }
+.dxf-sv-ai { margin-left: 6px; color: var(--warn); font-size: calc(10px * var(--ui-scale, 1)); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+.dxf-sv-key { display: flex; gap: 8px; }
+@media (max-width: 760px) { .dxf-sv-dialog .dxf-kit-choices { grid-template-columns: minmax(0, 1fr) !important; } }

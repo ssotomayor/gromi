@@ -146,8 +146,14 @@ interface AppsCore {
     /** Save's state for [form] against what the server holds. */
     suspend fun serverSettingsChanges(form: ServerSettingsForm): Result<ServerSettingsChanges>
 
-    /** A shorter history fails with "That deletes older messages. Confirm to save." until [confirmed]. */
-    suspend fun saveServerSettings(form: ServerSettingsForm, confirmed: Boolean): Result<Unit>
+    /** One that deletes fails until [confirmed]; [free] also takes what is over a lower limit. */
+    suspend fun saveServerSettings(form: ServerSettingsForm, confirmed: Boolean, free: Boolean): Result<Unit>
+
+    /** Counts what is older than these days, null leaving that kind out; the answer is the snapshot's cleanup. */
+    fun previewStorageCleanup(imageDays: Int?, fileDays: Int?)
+
+    /** Deletes it, in every guild. */
+    fun freeStorage(imageDays: Int?, fileDays: Int?)
     fun setAppsPolicy(policy: AppsPolicy)
 
     /** [key] is an npub or hex; one that does not parse is the failure. */

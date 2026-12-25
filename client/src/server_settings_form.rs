@@ -3,8 +3,8 @@
 
 use crate::protocol::rendezvous::GeoPoint;
 use crate::protocol::{
-    ClientMessage, GuildCreation, GuildVisibility, Id, LaunchSource, ServerLimits, ServerSettings,
-    StorageLevel, WhenFull,
+    CleanupScope, ClientMessage, GuildCreation, GuildVisibility, Id, LaunchSource, ServerLimits,
+    ServerSettings, ServerSettingsView, StorageLevel, StorageUsage, WhenFull,
 };
 use crate::state::{AppState, ServerSession, StorageStatus};
 
@@ -29,23 +29,181 @@ pub(crate) fn pin_hint(source: LaunchSource) -> String {
     }
 }
 
+/// A number field emptied while its limit is on: refused, where blank would mean no limit.
+pub(crate) const UNSET: &str = "-";
+pub(crate) const MAX_MEDIA_MB: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_UPLOAD_MB: u64 = crate::protocol::MAX_GUILD_UPLOAD_BYTES as u64 / 1_000_000;
+
+/// "Free up space": how old, in days, and its words.
+pub(crate) const CLEANUP_AGES: [(u32, &str); 4] = [
+    (30, "30 days"),
+    (90, "90 days"),
+    (180, "6 months"),
+    (365, "1 year"),
+];
+
+/// What Save would delete, asked before it is sent.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Ask {
+    /// Messages older than this many days.
+    pub(crate) history: Option<u32>,
+    /// Pictures and files past a shorter expiry; `PreviewStorageCleanup` counts them.
+    pub(crate) expiry: Option<CleanupScope>,
+    pub(crate) over: Option<Over>,
+}
+
+/// The new limit is under what is stored.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Over {
+    pub(crate) limit: u64,
+    pub(crate) used: u64,
+    /// What a cleanup can take of the difference: pictures and files only.
+    pub(crate) frees: u64,
+    /// The server makes room by itself, so there is nothing to choose.
+    pub(crate) always_frees: bool,
+}
+
+impl Ask {
+    pub(crate) fn deletes(&self, free: bool) -> bool {
+        self.history.is_some()
+            || self.expiry.is_some()
+            || self.over.as_ref().is_some_and(|o| free || o.always_frees)
+    }
+
+    /// The question's title and the line under it.
+    pub(crate) fn words(&self) -> (String, String) {
+        let Some(over) = &self.over else {
+            return (
+                crate::i18n::text("Delete what is already stored?", &[]),
+                crate::i18n::text(
+                    "The new limits apply to every guild, including what is already stored.",
+                    &[],
+                ),
+            );
+        };
+        let help = if over.always_frees {
+            crate::i18n::text(
+                "This server is using {0}. The oldest chat pictures and files are deleted until it fits. This can't be undone.",
+                &[size(over.used)],
+            )
+        } else {
+            crate::i18n::text(
+                "This server is using {0}, which is {1} over the new limit.",
+                &[size(over.used), size(over.used - over.limit)],
+            )
+        };
+        (
+            crate::i18n::text("{0} is less than what's stored", &[size(over.limit)]),
+            help,
+        )
+    }
+}
+
 pub(crate) enum Submit {
-    /// A lower history ceiling deletes for good: asked first.
-    Confirm(u32),
+    /// Something is deleted for good: asked first.
+    Ask(Ask),
     Send(Box<ClientMessage>),
 }
 
-/// Save: the form read, then asked about a shorter history unless `confirmed`.
-pub(crate) fn submit(form: &Form, current: Option<u32>, confirmed: bool) -> Result<Submit, String> {
+/// Save: the form read, then what it deletes asked about, until `answer` says
+/// whether to free what is over a lower limit.
+pub(crate) fn submit(
+    form: &Form,
+    view: &ServerSettingsView,
+    answer: Option<bool>,
+) -> Result<Submit, String> {
     let next = form.parse()?;
-    let shortens = shortens_history(current, next.limits.max_message_retention_days);
-    if let (Some(days), false) = (shortens, confirmed) {
-        return Ok(Submit::Confirm(days));
+    if let (Some(ask), None) = (ask(&next, view), answer) {
+        return Ok(Submit::Ask(ask));
     }
     Ok(Submit::Send(Box::new(ClientMessage::SetServerSettings {
         settings: next,
-        free: false,
+        free: answer.unwrap_or(false),
     })))
+}
+
+fn ask(next: &ServerSettings, view: &ServerSettingsView) -> Option<Ask> {
+    let (now, limits) = (&view.settings, &next.limits);
+    let image_days = shortens(
+        now.limits.max_image_retention_days,
+        limits.max_image_retention_days,
+    );
+    let file_days = shortens(
+        Some(now.limits.max_file_retention_days),
+        Some(limits.max_file_retention_days),
+    );
+    let used = view.usage.total();
+    let always_frees = next.when_full == WhenFull::DeleteOldest;
+    let moved = next.media_max_bytes < now.media_max_bytes || next.when_full != now.when_full;
+    let over = (moved
+        && next.media_max_bytes < used
+        && (always_frees || next.media_max_bytes < now.media_max_bytes))
+        .then(|| Over {
+            limit: next.media_max_bytes,
+            used,
+            frees: (used - next.media_max_bytes).min(view.usage.images + view.usage.files),
+            always_frees,
+        });
+    let ask = Ask {
+        history: shortens(
+            now.limits.max_message_retention_days,
+            limits.max_message_retention_days,
+        ),
+        expiry: (image_days.is_some() || file_days.is_some()).then_some(CleanupScope {
+            image_days,
+            file_days,
+        }),
+        over,
+    };
+    (ask.history.is_some() || ask.expiry.is_some() || ask.over.is_some()).then_some(ask)
+}
+
+pub(crate) fn storage_level(view: &ServerSettingsView) -> StorageLevel {
+    let s = &view.settings;
+    StorageLevel::of(view.usage.total(), s.media_max_bytes, s.when_full)
+}
+
+pub(crate) fn percent_used(view: &ServerSettingsView) -> u64 {
+    view.usage.total().saturating_mul(100) / view.settings.media_max_bytes.max(1)
+}
+
+/// The space used by kind, in the order it is drawn, each with its English label.
+pub(crate) fn storage_parts(u: &StorageUsage) -> [(&'static str, u64); 6] {
+    [
+        ("Chat pictures", u.images),
+        ("Chat files", u.files),
+        ("Avatars and banners", u.profiles),
+        ("Emojis and sounds", u.emojis),
+        ("Apps", u.apps),
+        ("Everything else", u.other),
+    ]
+}
+
+pub(crate) fn share(bytes: u64, of: u64) -> f64 {
+    bytes as f64 * 100.0 / of.max(1) as f64
+}
+
+/// "469.3 MB", or "2 GB" from one up.
+pub(crate) fn size(bytes: u64) -> String {
+    let (value, unit) = if bytes >= 1024 * MIB {
+        (bytes as f64 / (1024 * MIB) as f64, "GB")
+    } else {
+        (bytes as f64 / MIB as f64, "MB")
+    };
+    let text = format!("{value:.1}");
+    format!("{} {unit}", text.strip_suffix(".0").unwrap_or(&text))
+}
+
+/// An upload size, kept in KB, as the whole MB its stepper shows.
+pub(crate) fn upload_mb(kb: &str) -> u64 {
+    let kb = kb.trim().parse::<u64>().unwrap_or_default();
+    ((kb + 500) / 1000).clamp(1, MAX_UPLOAD_MB)
+}
+
+/// The same size exactly, when the stepper rounds it.
+pub(crate) fn odd_size(kb: &str) -> Option<String> {
+    let kb = kb.trim().parse::<u64>().ok()?;
+    (kb % 1000 != 0).then(|| format!("{:.1}", kb as f64 / 1000.0))
 }
 
 /// What an operator is told as the server fills up: each step once, and on
@@ -150,10 +308,7 @@ impl Form {
                 .map_err(|_| crate::i18n::text("Too many days.", &[])),
             None => Ok(None),
         };
-        let message_days = days(
-            &self.message_days,
-            &crate::i18n::text("Message history", &[]),
-        )?;
+        let message_days = days(&self.message_days, &crate::i18n::text("Messages", &[]))?;
         let image_days = days(&self.image_days, &crate::i18n::text("Chat pictures", &[]))?;
         let small = |text: &str, what: &str| {
             number(text, what).and_then(|n| {
@@ -170,7 +325,7 @@ impl Form {
             description: blank(&self.description),
             listed_public: self.listed_public,
             location,
-            media_max_bytes: number(&self.media_mb, &crate::i18n::text("Media storage", &[]))?
+            media_max_bytes: number(&self.media_mb, &crate::i18n::text("Storage limit", &[]))?
                 .saturating_mul(MIB),
             when_full: if self.delete_oldest {
                 WhenFull::DeleteOldest
@@ -178,21 +333,21 @@ impl Form {
                 WhenFull::Refuse
             },
             limits: ServerLimits {
-                max_upload_bytes: number(&self.upload_kb, &crate::i18n::text("Chat files", &[]))?
-                    .saturating_mul(1000),
+                max_upload_bytes: number(
+                    &self.upload_kb,
+                    &crate::i18n::text("Chat pictures and files", &[]),
+                )?
+                .saturating_mul(1000),
                 max_avatar_bytes: number(
                     &self.avatar_kb,
-                    &crate::i18n::text("Avatars and banners", &[]),
+                    &crate::i18n::text("Guild icons, banners and event covers", &[]),
                 )?
                 .saturating_mul(1000),
-                max_sticker_bytes: number(
-                    &self.sticker_kb,
-                    &crate::i18n::text("Emojis and stickers", &[]),
-                )?
-                .saturating_mul(1000),
+                max_sticker_bytes: number(&self.sticker_kb, &crate::i18n::text("Stickers", &[]))?
+                    .saturating_mul(1000),
                 max_file_retention_days: small(
                     &self.file_days,
-                    &crate::i18n::text("File expiry", &[]),
+                    &crate::i18n::text("Chat files", &[]),
                 )?,
                 max_image_retention_days: image_days,
                 max_message_retention_days: message_days,
@@ -218,17 +373,13 @@ fn bad_location() -> String {
     )
 }
 
-/// History a lower ceiling deletes for good, so it asks first.
-pub(crate) fn shortens_history(before: Option<u32>, after: Option<u32>) -> Option<u32> {
+/// The new number of days, when it deletes what the old one kept.
+fn shortens(before: Option<u32>, after: Option<u32>) -> Option<u32> {
     match (before, after) {
         (_, None) => None,
         (None, Some(days)) => Some(days),
         (Some(old), Some(days)) => (days < old).then_some(days),
     }
-}
-
-pub(crate) fn megabytes(bytes: u64) -> String {
-    format!("{:.1}", bytes as f64 / MIB as f64)
 }
 
 /// The default when it is not one of the public guilds listed: a select whose value
@@ -307,12 +458,110 @@ mod tests {
         assert!(!warned(Some(Full), Near) && !warned(Some(Near), Near) && !warned(Some(Near), Ok));
     }
 
+    fn view(used: u64) -> ServerSettingsView {
+        ServerSettingsView {
+            settings: ServerSettings::default(),
+            pinned: Default::default(),
+            source: LaunchSource::Config,
+            publishes: true,
+            usage: StorageUsage {
+                images: used,
+                ..Default::default()
+            },
+        }
+    }
+
+    fn asks(view: &ServerSettingsView, change: impl FnOnce(&mut Form)) -> Option<Ask> {
+        let mut form = Form::from(&view.settings);
+        change(&mut form);
+        match submit(&form, view, None).unwrap() {
+            Submit::Ask(ask) => Some(ask),
+            Submit::Send(_) => None,
+        }
+    }
+
     #[test]
-    fn only_a_shorter_history_asks_first() {
-        assert_eq!(shortens_history(None, Some(30)), Some(30));
-        assert_eq!(shortens_history(Some(30), Some(10)), Some(10));
-        assert_eq!(shortens_history(Some(10), Some(30)), None);
-        assert_eq!(shortens_history(Some(10), None), None);
+    fn only_a_save_that_deletes_asks_first() {
+        let v = view(100 * MIB);
+        assert_eq!(asks(&v, |f| f.name = "New".into()), None);
+        assert_eq!(asks(&v, |f| f.file_days = "365".into()), None);
+        assert_eq!(asks(&v, |f| f.media_mb = "200".into()), None);
+        assert_eq!(asks(&v, |f| f.delete_oldest = true), None);
+
+        let history = asks(&v, |f| f.message_days = "30".into()).unwrap();
+        assert_eq!((history.history, history.expiry), (Some(30), None));
+        let expiry = asks(&v, |f| f.image_days = "90".into()).unwrap();
+        assert_eq!(
+            expiry.expiry,
+            Some(CleanupScope {
+                image_days: Some(90),
+                file_days: None
+            })
+        );
+        assert!(expiry.deletes(false) && expiry.over.is_none());
+        assert_eq!(shortens(Some(10), Some(30)), None);
+        assert_eq!(shortens(Some(10), None), None);
+    }
+
+    #[test]
+    fn a_limit_under_what_is_stored_asks_whether_to_free_it() {
+        let mut v = view(100 * MIB);
+        let refuse = asks(&v, |f| f.media_mb = "60".into()).unwrap();
+        let over = refuse.over.clone().unwrap();
+        assert_eq!((over.frees, over.always_frees), (40 * MIB, false));
+        assert!(refuse.deletes(true) && !refuse.deletes(false));
+
+        let oldest = asks(&v, |f| {
+            f.media_mb = "60".into();
+            f.delete_oldest = true;
+        });
+        assert!(oldest.unwrap().deletes(false));
+
+        v.usage.profiles = 50 * MIB;
+        v.usage.images = 10 * MIB;
+        let little = asks(&v, |f| f.media_mb = "20".into()).unwrap();
+        assert_eq!(little.over.unwrap().frees, 10 * MIB);
+
+        v.settings.media_max_bytes = 20 * MIB;
+        assert_eq!(asks(&v, |f| f.name = "New".into()), None);
+        assert_eq!(asks(&v, |f| f.media_mb = "40".into()), None);
+        assert!(asks(&v, |f| f.delete_oldest = true).is_some());
+    }
+
+    #[test]
+    fn the_answer_is_sent_with_the_save() {
+        let v = view(100 * MIB);
+        let mut form = Form::from(&v.settings);
+        form.media_mb = "60".into();
+        for free in [true, false] {
+            let Ok(Submit::Send(message)) = submit(&form, &v, Some(free)) else {
+                panic!("asked again");
+            };
+            assert!(
+                matches!(*message, ClientMessage::SetServerSettings { free: f, .. } if f == free)
+            );
+        }
+    }
+
+    #[test]
+    fn an_emptied_number_is_refused_rather_than_read_as_no_limit() {
+        let v = view(0);
+        let mut form = Form::from(&v.settings);
+        form.image_days = UNSET.into();
+        assert!(submit(&form, &v, None).is_err());
+    }
+
+    #[test]
+    fn sizes_read_as_people_write_them() {
+        assert_eq!(size(2048 * MIB), "2 GB");
+        assert_eq!(size(256 * MIB), "256 MB");
+        assert_eq!(size(MIB * 4693 / 10), "469.3 MB");
+        assert_eq!(
+            (upload_mb("2097"), odd_size("2097")),
+            (2, Some("2.1".into()))
+        );
+        assert_eq!((upload_mb("10000"), odd_size("10000")), (10, None));
+        assert_eq!(upload_mb("256"), 1);
     }
 
     #[test]

@@ -1117,8 +1117,14 @@ class RealCore(private val scope: CoroutineScope, ffiPlatform: FfiPlatform, priv
     override suspend fun serverSettingsChanges(form: ServerSettingsForm): Result<ServerSettingsChanges> =
         call { serverSettingsChangesOf(it.serverSettingsChanges(ffiServerSettingsForm(form))) }
 
-    override suspend fun saveServerSettings(form: ServerSettingsForm, confirmed: Boolean): Result<Unit> =
-        call { it.saveServerSettings(ffiServerSettingsForm(form), confirmed) }
+    override suspend fun saveServerSettings(form: ServerSettingsForm, confirmed: Boolean, free: Boolean): Result<Unit> =
+        call { it.saveServerSettings(ffiServerSettingsForm(form), confirmed, free) }
+
+    override fun previewStorageCleanup(imageDays: Int?, fileDays: Int?) =
+        command { it.previewStorageCleanup(imageDays?.toUInt(), fileDays?.toUInt()) }
+
+    override fun freeStorage(imageDays: Int?, fileDays: Int?) =
+        command { it.freeStorage(imageDays?.toUInt(), fileDays?.toUInt()) }
 
     override fun setAppsPolicy(policy: AppsPolicy) = command { it.setAppsPolicy(ffiAppsPolicy(policy)) }
     override suspend fun setAppApproved(key: String, approved: Boolean): Result<Unit> = call { it.setAppApproved(key, approved) }
