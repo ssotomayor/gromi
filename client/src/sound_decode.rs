@@ -149,7 +149,6 @@ impl Codec {
         buf.copy_to_vec_interleaved(&mut samples);
         mono.extend(
             samples
-                .as_slice()
                 .chunks(channels)
                 .map(|frame| frame.iter().sum::<f32>() / channels as f32),
         );
