@@ -2936,7 +2936,7 @@ fn screen_encode_ms(previous: Option<(u32, f64)>, frames: u32, seconds: f64) -> 
     let (before_frames, before_seconds) = previous?;
     let count = frames.checked_sub(before_frames)?;
     let elapsed = seconds - before_seconds;
-    (count > 0 && elapsed.is_finite() && elapsed >= 0.0).then(|| elapsed * 1000.0 / count as f64)
+    (count > 0 && elapsed.is_finite() && elapsed >= 0.0).then_some(elapsed * 1000.0 / count as f64)
 }
 
 struct ScreenAudioRoom {
