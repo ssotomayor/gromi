@@ -1,10 +1,10 @@
 use crate::protocol::media::{SENTINEL, sanitize};
 pub use crate::protocol::media::{is_address, is_image_address};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use base64::Engine as _;
 use sha2::{Digest, Sha256};
@@ -34,6 +34,7 @@ pub fn image_metadata(url: &str, original_name: Option<&str>) -> crate::protocol
         preview: None,
         upload_pending: false,
         sticker: false,
+        removed: false,
     }
 }
 
@@ -88,10 +89,22 @@ impl std::fmt::Display for StoreError {
             }
             StoreError::UnsupportedSound => "unsupported sound format (MP3, OGG or WAV)",
             StoreError::UnsupportedFile => "invalid file data",
-            StoreError::Full => "this server's media storage is full",
+            StoreError::Full => crate::protocol::STORAGE_FULL,
             StoreError::Io => "the server could not store the media",
         })
     }
+}
+
+/// Room above the cap for what is not a chat picture or file, so those filling
+/// the disk never cost anyone an avatar or a guild its emojis.
+const RESERVE_BYTES: u64 = 64 * 1024 * 1024;
+/// Longer than an upload takes to go from the store to its row.
+const HOLD: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Room {
+    Cap,
+    Reserve,
 }
 
 /// `used` is what a quota can be checked against without a directory walk on
@@ -102,6 +115,9 @@ pub struct MediaStore {
     used: Arc<AtomicU64>,
     max_bytes: Arc<AtomicU64>,
     preview_used: Arc<AtomicU64>,
+    /// What was held when the cap was last set, so a cap lowered under it still leaves the reserve.
+    reserve_base: Arc<AtomicU64>,
+    held: Arc<std::sync::Mutex<HashMap<String, Instant>>>,
     writes: Arc<std::sync::Mutex<()>>,
     preview_locks: Arc<[std::sync::Mutex<()>; 16]>,
 }
@@ -136,6 +152,8 @@ impl MediaStore {
             used: Arc::new(AtomicU64::new(used)),
             max_bytes: Arc::new(AtomicU64::new(max_bytes)),
             preview_used: Arc::new(AtomicU64::new(preview_used)),
+            reserve_base: Arc::new(AtomicU64::new(used)),
+            held: Default::default(),
             writes: Arc::new(std::sync::Mutex::new(())),
             preview_locks: Arc::new(std::array::from_fn(|_| std::sync::Mutex::new(()))),
         })
@@ -145,8 +163,10 @@ impl MediaStore {
         self.max_bytes.load(Ordering::Relaxed)
     }
 
-    /// Lowering it under what is held refuses new uploads; nothing is deleted.
+    /// Lowering it under what is held deletes nothing by itself.
     pub fn set_max_bytes(&self, max_bytes: u64) {
+        self.reserve_base
+            .store(self.used_bytes(), Ordering::Relaxed);
         self.max_bytes.store(max_bytes, Ordering::Relaxed);
     }
 
@@ -154,8 +174,106 @@ impl MediaStore {
         self.used.load(Ordering::Relaxed)
     }
 
+    /// Without the preview cache, which makes way for an upload by itself.
+    pub fn kept_bytes(&self) -> u64 {
+        self.used_bytes()
+            .saturating_sub(self.preview_used.load(Ordering::Relaxed))
+    }
+
+    /// How much has to go before `incoming` fits under the cap.
+    pub fn shortfall(&self, incoming: u64) -> u64 {
+        self.kept_bytes()
+            .saturating_add(incoming)
+            .saturating_sub(self.max_bytes())
+    }
+
+    fn ceiling(&self, room: Room) -> u64 {
+        match room {
+            Room::Cap => self.max_bytes(),
+            Room::Reserve => self
+                .max_bytes()
+                .max(self.reserve_base.load(Ordering::Relaxed))
+                .saturating_add(RESERVE_BYTES),
+        }
+    }
+
+    /// A blob about to be named by a new row: `remove` leaves it, since the row
+    /// that would keep it is not written yet.
+    pub fn hold(&self, stored: &str) {
+        let (Some(name), Ok(mut held)) = (stored.strip_prefix(SENTINEL), self.held.lock()) else {
+            return;
+        };
+        held.retain(|_, since| since.elapsed() < HOLD);
+        held.insert(name.to_owned(), Instant::now());
+    }
+
+    /// The size of every blob, without the preview cache.
+    pub fn sizes(&self) -> HashMap<String, u64> {
+        let Ok(entries) = std::fs::read_dir(&self.dir) else {
+            return HashMap::new();
+        };
+        entries
+            .flatten()
+            .filter(is_blob)
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                (preview_owner(&name).is_none())
+                    .then(|| e.metadata().ok().map(|m| (name, m.len())))?
+            })
+            .collect()
+    }
+
+    /// Blobs nothing names any more, deleted without the sweep's grace, with their previews.
+    pub fn remove(&self, names: &HashSet<String>) -> SweepReport {
+        let mut report = SweepReport::default();
+        let Ok(_write) = self.writes.lock() else {
+            return report;
+        };
+        for name in names.iter().filter_map(|n| sanitize(n)) {
+            if self
+                .held
+                .lock()
+                .is_ok_and(|h| h.get(&name).is_some_and(|since| since.elapsed() < HOLD))
+            {
+                report.too_young += 1;
+                continue;
+            }
+            let thumb = format!("preview-{}-{name}.thumb", gromi_image_policy::VERSION);
+            for (file, preview) in [(&name, false), (&thumb, true)] {
+                let path = self.dir.join(file);
+                let Some(size) = std::fs::symlink_metadata(&path)
+                    .ok()
+                    .filter(|m| m.is_file())
+                    .map(|m| m.len())
+                else {
+                    continue;
+                };
+                if std::fs::remove_file(&path).is_ok() {
+                    self.used.fetch_sub(size, Ordering::Relaxed);
+                    if preview {
+                        self.preview_used.fetch_sub(size, Ordering::Relaxed);
+                    } else {
+                        report.deleted += 1;
+                        report.freed_bytes += size;
+                    }
+                }
+            }
+        }
+        report
+    }
+
     pub fn store_data_url(&self, data_url: &str) -> Result<String, StoreError> {
-        self.store_kind(data_url, Kind::Image)
+        self.store_kind(data_url, Kind::Image, Room::Reserve)
+    }
+
+    /// An avatar, icon, cover, emoji or sticker.
+    pub fn store_image(&self, data_url: &str, max_bytes: usize) -> Result<String, StoreError> {
+        self.store_kind_with_image_limit(
+            data_url,
+            Kind::Image,
+            max_bytes.min(crate::protocol::MAX_GUILD_UPLOAD_BYTES),
+            Room::Reserve,
+        )
     }
 
     pub fn store_chat_image(&self, data_url: &str, max_bytes: usize) -> Result<String, StoreError> {
@@ -163,6 +281,7 @@ impl MediaStore {
             data_url,
             Kind::Image,
             max_bytes.min(crate::protocol::MAX_GUILD_UPLOAD_BYTES),
+            Room::Cap,
         )
     }
 
@@ -202,14 +321,16 @@ impl MediaStore {
             (preview_name.as_str(), preview_bytes.as_slice()),
         ] {
             let path = self.dir.join(name);
-            if !path.exists() && !pending.iter().any(|(other, _)| other == &path) {
+            if path.exists() {
+                self.hold(&format!("{SENTINEL}{name}"));
+            } else if !pending.iter().any(|(other, _)| other == &path) {
                 pending.push((path, bytes));
             }
         }
         let incoming = pending.iter().fold(0u64, |total, (_, bytes)| {
             total.saturating_add(bytes.len() as u64)
         });
-        self.evict_previews(incoming, 0);
+        self.evict_previews(incoming, 0, self.max_bytes());
         if self.used_bytes().saturating_add(incoming) > self.max_bytes() {
             return Err(StoreError::Full);
         }
@@ -256,15 +377,15 @@ impl MediaStore {
     }
 
     pub fn store_sound_data_url(&self, data_url: &str) -> Result<String, StoreError> {
-        self.store_kind(data_url, Kind::Sound)
+        self.store_kind(data_url, Kind::Sound, Room::Reserve)
     }
 
     pub fn store_file_data_url(&self, data_url: &str) -> Result<String, StoreError> {
-        self.store_kind(data_url, Kind::File)
+        self.store_kind(data_url, Kind::File, Room::Cap)
     }
 
     pub fn store_bundle_data_url(&self, data_url: &str) -> Result<String, StoreError> {
-        self.store_kind(data_url, Kind::Bundle)
+        self.store_kind(data_url, Kind::Bundle, Room::Cap)
     }
 
     /// The name a bundle would be stored under, without storing it: what is
@@ -274,8 +395,8 @@ impl MediaStore {
         Ok(format!("{}.{ext}", hex::encode(Sha256::digest(&bytes))))
     }
 
-    fn store_kind(&self, data_url: &str, kind: Kind) -> Result<String, StoreError> {
-        self.store_kind_with_image_limit(data_url, kind, crate::protocol::MAX_IMAGE_BYTES)
+    fn store_kind(&self, data_url: &str, kind: Kind, room: Room) -> Result<String, StoreError> {
+        self.store_kind_with_image_limit(data_url, kind, crate::protocol::MAX_IMAGE_BYTES, room)
     }
 
     fn store_kind_with_image_limit(
@@ -283,6 +404,7 @@ impl MediaStore {
         data_url: &str,
         kind: Kind,
         max_image_bytes: usize,
+        room: Room,
     ) -> Result<String, StoreError> {
         let (bytes, ext) = decode(data_url, kind, max_image_bytes)?;
         let hash = hex::encode(Sha256::digest(&bytes));
@@ -290,11 +412,13 @@ impl MediaStore {
         let _write = self.writes.lock().map_err(|_| StoreError::Io)?;
         let path = self.dir.join(&name);
         if path.exists() {
+            self.hold(&format!("{SENTINEL}{name}"));
             return Ok(format!("{SENTINEL}{name}"));
         }
         let len = bytes.len() as u64;
-        self.evict_previews(len, 0);
-        if self.used_bytes().saturating_add(len) > self.max_bytes() {
+        let ceiling = self.ceiling(room);
+        self.evict_previews(len, 0, ceiling);
+        if self.used_bytes().saturating_add(len) > ceiling {
             return Err(StoreError::Full);
         }
         static TMP: AtomicU64 = AtomicU64::new(0);
@@ -456,9 +580,9 @@ fn preview_owner(name: &str) -> Option<(u8, &str)> {
 }
 
 impl MediaStore {
-    fn evict_previews(&self, incoming: u64, preview_incoming: u64) {
+    fn evict_previews(&self, incoming: u64, preview_incoming: u64, ceiling: u64) {
         let limit = (self.max_bytes() / 8).min(128 * 1024 * 1024);
-        if self.used_bytes().saturating_add(incoming) <= self.max_bytes()
+        if self.used_bytes().saturating_add(incoming) <= ceiling
             && (preview_incoming == 0
                 || self
                     .preview_used
@@ -485,7 +609,7 @@ impl MediaStore {
             .collect();
         files.sort_by_key(|f| f.0);
         for (_, path, size) in files {
-            if self.used_bytes().saturating_add(incoming) <= self.max_bytes()
+            if self.used_bytes().saturating_add(incoming) <= ceiling
                 && (preview_incoming == 0
                     || self
                         .preview_used
@@ -573,7 +697,7 @@ impl MediaStore {
         if let Ok(_write) = self.writes.lock() {
             let limit = (self.max_bytes() / 8).min(128 * 1024 * 1024);
             if len <= limit {
-                self.evict_previews(len, len);
+                self.evict_previews(len, len, self.max_bytes());
                 if self.used_bytes().saturating_add(len) <= self.max_bytes()
                     && self
                         .preview_used
@@ -1014,21 +1138,26 @@ mod tests {
         let media = MediaStore::open(dir.path(), png_bytes() + 10).expect("open");
         assert_eq!(media.used_bytes(), 0);
 
-        let stored = media.store_data_url(PNG).expect("first fits");
+        let chat = |url: &str| media.store_chat_image(url, crate::protocol::MAX_IMAGE_BYTES);
+        let stored = chat(PNG).expect("first fits");
         assert_eq!(media.used_bytes(), png_bytes());
         assert_eq!(
-            media.store_data_url(PNG).as_deref(),
+            chat(PNG).as_deref(),
             Ok(stored.as_str()),
             "the same bytes again cost nothing"
         );
 
         const OTHER: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-        assert_eq!(media.store_data_url(OTHER), Err(StoreError::Full));
+        assert_eq!(chat(OTHER), Err(StoreError::Full));
+        assert!(
+            media.store_data_url(OTHER).is_ok(),
+            "an avatar has a reserve"
+        );
 
         let report = media.sweep(&HashSet::new(), Duration::ZERO);
-        assert_eq!(report.deleted, 1);
+        assert_eq!(report.deleted, 2);
         assert_eq!(media.used_bytes(), 0, "a sweep gives the space back");
-        assert!(media.store_data_url(OTHER).is_ok());
+        assert!(chat(OTHER).is_ok());
 
         let reopened = MediaStore::open(dir.path(), DEFAULT_MAX_BYTES).expect("reopen");
         assert_eq!(

@@ -33,27 +33,21 @@ internal class DraftChanges(
     val nameEmpty: Boolean,
     val profile: Boolean,
     val visibility: Boolean,
-    val retention: Boolean,
     val gate: Boolean,
     val panic: Boolean,
     val leveling: Boolean,
 ) {
-    val dirty: Boolean get() = profile || visibility || retention || gate || panic || leveling
+    val dirty: Boolean get() = profile || visibility || gate || panic || leveling
 
     fun unsaved(tab: GuildTab): Boolean = when (tab) {
         GuildTab.Overview -> profile
         GuildTab.Access -> visibility || gate || panic
-        GuildTab.Moderation -> retention
         GuildTab.Leveling -> leveling
-        GuildTab.Files, GuildTab.Roles, GuildTab.Emoji, GuildTab.Soundboard -> false
+        GuildTab.Files, GuildTab.Moderation, GuildTab.Roles, GuildTab.Emoji, GuildTab.Soundboard -> false
     }
 }
 
 private fun trimmed(text: String): String? = text.trim().ifEmpty { null }
-
-/** The retention field as Save sends it: days clamped to 1–3650, blank or unreadable as none. */
-internal fun retentionDays(text: String): Int? =
-    text.trim().toLongOrNull()?.takeIf { it in 0L..4_294_967_295L }?.coerceIn(1L, 3650L)?.toInt()
 
 /** `changes`, against [saved] as the core's `Draft::of` built it; leveling compared as the server stores it. */
 internal fun draftChanges(saved: GuildSettingsDraft, draft: GuildSettingsDraft): DraftChanges {
@@ -65,7 +59,6 @@ internal fun draftChanges(saved: GuildSettingsDraft, draft: GuildSettingsDraft):
             draft.icon != saved.icon ||
             draft.banner != saved.banner,
         visibility = draft.`private` != saved.`private`,
-        retention = retentionDays(draft.retention) != retentionDays(saved.retention),
         gate = draft.gate != saved.gate || trimmed(draft.rules) != trimmed(saved.rules),
         panic = draft.panicMode != saved.panicMode,
         leveling = sanitizeLeveling(draft.leveling) != sanitizeLeveling(saved.leveling),

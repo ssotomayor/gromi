@@ -608,6 +608,7 @@ mod tests {
             image_name: None,
             image_preview: None,
             reply_to: None,
+            request_id: None,
         });
         until(&mut dom, || {
             two.peek().messages.get(&channel_id).is_some_and(|rows| {

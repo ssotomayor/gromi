@@ -81,7 +81,7 @@ class GuildSettingsViewModel(
     val dirty: Boolean get() = changes.dirty
 
     /** The pages holding an edit not saved yet. */
-    val unsaved: List<GuildTab> get() = unsavedPages(changes.unsaved)
+    val unsaved: List<GuildTab> get() = changes.unsaved
 
     /** How many settings moved, as far as the drafts themselves show; zero when only the core can tell. */
     val changeCount: Int

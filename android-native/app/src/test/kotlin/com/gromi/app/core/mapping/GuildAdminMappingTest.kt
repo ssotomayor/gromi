@@ -46,7 +46,6 @@ class GuildAdminMappingTest {
         icon = "media:${"a".repeat(64)}.png",
         banner = null,
         `private` = true,
-        retention = "30",
         gate = FfiJoinGate.RULES,
         rules = "Be kind",
         leveling = FfiLevelingDraft(
@@ -106,7 +105,7 @@ class GuildAdminMappingTest {
     @Test
     fun theSnapshotCarriesEveryTabAndTheSoundLimitAsTheHintWritesIt() {
         val limits = FfiSettingsLimits(
-            nameChars = 100u, descriptionChars = 1000u, rulesChars = 2000u, retentionCap = null, maxXpPerAction = 50u,
+            nameChars = 100u, descriptionChars = 1000u, rulesChars = 2000u, maxXpPerAction = 50u,
             maxCooldownSecs = 3600u, maxTiers = 20u, tierNameChars = 32u, levelUpMessageChars = 200u, roleNameChars = 32u, maxEmojis = 100u,
             emojiBytes = 262_144uL, shortcodeChars = 32u, maxSounds = 48u, soundBytes = 524_288uL, soundMillis = 5_500u,
             soundSecsText = "5.5", soundNameChars = 32u,
@@ -122,7 +121,6 @@ class GuildAdminMappingTest {
                 imageHelp = "PNG or JPEG",
                 invite = "…",
                 gates = listOf(FfiGateChoice(FfiJoinGate.POW, "Proof of work", "Slows bots")),
-                retentionHint = "Blank keeps",
                 bans = listOf(FfiBannedUser("ab", "spammer")),
                 audit = listOf(FfiAuditRow(1_000L, "cd", "Ana", "Kicked", "Bo", "")),
                 earningChannels = listOf(FfiEarningChannel("c1", "# general")),
@@ -139,7 +137,6 @@ class GuildAdminMappingTest {
         assertEquals(GuildTab.Soundboard, settings.tabs.single().tab)
         assertEquals("5.5", settings.limits.soundSecsText)
         assertEquals(5_500, settings.limits.soundMillis)
-        assertNull(settings.limits.retentionCap)
         assertEquals(listOf(Permission.KickMembers), settings.roles.single().permissions)
         assertTrue(settings.permissions.single().locked)
         assertEquals(JoinGate.Pow, settings.gates.single().gate)

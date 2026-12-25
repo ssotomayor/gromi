@@ -1230,6 +1230,7 @@ fn an_operator_runs_channels_and_members_through_the_exported_core() {
         image: None,
         image_preview: None,
         reply_to: None,
+        request_id: None,
     });
     let rows = channel_until(&front, &gid, "general unread with a mention", |list| {
         list.iter()

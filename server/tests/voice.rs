@@ -617,6 +617,7 @@ async fn a_stalled_token_service_does_not_stall_the_socket() {
         image: None,
         image_preview: None,
         reply_to: None,
+        request_id: None,
     })
     .await
     .unwrap();

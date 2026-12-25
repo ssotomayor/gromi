@@ -632,6 +632,7 @@ button:active:not(:disabled) { transform: scale(0.985); }
 .dxf-composer img { height: 1.5em; width: auto; display: inline-block; vertical-align: -0.4em; margin: 0 1px; }
 
 .dxf-file-card { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; width: min(100%, 28rem); box-sizing: border-box; margin-top: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background-color: var(--panel2); }
+.dxf-image-removed { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; padding: 8px 12px; border: 1px dashed var(--border); border-radius: 12px; font-size: 0.75rem; color: var(--text-dim); }
 .dxf-file-card:focus-within { border-color: var(--accent); }
 .dxf-file-type { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 44px; height: 52px; flex-shrink: 0; border-radius: 8px; background-color: var(--accent-soft); color: var(--accent-strong); }
 .dxf-file-type svg { display: block; width: 22px; height: 22px; }

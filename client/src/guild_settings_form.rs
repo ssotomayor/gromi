@@ -3,7 +3,6 @@
 
 use crate::protocol::{
     ClientMessage, Guild, GuildVisibility, Id, JoinGate, Leveling, MemberSort, Permission,
-    ServerLimits,
 };
 use crate::state::{AppState, GatewayTx};
 
@@ -59,7 +58,7 @@ impl GuildTab {
     pub(crate) fn applies_at_once(self) -> bool {
         matches!(
             self,
-            GuildTab::Roles | GuildTab::Emoji | GuildTab::Soundboard
+            GuildTab::Moderation | GuildTab::Roles | GuildTab::Emoji | GuildTab::Soundboard
         )
     }
 
@@ -94,10 +93,7 @@ impl GuildTab {
                 "The name, description and pictures members see.",
             ),
             GuildTab::Access => ("Access", "Who can find this guild, and how people get in."),
-            GuildTab::Moderation => (
-                "Moderation",
-                "How long messages are kept, who is banned, and what moderators did.",
-            ),
+            GuildTab::Moderation => ("Moderation", "Who is banned, and what moderators did."),
             GuildTab::Leveling => (
                 "Leveling",
                 "What earns experience here, and what the ranks are called.",
@@ -203,8 +199,6 @@ pub(crate) struct Draft {
     pub icon: Option<String>,
     pub banner: Option<String>,
     pub private: bool,
-    /// The retention field as typed; blank is none.
-    pub retention: String,
     pub gate: JoinGate,
     pub rules: String,
     pub leveling: Leveling,
@@ -212,18 +206,13 @@ pub(crate) struct Draft {
 }
 
 impl Draft {
-    pub(crate) fn of(g: &Guild, limits: &ServerLimits) -> Self {
+    pub(crate) fn of(g: &Guild) -> Self {
         Self {
             name: g.name.clone(),
             description: g.description.clone().unwrap_or_default(),
             icon: g.icon_image.clone(),
             banner: g.banner.clone(),
             private: matches!(g.visibility, GuildVisibility::Private),
-            // What applies, not what the guild once chose: a server limit below it wins.
-            retention: limits
-                .message_retention(g.retention_days)
-                .map(|d| d.to_string())
-                .unwrap_or_default(),
             gate: g.join_gate,
             rules: g.rules.clone().unwrap_or_default(),
             leveling: g.leveling.clone(),
@@ -238,7 +227,6 @@ pub(crate) struct Changes {
     pub name_empty: bool,
     pub profile: bool,
     pub visibility: bool,
-    pub retention: bool,
     pub gate: bool,
     pub panic: bool,
     pub leveling: bool,
@@ -247,7 +235,6 @@ pub(crate) struct Changes {
     icon: Option<String>,
     banner: Option<String>,
     visibility_now: GuildVisibility,
-    retention_now: Option<u32>,
     gate_now: JoinGate,
     rules_now: Option<String>,
     panic_now: bool,
@@ -259,16 +246,10 @@ fn trimmed(text: &str) -> Option<String> {
     (!t.is_empty()).then_some(t)
 }
 
-pub(crate) fn changes(g: &Guild, limits: &ServerLimits, d: &Draft) -> Changes {
+pub(crate) fn changes(g: &Guild, d: &Draft) -> Changes {
     let name = d.name.trim().to_string();
     let description = trimmed(&d.description);
     let rules_now = trimmed(&d.rules);
-    let retention_now = d
-        .retention
-        .trim()
-        .parse::<u32>()
-        .ok()
-        .map(|days| days.clamp(1, 3650));
     let visibility_now = if d.private {
         GuildVisibility::Private
     } else {
@@ -289,7 +270,6 @@ pub(crate) fn changes(g: &Guild, limits: &ServerLimits, d: &Draft) -> Changes {
             || d.icon != g.icon_image
             || d.banner != g.banner,
         visibility: visibility_now != g.visibility,
-        retention: retention_now != limits.message_retention(g.retention_days),
         gate: d.gate != g.join_gate || rules_now != g.rules,
         panic: d.panic_mode != g.panic_mode,
         leveling: leveling_held != g.leveling,
@@ -298,7 +278,6 @@ pub(crate) fn changes(g: &Guild, limits: &ServerLimits, d: &Draft) -> Changes {
         icon: d.icon.clone(),
         banner: d.banner.clone(),
         visibility_now,
-        retention_now,
         gate_now: d.gate,
         rules_now,
         panic_now: d.panic_mode,
@@ -308,12 +287,7 @@ pub(crate) fn changes(g: &Guild, limits: &ServerLimits, d: &Draft) -> Changes {
 
 impl Changes {
     pub(crate) fn dirty(&self) -> bool {
-        self.profile
-            || self.visibility
-            || self.retention
-            || self.gate
-            || self.panic
-            || self.leveling
+        self.profile || self.visibility || self.gate || self.panic || self.leveling
     }
 
     /// The dot on a tab: an edit there not saved yet.
@@ -321,9 +295,10 @@ impl Changes {
         match tab {
             GuildTab::Overview => self.profile,
             GuildTab::Access => self.visibility || self.gate || self.panic,
-            GuildTab::Moderation => self.retention,
             GuildTab::Leveling => self.leveling,
-            GuildTab::Roles | GuildTab::Emoji | GuildTab::Soundboard => false,
+            GuildTab::Moderation | GuildTab::Roles | GuildTab::Emoji | GuildTab::Soundboard => {
+                false
+            }
         }
     }
 
@@ -346,12 +321,6 @@ impl Changes {
             out.push(ClientMessage::SetGuildVisibility {
                 guild_id,
                 visibility: self.visibility_now,
-            });
-        }
-        if self.retention {
-            out.push(ClientMessage::SetGuildRetention {
-                guild_id,
-                days: self.retention_now,
             });
         }
         if self.gate {
@@ -723,13 +692,12 @@ mod tests {
     #[test]
     fn save_sends_only_what_moved() {
         let g = guild();
-        let limits = ServerLimits::default();
-        let mut d = Draft::of(&g, &limits);
-        assert!(!changes(&g, &limits, &d).dirty());
-        assert!(changes(&g, &limits, &d).messages(g.id).is_empty());
+        let mut d = Draft::of(&g);
+        assert!(!changes(&g, &d).dirty());
+        assert!(changes(&g, &d).messages(g.id).is_empty());
         d.description = "  readers  ".into();
         d.panic_mode = true;
-        let c = changes(&g, &limits, &d);
+        let c = changes(&g, &d);
         assert!(c.unsaved(GuildTab::Overview) && c.unsaved(GuildTab::Access));
         assert!(!c.unsaved(GuildTab::Moderation) && !c.unsaved(GuildTab::Leveling));
         let sent = c.messages(g.id);
@@ -743,14 +711,13 @@ mod tests {
             ClientMessage::SetPanicMode { on: true, .. }
         ));
         d.name = "   ".into();
-        assert!(changes(&g, &limits, &d).messages(g.id).is_empty());
+        assert!(changes(&g, &d).messages(g.id).is_empty());
     }
 
     #[test]
     fn what_applies_at_once_never_counts_as_unsaved() {
         let mut g = guild();
-        let limits = ServerLimits::default();
-        let mut d = Draft::of(&g, &limits);
+        let mut d = Draft::of(&g);
         let sent = sort_members(&g, &mut d.leveling, MemberSort::Rank);
         assert!(matches!(
             &sent,
@@ -758,12 +725,12 @@ mod tests {
                 if leveling.member_sort == MemberSort::Rank && leveling.per_message == g.leveling.per_message
         ));
         // Before the server's echo and after it.
-        assert!(!changes(&g, &limits, &d).dirty());
+        assert!(!changes(&g, &d).dirty());
         g.leveling.member_sort = MemberSort::Rank;
-        assert!(!changes(&g, &limits, &d).dirty());
+        assert!(!changes(&g, &d).dirty());
 
         d.leveling.per_message += 1;
-        let c = changes(&g, &limits, &d);
+        let c = changes(&g, &d);
         assert!(c.unsaved(GuildTab::Leveling));
         assert!(matches!(
             &c.messages(g.id)[0],
@@ -771,18 +738,17 @@ mod tests {
         ));
         d.description = "x".into();
         d.private = true;
-        d.retention = "7".into();
         d.panic_mode = true;
-        let c = changes(&g, &limits, &d);
-        for tab in [GuildTab::Roles, GuildTab::Emoji, GuildTab::Soundboard] {
+        let c = changes(&g, &d);
+        for tab in [
+            GuildTab::Moderation,
+            GuildTab::Roles,
+            GuildTab::Emoji,
+            GuildTab::Soundboard,
+        ] {
             assert!(tab.applies_at_once() && !c.unsaved(tab), "{tab:?}");
         }
-        for tab in [
-            GuildTab::Overview,
-            GuildTab::Access,
-            GuildTab::Moderation,
-            GuildTab::Leveling,
-        ] {
+        for tab in [GuildTab::Overview, GuildTab::Access, GuildTab::Leveling] {
             assert!(!tab.applies_at_once() && c.unsaved(tab), "{tab:?}");
         }
     }
@@ -902,10 +868,9 @@ mod tests {
     #[test]
     fn leveling_is_compared_as_the_server_will_store_it() {
         let g = guild();
-        let limits = ServerLimits::default();
-        let mut d = Draft::of(&g, &limits);
+        let mut d = Draft::of(&g);
         d.leveling.per_message = u32::MAX;
-        let c = changes(&g, &limits, &d);
+        let c = changes(&g, &d);
         assert!(c.leveling);
         match &c.messages(g.id)[0] {
             ClientMessage::SetGuildLeveling { leveling, .. } => {
@@ -913,17 +878,6 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        d.leveling = g.leveling.clone();
-        d.retention = "99999".into();
-        let c = changes(&g, &limits, &d);
-        assert!(c.retention && !c.leveling);
-        assert!(matches!(
-            c.messages(g.id)[0],
-            ClientMessage::SetGuildRetention {
-                days: Some(3650),
-                ..
-            }
-        ));
     }
 
     #[test]

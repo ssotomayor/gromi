@@ -117,6 +117,7 @@ fun messageRow(r: FfiMessageRow, avatars: Map<String, String>): MessageRow = Mes
     reply = r.reply?.let { ReplyPreview(it.messageId, it.authorPubkey, it.authorName, it.nameColor, it.excerpt, avatars[it.authorPubkey]) },
     reactions = r.reactions.map { ReactionChip(it.emoji, it.count.toInt(), it.mine, it.others) },
     image = r.image?.let { ImageRef(it.media, it.width?.toInt(), it.height?.toInt(), it.name, it.uploadPending, it.sticker) },
+    imageRemoved = r.imageRemoved,
     attachment = r.attachment?.let { FileRef(it.name, it.media, it.bytes.toLong(), it.expiresAtMillis) },
     card = when (r.card) {
         FfiMessageCard.POLL -> MessageCard.Poll

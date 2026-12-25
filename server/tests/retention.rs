@@ -1,6 +1,5 @@
-//! Retention deletes on a timer and reports a count nobody reads, so the two
-//! ways it can quietly stop working — the wrong side of the cutoff, and the
-//! wrong guild — are the ones worth pinning down.
+//! Retention deletes on a timer and reports a count nobody reads, so the wrong
+//! side of the cutoff is the one worth pinning down.
 
 use std::path::PathBuf;
 
@@ -33,7 +32,6 @@ fn guild(name: &str) -> Guild {
         description: None,
         icon_image: None,
         banner: None,
-        retention_days: None,
         join_gate: Default::default(),
         rules: None,
         panic_mode: false,
@@ -117,10 +115,7 @@ async fn the_sweep_takes_what_is_older_than_the_cutoff_and_nothing_else() {
             .expect("insert");
     }
 
-    let deleted = store
-        .sweep_guild_messages(g.id, cutoff)
-        .await
-        .expect("sweep");
+    let deleted = store.sweep_messages(cutoff).await.expect("sweep");
 
     assert_eq!(deleted, 1, "only the one strictly older should go");
     assert_eq!(
@@ -130,47 +125,6 @@ async fn the_sweep_takes_what_is_older_than_the_cutoff_and_nothing_else() {
     );
 }
 
-/// The delete reaches through a subquery on `channels.guild_id`. Get that wrong
-/// and a guild with retention set starts eating its neighbours' history, which
-/// nothing in the app would report.
-#[tokio::test]
-async fn a_sweep_stops_at_the_guild_it_was_asked_about() {
-    let store = Store::open(&temp_db()).await.expect("open");
-    let mine = guild("mine");
-    let theirs = guild("theirs");
-    store.upsert_guild(&mine).await.expect("guild");
-    store.upsert_guild(&theirs).await.expect("guild");
-    let my_ch = channel(mine.id);
-    let their_ch = channel(theirs.id);
-    store.upsert_channel(&my_ch).await.expect("channel");
-    store.upsert_channel(&their_ch).await.expect("channel");
-
-    let cutoff = 1_700_000_000_000i64;
-    store
-        .insert_message(&message(my_ch.id, cutoff - 1, "mine, old"))
-        .await
-        .expect("insert");
-    store
-        .insert_message(&message(their_ch.id, cutoff - 1, "theirs, old"))
-        .await
-        .expect("insert");
-
-    let deleted = store
-        .sweep_guild_messages(mine.id, cutoff)
-        .await
-        .expect("sweep");
-
-    assert_eq!(deleted, 1);
-    assert!(contents(&store, my_ch.id).await.is_empty());
-    assert_eq!(
-        contents(&store, their_ch.id).await,
-        vec!["theirs, old".to_string()],
-        "the other guild's history is not this sweep's to take"
-    );
-}
-
-/// A guild with no retention set is never handed to the sweep at all, so the
-/// interesting case is that asking for one still deletes nothing surprising.
 #[tokio::test]
 async fn a_cutoff_before_everything_deletes_nothing() {
     let store = Store::open(&temp_db()).await.expect("open");
@@ -183,7 +137,7 @@ async fn a_cutoff_before_everything_deletes_nothing() {
         .await
         .expect("insert");
 
-    let deleted = store.sweep_guild_messages(g.id, 0).await.expect("sweep");
+    let deleted = store.sweep_messages(0).await.expect("sweep");
 
     assert_eq!(deleted, 0);
     assert_eq!(contents(&store, ch.id).await, vec!["recent".to_string()]);

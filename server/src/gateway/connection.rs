@@ -359,6 +359,11 @@ pub(crate) async fn handle_connection_with_route<S>(
                         {
                             break;
                         }
+                        if ctx.state.operators.contains(&new_user.pubkey)
+                            && send(&mut ws_tx, &ctx.state.storage_status()).await.is_err()
+                        {
+                            break;
+                        }
                         if bot {
                             ask_for_bundles(&ctx.state, &new_user.pubkey);
                         }
@@ -438,39 +443,40 @@ pub(crate) async fn handle_connection_with_route<S>(
                             break;
                         }
                     }
-                    ClientMessage::BeginImageUpload { upload_id, channel_id, content, preview, image_name, reply_to } => {
+                    ClientMessage::BeginImageUpload { upload_id, channel_id, content, preview, bytes, image_name, reply_to } => {
+                        let refuse = |message: String| ServerMessage::FileUploadResult { request_id: upload_id, error: Some(message) };
                         let Some(author) = phase.user().cloned() else {
-                            let _ = send(&mut ws_tx, &ServerMessage::Error { message: "identify first".into() }).await;
+                            let _ = send(&mut ws_tx, &refuse("identify first".into())).await;
                             continue;
                         };
                         if !ctx.state.supports_progressive_image_uploads(conn_id) {
-                            let _ = send(&mut ws_tx, &ServerMessage::Error { message: "progressive image uploads were not negotiated for this session".into() }).await;
+                            let _ = send(&mut ws_tx, &refuse("progressive image uploads were not negotiated for this session".into())).await;
                             continue;
                         }
                         if !limiter.allow() {
-                            let _ = send(&mut ws_tx, &ServerMessage::Error { message: "rate limited: too many messages, slow down".into() }).await;
+                            let _ = send(&mut ws_tx, &refuse("rate limited: too many messages, slow down".into())).await;
                             continue;
                         }
                         let Some(gid) = ctx.state.channel_guild(channel_id) else {
-                            let _ = send(&mut ws_tx, &ServerMessage::Error { message: "can't post to this channel".into() }).await;
+                            let _ = send(&mut ws_tx, &refuse("can't post to this channel".into())).await;
                             continue;
                         };
                         if !ctx.state.is_guild_member(gid, &author.pubkey) {
-                            let _ = send(&mut ws_tx, &ServerMessage::Error { message: "you're not a member of this guild".into() }).await;
+                            let _ = send(&mut ws_tx, &refuse("you're not a member of this guild".into())).await;
                             continue;
                         }
                         if phase.is_bot()
                             || (ctx.state.channel_read_only(channel_id)
                                 && !ctx.state.writes_when_read_only(gid, &author.pubkey, false))
                         {
-                            let _ = send(&mut ws_tx, &ServerMessage::Error { message: "this channel is read-only".into() }).await;
+                            let _ = send(&mut ws_tx, &refuse("this channel is read-only".into())).await;
                             continue;
                         }
                         let mod_exempt = ctx.state.slowmode_exempt(gid, &author.pubkey, phase.is_bot());
                         if !mod_exempt
                             && let Some(wait) = ctx.state.slowmode_remaining(channel_id, &author.pubkey)
                         {
-                            let _ = send(&mut ws_tx, &ServerMessage::Error { message: format!("slowmode: wait {wait}s before posting again") }).await;
+                            let _ = send(&mut ws_tx, &refuse(format!("slowmode: wait {wait}s before posting again"))).await;
                             continue;
                         }
                         match ctx.state.begin_image_upload(crate::state::BeginImageUploadInput {
@@ -480,10 +486,12 @@ pub(crate) async fn handle_connection_with_route<S>(
                             channel_id,
                             content: content.trim().to_string(),
                             preview,
+                            bytes,
                             image_name,
                             reply_to,
                         }).await {
                             Ok(message) => {
+                                let _ = send(&mut ws_tx, &ServerMessage::FileUploadResult { request_id: upload_id, error: None }).await;
                                 image_upload_deadlines.retain(|id, _| {
                                     ctx.state.pending_image_upload_channel(conn_id, *id).is_some()
                                 });
@@ -498,7 +506,7 @@ pub(crate) async fn handle_connection_with_route<S>(
                                 );
                             }
                             Err(message) => {
-                                let _ = send(&mut ws_tx, &ServerMessage::Error { message }).await;
+                                let _ = send(&mut ws_tx, &refuse(message)).await;
                             }
                         }
                     }
@@ -585,17 +593,17 @@ pub(crate) async fn handle_connection_with_route<S>(
                             }
                         }
                     }
-                    ClientMessage::SendMessage { channel_id, content, image, image_preview, image_name, reply_to } => {
+                    ClientMessage::SendMessage { channel_id, content, image, image_preview, image_name, reply_to, request_id } => {
+                        let refuse = |message: String| match request_id {
+                            Some(request_id) => ServerMessage::FileUploadResult { request_id, error: Some(message) },
+                            None => ServerMessage::Error { message },
+                        };
                         let Some(author) = phase.user().cloned() else {
-                            let _ = send(&mut ws_tx, &ServerMessage::Error {
-                                message: "identify first".into(),
-                            }).await;
+                            let _ = send(&mut ws_tx, &refuse("identify first".into())).await;
                             continue;
                         };
                         if !limiter.allow() {
-                            let _ = send(&mut ws_tx, &ServerMessage::Error {
-                                message: "rate limited: too many messages, slow down".into(),
-                            }).await;
+                            let _ = send(&mut ws_tx, &refuse("rate limited: too many messages, slow down".into())).await;
                             continue;
                         }
                         let content = content.trim().to_string();
@@ -603,32 +611,24 @@ pub(crate) async fn handle_connection_with_route<S>(
                             && (!img.starts_with("data:image/")
                                 || img.len() > crate::protocol::MAX_GUILD_UPLOAD_DATA_LEN)
                             {
-                                let _ = send(&mut ws_tx, &ServerMessage::Error {
-                                    message: "image must be a data:image/* URL under the size limit".into(),
-                                }).await;
+                                let _ = send(&mut ws_tx, &refuse("image must be a data:image/* URL under the size limit".into())).await;
                                 continue;
                             }
                         if let Some(preview) = &image_preview
                             && (!preview.starts_with("data:image/")
                                 || preview.len() > gromi_image_policy::MAX_OUTPUT_BYTES.div_ceil(3) * 4 + 128)
                         {
-                            let _ = send(&mut ws_tx, &ServerMessage::Error {
-                                message: "image preview must be a bounded data:image/* URL".into(),
-                            }).await;
+                            let _ = send(&mut ws_tx, &refuse("image preview must be a bounded data:image/* URL".into())).await;
                             continue;
                         }
                         if content.len() > crate::protocol::MAX_MESSAGE_BYTES || (content.is_empty() && image.is_none()) {
-                            let _ = send(&mut ws_tx, &ServerMessage::Error {
-                                message: "message must be 1..=2000 chars (or include an image)".into(),
-                            }).await;
+                            let _ = send(&mut ws_tx, &refuse("message must be 1..=2000 chars (or include an image)".into())).await;
                             continue;
                         }
 
                         if let Some(gid) = ctx.state.channel_guild(channel_id) {
                             if !ctx.state.is_guild_member(gid, &author.pubkey) {
-                                let _ = send(&mut ws_tx, &ServerMessage::Error {
-                                    message: "you're not a member of this guild".into(),
-                                }).await;
+                                let _ = send(&mut ws_tx, &refuse("you're not a member of this guild".into())).await;
                                 continue;
                             }
                             if phase.is_bot()
@@ -638,26 +638,20 @@ pub(crate) async fn handle_connection_with_route<S>(
                                     .map(|i| i.has_permission(Permission::SendMessages))
                                     .unwrap_or(false)
                             {
-                                let _ = send(&mut ws_tx, &ServerMessage::Error {
-                                    message: "bot lacks the send_messages permission here".into(),
-                                }).await;
+                                let _ = send(&mut ws_tx, &refuse("bot lacks the send_messages permission here".into())).await;
                                 continue;
                             }
                             if ctx.state.channel_read_only(channel_id)
                                 && !ctx.state.writes_when_read_only(gid, &author.pubkey, phase.is_bot())
                             {
-                                let _ = send(&mut ws_tx, &ServerMessage::Error {
-                                    message: "this channel is read-only".into(),
-                                }).await;
+                                let _ = send(&mut ws_tx, &refuse("this channel is read-only".into())).await;
                                 continue;
                             }
                             let mod_exempt =
                                 ctx.state.slowmode_exempt(gid, &author.pubkey, phase.is_bot());
                             if !mod_exempt
                                 && let Err(wait) = ctx.state.slowmode_check(channel_id, &author.pubkey) {
-                                    let _ = send(&mut ws_tx, &ServerMessage::Error {
-                                        message: format!("slowmode: wait {wait}s before posting again"),
-                                    }).await;
+                                    let _ = send(&mut ws_tx, &refuse(format!("slowmode: wait {wait}s before posting again"))).await;
                                     continue;
                                 }
                             match ctx.state.push_image_message(crate::state::ImageMessageInput {
@@ -670,6 +664,9 @@ pub(crate) async fn handle_connection_with_route<S>(
                                 reply_to,
                             }).await {
                                 Ok(msg) => {
+                                    if let Some(request_id) = request_id {
+                                        let _ = send(&mut ws_tx, &ServerMessage::FileUploadResult { request_id, error: None }).await;
+                                    }
                                     let author_pk = msg.author.pubkey.clone();
                                     let targets = ctx.state.guild_member_pubkeys(gid);
                                     ctx.state.deliver(targets, ServerMessage::MessageCreate(msg.clone()));
@@ -690,13 +687,11 @@ pub(crate) async fn handle_connection_with_route<S>(
                                     }
                                 }
                                 Err(message) => {
-                                    let _ = send(&mut ws_tx, &ServerMessage::Error { message }).await;
+                                    let _ = send(&mut ws_tx, &refuse(message)).await;
                                 }
                             }
                         } else {
-                            let _ = send(&mut ws_tx, &ServerMessage::Error {
-                                message: "unknown channel".into(),
-                            }).await;
+                            let _ = send(&mut ws_tx, &refuse("unknown channel".into())).await;
                         }
                     }
                     ClientMessage::RegisterPush { handle, key } => {
@@ -910,24 +905,27 @@ pub(crate) async fn handle_connection_with_route<S>(
                             let _ = send(&mut ws_tx, &ServerMessage::ProfileUpdate(held)).await;
                             continue;
                         }
-                        let avatar = match avatar.map(|a| ctx.state.image_reference(&u.pubkey, &a)).transpose() {
-                            Ok(a) => a,
-                            Err(e) => {
-                                let _ = send(&mut ws_tx, &ServerMessage::Error {
-                                    message: format!("avatar: {e}"),
-                                }).await;
-                                continue;
-                            }
-                        };
-                        let banner = match banner.map(|b| ctx.state.image_reference(&u.pubkey, &b)).transpose() {
-                            Ok(b) => b,
-                            Err(e) => {
-                                let _ = send(&mut ws_tx, &ServerMessage::Error {
-                                    message: format!("banner: {e}"),
-                                }).await;
-                                continue;
-                            }
-                        };
+                        // A refused picture leaves the held one and its stamp, so
+                        // the rest is saved and the client offers it again later.
+                        let mut updated_at = updated_at;
+                        let held = ctx.state.held_profile(&u.pubkey);
+                        let mut pictures = [None, None];
+                        for (slot, sent, kept, what) in [
+                            (0, avatar, &held.avatar, "avatar"),
+                            (1, banner, &held.banner, "banner"),
+                        ] {
+                            pictures[slot] = match sent.map(|p| ctx.state.image_reference(&u.pubkey, &p)).transpose() {
+                                Ok(stored) => stored,
+                                Err(e) => {
+                                    let _ = send(&mut ws_tx, &ServerMessage::Error {
+                                        message: format!("{what}: {e}"),
+                                    }).await;
+                                    updated_at = held.updated_at;
+                                    kept.clone()
+                                }
+                            };
+                        }
+                        let [avatar, banner] = pictures;
                         let bio = bio.map(|b| crate::protocol::sanitize_paragraph(&b, crate::protocol::MAX_BIO_CHARS));
                         let custom_status =
                             custom_status.map(|c| crate::protocol::sanitize_line(&c, 80));
@@ -1497,21 +1495,54 @@ pub(crate) async fn handle_connection_with_route<S>(
                     ClientMessage::FetchServerSettings => {
                         let Some(u) = phase.user() else { continue };
                         let reply = if ctx.state.operators.contains(&u.pubkey) {
-                            ServerMessage::ServerSettings { view: crate::server_settings::view(&ctx.state) }
+                            ServerMessage::ServerSettings { view: crate::server_settings::view(&ctx.state).await }
                         } else {
                             ServerMessage::Error { message: "only this server's operator sees its settings".into() }
                         };
                         let _ = send(&mut ws_tx, &reply).await;
                     }
-                    ClientMessage::SetServerSettings { settings } => {
+                    ClientMessage::SetServerSettings { settings, free } => {
                         let Some(u) = phase.user() else { continue };
                         if !limiter.allow() {
                             reject_rate_limited(&mut ws_tx).await;
                             continue;
                         }
-                        if let Err(message) = crate::server_settings::set(&ctx, &u.pubkey, settings).await {
+                        if let Err(message) = crate::server_settings::set(&ctx, &u.pubkey, settings, free).await {
                             let _ = send(&mut ws_tx, &ServerMessage::Error { message }).await;
                         }
+                    }
+                    command @ (ClientMessage::PreviewStorageCleanup { .. } | ClientMessage::FreeStorage { .. }) => {
+                        let Some(u) = phase.user() else { continue };
+                        if !ctx.state.operators.contains(&u.pubkey) {
+                            let _ = send(&mut ws_tx, &ServerMessage::Error { message: "only this server's operator frees up its storage".into() }).await;
+                            continue;
+                        }
+                        if !limiter.allow() {
+                            reject_rate_limited(&mut ws_tx).await;
+                            continue;
+                        }
+                        let (scope, done) = match command {
+                            ClientMessage::FreeStorage { scope } => (scope, true),
+                            ClientMessage::PreviewStorageCleanup { scope } => (scope, false),
+                            _ => continue,
+                        };
+                        let state = ctx.state.clone();
+                        // Off the loop: it reads every message holding media.
+                        tokio::spawn(async move {
+                            let totals = if done {
+                                state.free_storage(scope).await
+                            } else {
+                                state.cleanup_preview(scope).await
+                            };
+                            let reply = match totals {
+                                Ok(totals) => ServerMessage::StorageCleanup { scope, totals, done },
+                                Err(message) => ServerMessage::Error { message },
+                            };
+                            state.deliver_to_conn(conn_id, &reply);
+                            if done {
+                                crate::server_settings::share(&state).await;
+                            }
+                        });
                     }
                     ClientMessage::FetchServerApps => {
                         let Some(u) = phase.user() else { continue };
@@ -2839,24 +2870,6 @@ pub(crate) async fn handle_connection_with_route<S>(
                         };
                         match ctx.state.set_guild_profile(guild_id, name, description, icon_image, banner, &u.pubkey).await {
                             Ok(guild) => {
-                                let targets = ctx.state.guild_member_pubkeys(guild_id);
-                                ctx.state.deliver(targets, ServerMessage::GuildUpdate(guild));
-                            }
-                            Err(e) => {
-                                let _ = send(&mut ws_tx, &ServerMessage::Error { message: e }).await;
-                            }
-                        }
-                    }
-                    ClientMessage::SetGuildRetention { guild_id, days } => {
-                        let Some(u) = phase.user() else {
-                            let _ = send(&mut ws_tx, &ServerMessage::Error {
-                                message: "identify first".into(),
-                            }).await;
-                            continue;
-                        };
-                        match ctx.state.set_guild_retention(guild_id, days, &u.pubkey).await {
-                            Ok(guild) => {
-                                tracing::info!(%guild_id, ?days, by = ?u.username, "guild retention set");
                                 let targets = ctx.state.guild_member_pubkeys(guild_id);
                                 ctx.state.deliver(targets, ServerMessage::GuildUpdate(guild));
                             }

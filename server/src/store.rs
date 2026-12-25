@@ -238,7 +238,6 @@ impl Store {
                 owner_pubkey TEXT NOT NULL DEFAULT '', accent TEXT,
                 visibility TEXT NOT NULL DEFAULT 'public',
                 description TEXT, icon_image TEXT, banner TEXT,
-                retention_days INTEGER,
                 join_gate TEXT NOT NULL DEFAULT 'open', rules TEXT,
                 panic_mode INTEGER NOT NULL DEFAULT 0,
                 leveling TEXT)",
@@ -409,14 +408,12 @@ impl Store {
         }
         for r in sqlx::query(
             "SELECT id, name, icon, owner_pubkey, accent, visibility, description,
-                    icon_image, banner, retention_days, join_gate, rules, panic_mode,
-                    leveling
+                    icon_image, banner, join_gate, rules, panic_mode, leveling
              FROM guilds",
         )
         .fetch_all(&self.pool)
         .await?
         {
-            let retention: Option<i64> = r.get(9);
             out.guilds.push(Guild {
                 id: parse_id(&r.get::<String, _>(0)),
                 name: r.get(1),
@@ -427,14 +424,13 @@ impl Store {
                 description: r.get(6),
                 icon_image: r.get(7),
                 banner: r.get(8),
-                retention_days: retention.map(|d| d.max(0) as u32),
-                join_gate: parse_gate(&r.get::<String, _>(10)),
-                rules: r.get(11),
-                panic_mode: r.get::<i64, _>(12) != 0,
+                join_gate: parse_gate(&r.get::<String, _>(9)),
+                rules: r.get(10),
+                panic_mode: r.get::<i64, _>(11) != 0,
                 // A row written before the column existed reads as the
                 // behaviour it had: a point a message, once a minute.
                 leveling: r
-                    .get::<Option<String>, _>(13)
+                    .get::<Option<String>, _>(12)
                     .and_then(|j| serde_json::from_str(&j).ok())
                     .unwrap_or_default(),
             });
@@ -639,14 +635,14 @@ impl Store {
     ) -> Result<()> {
         sqlx::query(
             "INSERT INTO guilds (id, name, icon, owner_pubkey, accent, visibility,
-                                 description, icon_image, banner, retention_days,
+                                 description, icon_image, banner,
                                  join_gate, rules, panic_mode, leveling)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(id) DO UPDATE SET name=excluded.name, icon=excluded.icon,
                owner_pubkey=excluded.owner_pubkey, accent=excluded.accent,
                visibility=excluded.visibility, description=excluded.description,
                icon_image=excluded.icon_image, banner=excluded.banner,
-               retention_days=excluded.retention_days, join_gate=excluded.join_gate,
+               join_gate=excluded.join_gate,
                rules=excluded.rules, panic_mode=excluded.panic_mode,
                leveling=excluded.leveling",
         )
@@ -659,7 +655,6 @@ impl Store {
         .bind(&g.description)
         .bind(&g.icon_image)
         .bind(&g.banner)
-        .bind(g.retention_days.map(|d| d as i64))
         .bind(gate_str(g.join_gate))
         .bind(&g.rules)
         .bind(g.panic_mode as i64)
@@ -1048,19 +1043,20 @@ impl Store {
     }
 
     pub async fn referenced_media(&self) -> Result<HashSet<String>> {
-        let mut out = HashSet::new();
-        for r in sqlx::query("SELECT attachment FROM messages WHERE attachment IS NOT NULL")
-            .fetch_all(&self.pool)
-            .await?
-        {
-            let raw: String = r.get(0);
-            if let Ok(attachment) = serde_json::from_str::<crate::protocol::Attachment>(&raw)
-                && attachment
-                    .expires_ms
-                    .is_none_or(|ms| ms > Utc::now().timestamp_millis())
-                && let Some(name) = attachment.media.strip_prefix("media:")
+        Ok(self.media_uses().await?.all())
+    }
+
+    /// Every table that names a blob, by what shows it. One left out here loses
+    /// its blobs to the sweep.
+    pub async fn media_uses(&self) -> Result<MediaUses> {
+        let mut uses = MediaUses::default();
+        let now = Utc::now().timestamp_millis();
+        for row in self.message_media().await? {
+            uses.images.extend(row.image_blobs().map(str::to_owned));
+            if row.live_file(now)
+                && let Some(name) = row.file.as_ref().and_then(|f| blob(&f.media))
             {
-                out.insert(name.to_owned());
+                uses.files.insert(name.to_owned());
             }
         }
         for r in sqlx::query("SELECT event FROM guild_events")
@@ -1069,74 +1065,45 @@ impl Store {
         {
             if let Ok(event) =
                 serde_json::from_str::<crate::protocol::GuildEvent>(&r.get::<String, _>(0))
-                && let Some(name) = event
-                    .cover
-                    .as_deref()
-                    .and_then(|c| c.strip_prefix("media:"))
             {
-                out.insert(name.to_owned());
-            }
-        }
-        for r in sqlx::query("SELECT image FROM guild_stickers")
-            .fetch_all(&self.pool)
-            .await?
-        {
-            let image: String = r.get(0);
-            if let Some(name) = image.strip_prefix("media:") {
-                out.insert(name.to_owned());
-            }
-        }
-        for r in sqlx::query("SELECT image FROM messages WHERE image IS NOT NULL")
-            .fetch_all(&self.pool)
-            .await?
-        {
-            let v: String = r.get(0);
-            if let Some(name) = v.strip_prefix("media:") {
-                out.insert(name.to_string());
-            }
-        }
-        for r in sqlx::query("SELECT image_metadata FROM messages WHERE image_metadata IS NOT NULL")
-            .fetch_all(&self.pool)
-            .await?
-        {
-            let raw: String = r.get(0);
-            if let Ok(metadata) = serde_json::from_str::<crate::protocol::ImageMetadata>(&raw)
-                && let Some(name) = metadata
-                    .preview
-                    .as_deref()
-                    .and_then(|url| url.strip_prefix("media:"))
-            {
-                out.insert(name.to_owned());
-            }
-        }
-        for r in sqlx::query("SELECT image FROM guild_emojis")
-            .fetch_all(&self.pool)
-            .await?
-        {
-            let v: String = r.get(0);
-            out.insert(v.strip_prefix("media:").unwrap_or(&v).to_string());
-        }
-        for r in sqlx::query("SELECT audio FROM guild_sounds")
-            .fetch_all(&self.pool)
-            .await?
-        {
-            let v: String = r.get(0);
-            if let Some(name) = v.strip_prefix("media:") {
-                out.insert(name.to_string());
+                uses.profiles.extend(owned(event.cover));
             }
         }
         for r in sqlx::query("SELECT look FROM bot_installs WHERE look IS NOT NULL")
             .fetch_all(&self.pool)
             .await?
         {
-            let raw: String = r.get(0);
-            if let Ok(look) = serde_json::from_str::<crate::protocol::GuildLook>(&raw) {
-                for v in [look.avatar, look.banner].into_iter().flatten() {
-                    if let Some(name) = v.strip_prefix("media:") {
-                        out.insert(name.to_string());
-                    }
-                }
+            if let Ok(look) =
+                serde_json::from_str::<crate::protocol::GuildLook>(&r.get::<String, _>(0))
+            {
+                uses.profiles.extend(owned(look.avatar));
+                uses.profiles.extend(owned(look.banner));
             }
+        }
+        for sql in [
+            "SELECT avatar, banner FROM profiles",
+            "SELECT icon_image, banner FROM guilds",
+        ] {
+            for r in sqlx::query(sql).fetch_all(&self.pool).await? {
+                uses.profiles.extend(owned(r.get(0)));
+                uses.profiles.extend(owned(r.get(1)));
+            }
+        }
+        for r in
+            sqlx::query("SELECT image FROM guild_stickers UNION ALL SELECT audio FROM guild_sounds")
+                .fetch_all(&self.pool)
+                .await?
+        {
+            uses.emojis.extend(owned(r.get(0)));
+        }
+        // Older rows name an emoji's blob without the `media:` prefix.
+        for r in sqlx::query("SELECT image FROM guild_emojis")
+            .fetch_all(&self.pool)
+            .await?
+        {
+            let v: String = r.get(0);
+            uses.emojis
+                .insert(blob(&v).map_or_else(|| v.clone(), str::to_owned));
         }
         // A bundle is named by its manifest's hash; the pending one is kept so
         // an admin can upload it before approving.
@@ -1149,26 +1116,72 @@ impl Store {
                     .get::<Option<String>, _>(col)
                     .and_then(|j| serde_json::from_str::<crate::protocol::AppManifest>(&j).ok());
                 if let Some(activity) = app.and_then(|a| a.activity) {
-                    out.insert(crate::protocol::bundle_blob(&activity.sha256));
+                    uses.apps
+                        .insert(crate::protocol::bundle_blob(&activity.sha256));
                 }
             }
         }
-        // Profiles and guilds point at blobs too; a sweep that forgot them
-        // deleted every avatar older than a day.
-        for sql in [
-            "SELECT avatar, banner FROM profiles",
-            "SELECT icon_image, banner FROM guilds",
-        ] {
-            for r in sqlx::query(sql).fetch_all(&self.pool).await? {
-                for col in 0..2 {
-                    let v: Option<String> = r.get(col);
-                    if let Some(name) = v.as_deref().and_then(|v| v.strip_prefix("media:")) {
-                        out.insert(name.to_string());
-                    }
-                }
-            }
+        Ok(uses)
+    }
+
+    /// Every message holding a picture or a file, oldest first.
+    pub async fn message_media(&self) -> Result<Vec<MessageMedia>> {
+        let rows = sqlx::query(
+            "SELECT id, channel_id, created_at, pinned, image, image_metadata, attachment
+             FROM messages WHERE image IS NOT NULL OR attachment IS NOT NULL
+             ORDER BY created_at",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| {
+                let json = |col: usize| r.get::<Option<String>, _>(col);
+                Some(MessageMedia {
+                    id: r.get::<String, _>(0).parse().ok()?,
+                    channel_id: r.get::<String, _>(1).parse().ok()?,
+                    created_ms: r.get(2),
+                    pinned: r.get(3),
+                    image: json(4),
+                    image_metadata: json(5).and_then(|j| serde_json::from_str(&j).ok()),
+                    file: json(6).and_then(|j| serde_json::from_str(&j).ok()),
+                })
+            })
+            .collect())
+    }
+
+    /// Takes the pictures off some messages and gives some files a new expiry.
+    pub async fn rewrite_message_media(
+        &self,
+        images: &[&MessageMedia],
+        files: &[(&MessageMedia, Option<i64>)],
+    ) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        for m in images {
+            let metadata = crate::protocol::ImageMetadata {
+                preview: None,
+                removed: true,
+                ..m.image_metadata.clone().unwrap_or_default()
+            };
+            sqlx::query("UPDATE messages SET image = NULL, image_metadata = ? WHERE id = ?")
+                .bind(serde_json::to_string(&metadata).unwrap_or_default())
+                .bind(m.id.to_string())
+                .execute(&mut *tx)
+                .await?;
         }
-        Ok(out)
+        for (m, expires_ms) in files {
+            let Some(file) = &m.file else { continue };
+            let file = crate::protocol::Attachment {
+                expires_ms: *expires_ms,
+                ..file.clone()
+            };
+            sqlx::query("UPDATE messages SET attachment = ? WHERE id = ?")
+                .bind(serde_json::to_string(&file).unwrap_or_default())
+                .bind(m.id.to_string())
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await
     }
 
     pub async fn bump_invite_uses(&self, code: &str) -> Result<()> {
@@ -1622,19 +1635,46 @@ impl Store {
             .collect())
     }
 
+    /// `None` for an unknown message, else when its file expires now. A pinned
+    /// one keeps its file; one already expired is not brought back.
     pub async fn set_message_pin(
         &self,
         channel_id: Id,
         message_id: Id,
         pinned: bool,
-    ) -> Result<bool> {
-        let result = sqlx::query("UPDATE messages SET pinned = ? WHERE id = ? AND channel_id = ?")
-            .bind(pinned)
-            .bind(message_id.to_string())
-            .bind(channel_id.to_string())
-            .execute(&self.pool)
-            .await?;
-        Ok(result.rows_affected() > 0)
+        file_days: u32,
+    ) -> Result<Option<Option<i64>>> {
+        let mut tx = self.pool.begin().await?;
+        let Some(row) = sqlx::query(
+            "UPDATE messages SET pinned = ? WHERE id = ? AND channel_id = ?
+             RETURNING attachment, created_at",
+        )
+        .bind(pinned)
+        .bind(message_id.to_string())
+        .bind(channel_id.to_string())
+        .fetch_optional(&mut *tx)
+        .await?
+        else {
+            return Ok(None);
+        };
+        let file = row
+            .get::<Option<String>, _>(0)
+            .and_then(|j| serde_json::from_str::<crate::protocol::Attachment>(&j).ok());
+        let mut expires_ms = file.as_ref().and_then(|f| f.expires_ms);
+        if let Some(mut file) = file
+            && expires_ms.is_none_or(|ms| ms > Utc::now().timestamp_millis())
+        {
+            expires_ms =
+                (!pinned).then(|| row.get::<i64, _>(1) + i64::from(file_days) * 86_400_000);
+            file.expires_ms = expires_ms;
+            sqlx::query("UPDATE messages SET attachment = ? WHERE id = ?")
+                .bind(serde_json::to_string(&file).unwrap_or_default())
+                .bind(message_id.to_string())
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(Some(expires_ms))
     }
 
     pub async fn default_guild(&self) -> Result<Option<Id>> {
@@ -1999,21 +2039,93 @@ impl Store {
         Ok(())
     }
 
-    pub async fn sweep_guild_messages(&self, guild_id: Id, cutoff_ms: i64) -> Result<u64> {
-        let res = sqlx::query(
-            "DELETE FROM messages WHERE created_at < ? AND channel_id IN
-               (SELECT id FROM channels WHERE guild_id = ?)",
-        )
-        .bind(cutoff_ms)
-        .bind(guild_id.to_string())
-        .execute(&self.pool)
-        .await?;
+    pub async fn sweep_messages(&self, cutoff_ms: i64) -> Result<u64> {
+        let res = sqlx::query("DELETE FROM messages WHERE created_at < ?")
+            .bind(cutoff_ms)
+            .execute(&self.pool)
+            .await?;
         if res.rows_affected() > 0 {
             let _ = sqlx::query("PRAGMA incremental_vacuum")
                 .execute(&self.pool)
                 .await;
         }
         Ok(res.rows_affected())
+    }
+}
+
+fn blob(stored: &str) -> Option<&str> {
+    stored.strip_prefix("media:")
+}
+
+fn owned(stored: Option<String>) -> Option<String> {
+    stored.as_deref().and_then(blob).map(str::to_owned)
+}
+
+/// A message's row as far as the media store is concerned.
+#[derive(Debug, Clone)]
+pub struct MessageMedia {
+    pub id: Id,
+    pub channel_id: Id,
+    pub created_ms: i64,
+    pub pinned: bool,
+    pub image: Option<String>,
+    pub image_metadata: Option<crate::protocol::ImageMetadata>,
+    pub file: Option<crate::protocol::Attachment>,
+}
+
+impl MessageMedia {
+    /// The picture's blob and its preview's.
+    pub fn image_blobs(&self) -> impl Iterator<Item = &str> {
+        let preview = self
+            .image_metadata
+            .as_ref()
+            .and_then(|m| m.preview.as_deref());
+        [self.image.as_deref(), preview]
+            .into_iter()
+            .flatten()
+            .filter_map(blob)
+    }
+
+    pub fn file_blob(&self) -> Option<&str> {
+        self.file.as_ref().and_then(|f| blob(&f.media))
+    }
+
+    pub fn live_file(&self, now_ms: i64) -> bool {
+        self.file
+            .as_ref()
+            .is_some_and(|f| f.expires_ms.is_none_or(|ms| ms > now_ms))
+    }
+}
+
+/// The blobs the database names, by what shows them.
+#[derive(Debug, Default)]
+pub struct MediaUses {
+    pub images: HashSet<String>,
+    pub files: HashSet<String>,
+    pub profiles: HashSet<String>,
+    pub emojis: HashSet<String>,
+    pub apps: HashSet<String>,
+}
+
+impl MediaUses {
+    pub fn all(self) -> HashSet<String> {
+        [
+            self.images,
+            self.files,
+            self.profiles,
+            self.emojis,
+            self.apps,
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    /// Named by something no cleanup touches.
+    pub fn is_asset(&self, name: &str) -> bool {
+        [&self.profiles, &self.emojis, &self.apps]
+            .iter()
+            .any(|set| set.contains(name))
     }
 }
 

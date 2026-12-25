@@ -15,7 +15,6 @@ struct Drafts {
     icon: Signal<Option<String>>,
     banner: Signal<Option<String>>,
     private: Signal<bool>,
-    retention: Signal<String>,
     gate: Signal<JoinGate>,
     rules: Signal<String>,
     leveling: Signal<Leveling>,
@@ -30,7 +29,6 @@ impl Drafts {
             icon: (self.icon)(),
             banner: (self.banner)(),
             private: (self.private)(),
-            retention: (self.retention)(),
             gate: (self.gate)(),
             rules: (self.rules)(),
             leveling: (self.leveling)(),
@@ -44,7 +42,6 @@ impl Drafts {
         self.icon.set(d.icon);
         self.banner.set(d.banner);
         self.private.set(d.private);
-        self.retention.set(d.retention);
         self.gate.set(d.gate);
         self.rules.set(d.rules);
         self.leveling.set(d.leveling);
@@ -80,20 +77,17 @@ pub fn GuildSettingsDialog(
     let initial = use_hook(move || {
         let s = state.read();
         let guild = s.guilds.iter().find(|g| g.id == guild_id);
-        guild
-            .map(|g| Draft::of(g, &s.server_info.limits))
-            .unwrap_or_else(|| Draft {
-                name: String::new(),
-                description: String::new(),
-                icon: None,
-                banner: None,
-                private: false,
-                retention: String::new(),
-                gate: JoinGate::default(),
-                rules: String::new(),
-                leveling: Leveling::default(),
-                panic_mode: false,
-            })
+        guild.map(Draft::of).unwrap_or_else(|| Draft {
+            name: String::new(),
+            description: String::new(),
+            icon: None,
+            banner: None,
+            private: false,
+            gate: JoinGate::default(),
+            rules: String::new(),
+            leveling: Leveling::default(),
+            panic_mode: false,
+        })
     });
     let drafts = Drafts {
         name: use_signal(|| initial.name.clone()),
@@ -101,7 +95,6 @@ pub fn GuildSettingsDialog(
         icon: use_signal(|| initial.icon.clone()),
         banner: use_signal(|| initial.banner.clone()),
         private: use_signal(|| initial.private),
-        retention: use_signal(|| initial.retention.clone()),
         gate: use_signal(|| initial.gate),
         rules: use_signal(|| initial.rules.clone()),
         leveling: use_signal(|| initial.leveling.clone()),
@@ -135,7 +128,7 @@ pub fn GuildSettingsDialog(
         return rsx! { Fragment {} };
     };
 
-    let changes = form::changes(&g, &state.read().server_info.limits, &drafts.read());
+    let changes = form::changes(&g, &drafts.read());
     let dirty = changes.dirty();
     let name_empty = changes.name_empty;
 
@@ -176,7 +169,7 @@ pub fn GuildSettingsDialog(
         let Some(g) = guild.peek().clone() else {
             return;
         };
-        drafts.set(Draft::of(&g, &state.peek().server_info.limits));
+        drafts.set(Draft::of(&g));
         upload_note.set(None);
         editing_rules.set(false);
         phase.set(SavePhase::Idle);
@@ -312,7 +305,7 @@ pub fn GuildSettingsDialog(
                                 GuildTab::Overview => rsx! { OverviewTab { guild_id, drafts, name_empty, upload_note } },
                                 GuildTab::Access => rsx! { AccessTab { guild_id, drafts, editing_rules } },
                                 GuildTab::Moderation => rsx! {
-                                    super::guild_moderation::ModerationTab { guild_id, retention: drafts.retention, can_kick: can.kick, can_ban: can.ban }
+                                    super::guild_moderation::ModerationTab { guild_id, can_kick: can.kick, can_ban: can.ban }
                                 },
                                 GuildTab::Leveling => rsx! {
                                     super::guild_leveling::LevelingEditor { guild_id, draft: drafts.leveling }

@@ -1610,7 +1610,10 @@ async fn guild_branding() {
     let mut settings = gromi_server::protocol::ServerSettings::default();
     settings.limits.max_avatar_bytes = gromi_server::protocol::MAX_IMAGE_BYTES as u64;
     owner
-        .send(&ClientMessage::SetServerSettings { settings })
+        .send(&ClientMessage::SetServerSettings {
+            settings,
+            free: false,
+        })
         .await
         .unwrap();
     loop {

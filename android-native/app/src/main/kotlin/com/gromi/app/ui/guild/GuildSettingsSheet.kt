@@ -102,7 +102,7 @@ fun GuildSettingsSheet(vm: GuildSettingsViewModel, guildId: String, onClose: () 
                 when (info.tab) {
                     GuildTab.Overview -> OverviewPage(vm, settings, draft, info, toIndex)
                     GuildTab.Access -> AccessPage(vm, settings, draft, info, toIndex)
-                    GuildTab.Files -> FilesPage(vm, settings, draft, info, toIndex)
+                    GuildTab.Files -> FilesPage(vm, info, toIndex)
                     GuildTab.Moderation -> ModerationPage(vm, settings, info, toIndex)
                     GuildTab.Leveling -> LevelingPage(vm, settings, draft, info, toIndex)
                     GuildTab.Roles -> RolesPage(vm, settings, info, toIndex)
@@ -182,7 +182,7 @@ private fun summaryOf(tab: GuildTab, settings: GuildSettings, draft: GuildSettin
         ).joinToString(" · ")
         GuildTab.Files -> listOfNotNull(
             limits?.let { t("Chat {0} MB", mbText(it.filesKb)) },
-            (draft.retention.ifBlank { null } ?: settings.limits.retentionCap?.toString())?.let { t("messages kept {0} days", it) } ?: t("messages kept forever"),
+            limits?.let { l -> l.messageDays?.let { t("messages kept {0} days", it.toString()) } ?: t("messages kept forever") },
         ).joinToString(" · ")
         GuildTab.Moderation -> listOfNotNull(
             when {
