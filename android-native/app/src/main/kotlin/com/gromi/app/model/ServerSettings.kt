@@ -42,9 +42,52 @@ data class ServerSettingPins(
     val mediaMaxBytes: Boolean = false,
 )
 
-/** [shortensHistory]: the history ceiling drops to this many days, so Save asks first. */
+enum class StorageLevel { Ok, Near, Full }
+
+/** [share] is of the bar, 0 to 1; the label is the core's, translated. */
 @Immutable
-data class ServerSettingsChanges(val dirty: Boolean = false, val shortensHistory: Int? = null)
+data class StoragePart(val label: String, val size: String, val share: Float)
+
+/** Sizes are the core's words: "469.3 MB", "2 GB". */
+@Immutable
+data class StorageOverview(val used: String, val limit: String, val percent: Int, val level: StorageLevel, val parts: List<StoragePart>)
+
+/** What deleting would free, and what stays in use after. */
+@Immutable
+data class CleanupOutcome(val freed: String, val left: String)
+
+/** What is older than the days asked, or once [done], what was deleted. */
+@Immutable
+data class StorageCleanup(
+    val imageDays: Int?,
+    val fileDays: Int?,
+    val images: Int,
+    val files: Int,
+    val imageSize: String,
+    val fileSize: String,
+    val onlyImages: CleanupOutcome,
+    val onlyFiles: CleanupOutcome,
+    val both: CleanupOutcome,
+    val done: Boolean,
+)
+
+/** A new limit under what is stored; [alwaysFrees] leaves nothing to choose. */
+@Immutable
+data class StorageOver(val limit: String, val frees: String, val alwaysFrees: Boolean)
+
+/** What Save would delete, asked first. */
+@Immutable
+data class ServerSettingsAsk(
+    val title: String,
+    val help: String,
+    val historyDays: Int?,
+    val imageDays: Int?,
+    val fileDays: Int?,
+    val over: StorageOver?,
+)
+
+@Immutable
+data class ServerSettingsChanges(val dirty: Boolean = false, val ask: ServerSettingsAsk? = null)
 
 /** [agent]: its manifest says it is an AI agent, drawn as "AI" (trap 39: shown, never trusted). */
 @Immutable
@@ -67,9 +110,9 @@ data class ServerSettingsSnapshot(
     val pinHint: String,
     /** Registers on a rendezvous: otherwise the name only labels the server list. */
     val publishes: Boolean,
-    /** "{0} MB in use…": the {0}. */
-    val mediaUsedMb: String,
     val mediaMinMb: Long,
+    val storage: StorageOverview?,
+    val cleanup: StorageCleanup?,
     /** Null is the system guilds. */
     val defaultGuild: String?,
     val defaultChoices: List<GuildChoice>,

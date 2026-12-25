@@ -8,16 +8,12 @@ use dioxus::prelude::*;
 
 use crate::agent_editor::{Light, LookDraft, light_of};
 use crate::agents::{AgentEntry, Agents, Gnome, Preset, ServerRef};
-use crate::protocol::{AppManifest, AppsPolicy, ClientMessage, Id, ServerAgentView};
+use crate::protocol::{AppManifest, ClientMessage, Id, ServerAgentView};
 use crate::state::{ServerSession, SessionMode, use_app_state, use_gateway};
 
 use super::form_kit::{DialogHead, ProfilePreview, SaveBar, Section, Switch, icon};
 
-const INPUT: &str = "w-full bg-transparent border border-[var(--border)] focus:border-[var(--accent)] rounded px-2 py-1 text-xs text-[var(--text)] outline-none transition-colors";
-const LABEL: &str =
-    "text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1";
 const BUTTON: &str = "dxf-btn-quiet dxf-btn-sm";
-const DANGER: &str = "dxf-btn-danger dxf-btn-sm";
 
 /// A gnome's picture as the webview loads it.
 pub(crate) fn gnome_src(g: Gnome) -> String {
@@ -1991,163 +1987,6 @@ pub fn MyAgentsSection(guild_id: Id) -> Element {
                             }
                         }
                     },
-                }
-            }
-        }
-    }
-}
-
-/// The operator's levers over every guild's apps (#455, trap 39).
-#[component]
-pub fn ServerAppsPanel() -> Element {
-    let state = use_app_state();
-    let gateway = use_gateway();
-    let mut approve_input = use_signal(String::new);
-    let mut ban_input = use_signal(String::new);
-    {
-        let gateway = gateway.clone();
-        use_hook(move || gateway.send(ClientMessage::FetchServerApps));
-    }
-    let Some(apps) = state.read().server_apps.clone() else {
-        return rsx! {
-            div { class: "text-xs text-[var(--text-dim)]", {crate::i18n::text("Loading…", &[])} }
-        };
-    };
-    let set_policy = {
-        let gateway = gateway.clone();
-        move |policy: AppsPolicy| gateway.send(ClientMessage::SetAppsPolicy { policy })
-    };
-    let approve = {
-        let gateway = gateway.clone();
-        move |pubkey: String, approved: bool| {
-            gateway.send(ClientMessage::SetAppApproved { pubkey, approved })
-        }
-    };
-    let ban = {
-        let gateway = gateway.clone();
-        move |pubkey: String, banned: bool| {
-            gateway.send(ClientMessage::SetAppBanned { pubkey, banned })
-        }
-    };
-    let choices = [
-        (
-            AppsPolicy::Open,
-            crate::i18n::text("Guild admins install any app", &[]),
-        ),
-        (
-            AppsPolicy::Approved,
-            crate::i18n::text("Only apps I approve", &[]),
-        ),
-        (AppsPolicy::Off, crate::i18n::text("No apps", &[])),
-    ];
-    rsx! {
-        div { class: "space-y-4",
-            div {
-                div { class: LABEL, {crate::i18n::text("Who may install apps", &[])} }
-                for (policy, label) in choices {
-                    label { key: "{label}", class: "flex items-center gap-2 py-0.5 text-xs text-[var(--text)]",
-                        input {
-                            r#type: "radio",
-                            name: "dxf-apps-policy",
-                            checked: apps.policy == policy,
-                            onchange: { let set = set_policy.clone(); move |_| set(policy) },
-                        }
-                        "{label}"
-                    }
-                }
-                div { class: "text-[10px] text-[var(--text-dim)] mt-1",
-                    {crate::i18n::text("Your own installs and the agents you offer are never blocked. Changing this removes nothing already installed.", &[])}
-                }
-            }
-            div {
-                div { class: LABEL, {crate::i18n::text("Approved apps", &[])} }
-                for key in apps.approved.iter().cloned() {
-                    div { key: "a-{key}", class: "flex items-center gap-2 py-0.5",
-                        span { class: "flex-1 font-mono text-[10px] text-[var(--text)] truncate", "{key}" }
-                        button {
-                            class: "text-[10px] text-[var(--text-dim)] hover:text-[var(--danger)]",
-                            onclick: { let approve = approve.clone(); let k = key.clone(); move |_| approve(k.clone(), false) },
-                            {crate::i18n::text("Remove", &[])}
-                        }
-                    }
-                }
-                div { class: "flex gap-1.5 mt-1",
-                    input {
-                        class: "{INPUT} font-mono",
-                        placeholder: crate::i18n::text("App key (npub or hex)", &[]),
-                        value: "{approve_input}",
-                        oninput: move |e| approve_input.set(e.value()),
-                    }
-                    button {
-                        class: BUTTON,
-                        onclick: { let approve = approve.clone(); move |_| {
-                            let raw = approve_input.peek().clone();
-                            if let Ok(key) = crate::identity::pubkey_from_input(&raw) {
-                                approve(key, true);
-                                approve_input.set(String::new());
-                            }
-                        } },
-                        {crate::i18n::text("Approve", &[])}
-                    }
-                }
-            }
-            div {
-                div { class: LABEL, {crate::i18n::text("Banned apps", &[])} }
-                for key in apps.banned.iter().cloned() {
-                    div { key: "b-{key}", class: "flex items-center gap-2 py-0.5",
-                        span { class: "flex-1 font-mono text-[10px] text-[var(--text)] truncate", "{key}" }
-                        button {
-                            class: "text-[10px] text-[var(--text-dim)] hover:text-[var(--accent-strong)]",
-                            onclick: { let ban = ban.clone(); let k = key.clone(); move |_| ban(k.clone(), false) },
-                            {crate::i18n::text("Lift ban", &[])}
-                        }
-                    }
-                }
-                div { class: "flex gap-1.5 mt-1",
-                    input {
-                        class: "{INPUT} font-mono",
-                        placeholder: crate::i18n::text("App key (npub or hex)", &[]),
-                        value: "{ban_input}",
-                        oninput: move |e| ban_input.set(e.value()),
-                    }
-                    button {
-                        class: DANGER,
-                        onclick: { let ban = ban.clone(); move |_| {
-                            let raw = ban_input.peek().clone();
-                            if let Ok(key) = crate::identity::pubkey_from_input(&raw) {
-                                ban(key, true);
-                                ban_input.set(String::new());
-                            }
-                        } },
-                        {crate::i18n::text("Ban", &[])}
-                    }
-                }
-                div { class: "text-[10px] text-[var(--text-dim)] mt-1",
-                    {crate::i18n::text("A ban removes the app from every guild on this server and stops it being installed again.", &[])}
-                }
-            }
-            div {
-                div { class: LABEL, {crate::i18n::text("Installed in every guild", &[])} }
-                if apps.installs.is_empty() {
-                    div { class: "text-[11px] text-[var(--text-dim)]", {crate::i18n::text("No guild has installed an app.", &[])} }
-                }
-                for item in apps.installs.iter().cloned() {
-                    div { key: "{item.install.guild_id}-{item.install.bot_pubkey}", class: "flex items-center gap-2 py-0.5",
-                        div { class: "flex-1 min-w-0",
-                            div { class: "text-xs text-[var(--text)] truncate",
-                                "{item.install.name}"
-                                if item.install.app.as_ref().is_some_and(|a| a.agent.is_some()) {
-                                    span { class: "ml-1.5 text-[9px] font-bold uppercase text-[var(--warn)]", {crate::i18n::text("AI", &[])} }
-                                }
-                            }
-                            div { class: "text-[10px] text-[var(--text-dim)] truncate", "{item.guild_name}" }
-                        }
-                        button {
-                            class: "text-[10px] text-[var(--text-dim)] hover:text-[var(--danger)]",
-                            onclick: { let ban = ban.clone(); let k = item.install.bot_pubkey.clone(); move |_| ban(k.clone(), true) },
-                            {crate::i18n::text("Ban", &[])}
-                        }
-                    }
                 }
             }
         }

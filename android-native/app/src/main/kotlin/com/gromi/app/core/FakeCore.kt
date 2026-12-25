@@ -1255,7 +1255,9 @@ class FakeCore private constructor(
     override fun openServerSettings() = operatorSettings.open()
     override val serverSettings: StateFlow<ServerSettingsSnapshot?> get() = operatorSettings.snapshot
     override suspend fun serverSettingsChanges(form: ServerSettingsForm): Result<ServerSettingsChanges> = operatorSettings.changes(form)
-    override suspend fun saveServerSettings(form: ServerSettingsForm, confirmed: Boolean): Result<Unit> = operatorSettings.save(form, confirmed)
+    override suspend fun saveServerSettings(form: ServerSettingsForm, confirmed: Boolean, free: Boolean): Result<Unit> = operatorSettings.save(form, confirmed, free)
+    override fun previewStorageCleanup(imageDays: Int?, fileDays: Int?) = operatorSettings.cleanup(imageDays, fileDays, delete = false)
+    override fun freeStorage(imageDays: Int?, fileDays: Int?) = operatorSettings.cleanup(imageDays, fileDays, delete = true)
     override fun setAppsPolicy(policy: AppsPolicy) = operatorSettings.setPolicy(policy)
     override suspend fun setAppApproved(key: String, approved: Boolean): Result<Unit> = operatorSettings.setApproved(key, approved)
     override suspend fun setAppBanned(key: String, banned: Boolean): Result<Unit> = operatorSettings.setBanned(key, banned)

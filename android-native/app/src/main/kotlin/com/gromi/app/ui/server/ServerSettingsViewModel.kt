@@ -12,14 +12,17 @@ import com.gromi.app.model.ServerSettingsChanges
 import com.gromi.app.model.ServerSettingsForm
 import com.gromi.app.model.ServerSettingsSnapshot
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Server Settings' form and section, kept across Activity recreation; one Save for the first three sections. */
+/** Server Settings' form and section, kept across Activity recreation; one Save for every drafted section. */
 class ServerSettingsViewModel(val core: Core, private val saved: SavedStateHandle) : ViewModel() {
 
     var open by mutableStateOf(saved.get<Boolean>(OPEN) == true)
         private set
-    var section by mutableStateOf(saved.get<String>(SECTION)?.let { name -> ServerSection.entries.firstOrNull { it.name == name } } ?: ServerSection.Identity)
+
+    /** Null is the index. */
+    var section by mutableStateOf(saved.get<String>(SECTION)?.let { name -> ServerSection.entries.firstOrNull { it.name == name } })
         private set
     var snapshot by mutableStateOf<ServerSettingsSnapshot?>(null)
         private set
@@ -28,8 +31,14 @@ class ServerSettingsViewModel(val core: Core, private val saved: SavedStateHandl
     var changes by mutableStateOf(ServerSettingsChanges())
         private set
 
-    /** "Messages older than {0} days will be deleted…", until Cancel or Delete and save. */
-    var confirm by mutableStateOf(saved.get<Int>(CONFIRM))
+    /** What Save deletes is being asked, until Cancel or the answer. */
+    var confirming by mutableStateOf(saved.get<Boolean>(CONFIRM) == true)
+        private set
+
+    /** "Free up space" is open. */
+    var freeing by mutableStateOf(false)
+        private set
+    var deleting by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
         private set
@@ -44,9 +53,9 @@ class ServerSettingsViewModel(val core: Core, private val saved: SavedStateHandl
 
     fun show() {
         storeOpen(true)
-        showSection(ServerSection.Identity)
+        showSection(null)
         storeForm(null)
-        storeConfirm(null)
+        storeConfirm(false)
         error = null
         held = null
     }
@@ -57,6 +66,7 @@ class ServerSettingsViewModel(val core: Core, private val saved: SavedStateHandl
         watcher = viewModelScope.launch {
             core.serverSettings.collect { next ->
                 snapshot = next
+                if (deleting && next?.cleanup?.done == true) cancelFreeSpace()
                 val savedForm = next?.form
                 val adopted = adoptSaved(held, savedForm, form)
                 if (savedForm != null) held = savedForm
@@ -70,46 +80,70 @@ class ServerSettingsViewModel(val core: Core, private val saved: SavedStateHandl
         watcher = null
         storeOpen(false)
         storeForm(null)
-        storeConfirm(null)
+        storeConfirm(false)
+        cancelFreeSpace()
         storeApprove("")
         storeBan("")
         held = null
         snapshot = null
     }
 
-    fun showSection(next: ServerSection) {
+    fun showSection(next: ServerSection?) {
         section = next
-        saved[SECTION] = next.name
+        saved[SECTION] = next?.name
     }
 
     fun edit(change: (ServerSettingsForm) -> ServerSettingsForm) {
         form?.let { storeForm(change(it)) }
     }
 
+    fun discard() {
+        error = null
+        storeForm(held)
+    }
+
     fun save() {
-        when (val step = saveStep(changes)) {
-            is SaveStep.Confirm -> storeConfirm(step.days)
-            SaveStep.Send -> send(confirmed = false)
+        if (changes.ask != null) storeConfirm(true) else send(confirmed = false, free = false)
+    }
+
+    fun cancelConfirm() = storeConfirm(false)
+
+    fun confirmSave(free: Boolean) = send(confirmed = true, free = free)
+
+    fun askFreeSpace() {
+        freeing = true
+    }
+
+    fun cancelFreeSpace() {
+        freeing = false
+        deleting = false
+    }
+
+    fun previewCleanup(imageDays: Int?, fileDays: Int?) = core.previewStorageCleanup(imageDays, fileDays)
+
+    fun freeStorage(imageDays: Int?, fileDays: Int?) {
+        if (deleting) return
+        deleting = true
+        core.freeStorage(imageDays, fileDays)
+        viewModelScope.launch {
+            delay(DELETE_PATIENCE)
+            deleting = false
         }
     }
 
-    fun cancelConfirm() = storeConfirm(null)
-
-    fun deleteAndSave() = send(confirmed = true)
-
-    private fun send(confirmed: Boolean) {
+    private fun send(confirmed: Boolean, free: Boolean) {
         val current = form ?: return
         viewModelScope.launch {
-            core.saveServerSettings(current, confirmed)
+            core.saveServerSettings(current, confirmed, free)
                 .onSuccess {
                     error = null
-                    storeConfirm(null)
+                    storeConfirm(false)
                 }
                 .onFailure { failure ->
-                    val days = changes.shortensHistory
-                    if (!confirmed && days != null) {
-                        storeConfirm(days)
+                    if (!confirmed && changes.ask != null) {
+                        storeConfirm(true)
                     } else {
+                        storeConfirm(false)
                         error = failure.message
                     }
                 }
@@ -149,9 +183,9 @@ class ServerSettingsViewModel(val core: Core, private val saved: SavedStateHandl
         if (next == null) changes = ServerSettingsChanges() else refreshChanges()
     }
 
-    private fun storeConfirm(days: Int?) {
-        confirm = days
-        saved[CONFIRM] = days
+    private fun storeConfirm(on: Boolean) {
+        confirming = on
+        saved[CONFIRM] = on
     }
 
     private fun storeApprove(text: String) {
@@ -171,5 +205,6 @@ class ServerSettingsViewModel(val core: Core, private val saved: SavedStateHandl
         const val CONFIRM = "serverSettings.confirm"
         const val APPROVE = "serverSettings.approve"
         const val BAN = "serverSettings.ban"
+        const val DELETE_PATIENCE = 8_000L
     }
 }

@@ -27,7 +27,7 @@ fun ServerMenuSheet(
         Column(Modifier.padding(start = 6.dp, end = 6.dp, bottom = 6.dp)) {
             GroupedRow(t("Your connection"), icon = DxIcons.SignalGood, minHeight = 52.dp, onClick = onConnection) { RowChevron() }
             if (operator) {
-                GroupedRow(t("Server Settings"), icon = DxIcons.Server, minHeight = 52.dp, onClick = onServerSettings) { RowChevron() }
+                GroupedRow(t("Server settings"), icon = DxIcons.Server, minHeight = 52.dp, onClick = onServerSettings) { RowChevron() }
             }
             GroupedRow(t("Disconnect"), icon = DxIcons.Unplug, color = colors.danger, iconTint = colors.danger, minHeight = 52.dp, onClick = onDisconnect)
         }
