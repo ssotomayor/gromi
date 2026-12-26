@@ -100,6 +100,8 @@ class HomeViewModel(val core: Core, private val platform: Platform, private val 
 
     fun copy(text: String): Boolean = platform.copyText(text)
 
+    fun clipboardText(): String? = platform.readClipboard().text
+
     private fun launchConnect(lookup: Boolean = false, typedCode: Boolean = false, action: suspend () -> Result<Unit>) {
         if (lookingUp) return
         storeFormError(null)

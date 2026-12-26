@@ -47,25 +47,26 @@ fun GuildInviteDialog(core: Core, guildId: String, onCopy: (String) -> Boolean, 
     var copied by rememberSaveable(guildId) { mutableStateOf<String?>(null) }
     val copy: (String, String) -> Unit = { what, text -> if (onCopy(text)) copied = what }
     val current = invite
-    if (current == null) {
-        LaunchedEffect(Unit) { onClose() }
-        return
-    }
     val colors = Gromi.colors
     ModalCard(onDismiss = onClose, maxWidth = 352.dp) {
-        ModalHeading(t("Invite people to {0}", current.guildName), color = colors.text) {
+        val title = if (current == null) t("Invite people") else t("Invite people to {0}", current.guildName)
+        ModalHeading(title, color = colors.text) {
             IconAction(DxIcons.Close, t("Close"), onClose, tint = colors.textDim, iconSize = 16.dp)
         }
         Column(
             Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            AddressStep(current, copied, copy)
-            CodeStep(current, copied, copy)
+            if (current == null) {
+                Text(t("Fetching the invite code…"), color = colors.textDim, fontSize = 11.sp)
+            } else {
+                AddressStep(current, copied, copy)
+                CodeStep(current, copied, copy)
+            }
         }
         ModalFooter {
             ModalButton(t("Close"), colors.textMuted, outlined = false, onClick = onClose)
-            current.message?.let { message ->
+            current?.message?.let { message ->
                 ModalButton(
                     if (copied == COPIED_MESSAGE) t("Copied") else t("Copy invite message"),
                     colors.accent,
