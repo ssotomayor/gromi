@@ -7,19 +7,19 @@ use crate::state::{use_app_state, use_gateway};
 const HEADER: &str =
     "h-7 px-2 flex items-center justify-center border-b border-[var(--border)] shrink-0";
 
-const DRAG_THRESHOLD_PX: f64 = 4.0;
+#[derive(Clone, Copy)]
+struct GuildDrag {
+    source: Id,
+    pointer: i32,
+    start_y: f64,
+    started: bool,
+}
 
-/// The dragged guild rides the pointer and lets it through, so the guild beneath
-/// still hears `pointerenter` and becomes the drop target.
-fn drag_style(gid: Id, dragging: Option<Id>, target: Option<Id>, offset: Option<f64>) -> String {
-    match (dragging, offset) {
-        (Some(moving), Some(dy)) if moving == gid => format!(
-            "position:relative;z-index:30;pointer-events:none;transform:translateY({dy:.1}px) scale(1.08);filter:drop-shadow(0 6px 12px rgba(0,0,0,.35));"
-        ),
-        (Some(moving), Some(_)) if target == Some(gid) && moving != gid => {
-            "outline-width:2px;outline-style:solid;outline-color:var(--accent);outline-offset:2px;border-radius:16px;".into()
-        }
-        _ => "outline-style:none;".into(),
+impl GuildDrag {
+    fn finish(slot: &mut Option<Self>, pointer: i32, target: Option<Id>) -> Option<(Id, Id)> {
+        let active = slot.take_if(|d| d.pointer == pointer)?;
+        let target = target?;
+        (active.started && active.source != target).then_some((active.source, target))
     }
 }
 
@@ -28,16 +28,29 @@ pub fn GuildsSidebar() -> Element {
     let mut state = use_app_state();
     let gateway = use_gateway();
     let mut settings = use_context::<Signal<crate::settings::ClientSettings>>();
-    let mut dragging = use_signal::<Option<Id>>(|| None);
-    let mut drop_target = use_signal::<Option<Id>>(|| None);
-    // Where the press began, and how far the guild has followed it since.
-    let mut drag_from = use_signal(|| 0.0f64);
-    let mut drag_offset = use_signal::<Option<f64>>(|| None);
+    let mut drag = use_signal::<Option<GuildDrag>>(|| None);
+    let moving = drag().filter(|d| d.started).map(|d| d.source);
     let order = settings.read().guild_order.clone();
 
     let snapshot = state.read();
     let guilds = crate::rail::rail_order(&snapshot, &order);
     let guild_ids: Vec<Id> = guilds.iter().map(|g| g.id).collect();
+    let finish = use_callback(move |(pointer, target): (i32, Option<Id>)| {
+        if drag.peek().is_none() {
+            return;
+        }
+        let Some((moved, target)) = GuildDrag::finish(&mut drag.write(), pointer, target) else {
+            return;
+        };
+        let mut next = settings.read().clone();
+        if let Some(order) =
+            crate::ui_size::moved_guilds(&guild_ids, &next.guild_order, moved, target)
+        {
+            next.guild_order = order;
+            crate::settings::save(&next);
+            settings.set(next);
+        }
+    });
     let selected = snapshot.selected_guild;
     let dm_mode = snapshot.dm_mode;
     let unread_guilds: std::collections::HashSet<Id> = guilds
@@ -77,40 +90,20 @@ pub fn GuildsSidebar() -> Element {
                 // Pointer drag, not HTML5 DnD: on Windows the wry file-drop
                 // handler that attaches dropped files turns HTML5 DnD off.
                 onpointermove: move |e: PointerEvent| {
-                    if dragging().is_none() {
+                    let Some(mut active) = drag().filter(|d| d.pointer == e.pointer_id()) else {
                         return;
+                    };
+                    if !e.held_buttons().contains(dioxus::html::input_data::MouseButton::Primary) {
+                        drag.set(None);
+                    } else if !active.started && (e.client_coordinates().y - active.start_y).abs() > 4.0 {
+                        active.started = true;
+                        drag.set(Some(active));
                     }
-                    let dy = e.client_coordinates().y - drag_from();
-                    // A press that barely moved is a click, not a drag.
-                    if drag_offset().is_some() || dy.abs() > DRAG_THRESHOLD_PX {
-                        drag_offset.set(Some(dy));
-                    }
                 },
-                onpointerup: move |_| {
-                    drag_offset.set(None);
-                    if let (Some(moved), Some(target)) = (dragging(), drop_target()) {
-                        let mut next = settings.read().clone();
-                        if let Some(order) =
-                            crate::ui_size::moved_guilds(&guild_ids, &next.guild_order, moved, target)
-                        {
-                            next.guild_order = order;
-                            crate::settings::save(&next);
-                            settings.set(next);
-                        }
-                    }
-                    dragging.set(None);
-                    drop_target.set(None);
-                },
-                onpointerleave: move |_| {
-                    dragging.set(None);
-                    drop_target.set(None);
-                    drag_offset.set(None);
-                },
-                onpointercancel: move |_| {
-                    dragging.set(None);
-                    drop_target.set(None);
-                    drag_offset.set(None);
-                },
+                // Only the guild under the release supplies a destination. Gaps cancel the drag.
+                onpointerup: move |e| finish.call((e.pointer_id(), None)),
+                onpointerleave: move |e| finish.call((e.pointer_id(), None)),
+                onpointercancel: move |e| finish.call((e.pointer_id(), None)),
                 super::shell::MessagesTile {
                     pressed: dm_mode,
                     on_open: move |_| {
@@ -141,21 +134,25 @@ pub fn GuildsSidebar() -> Element {
                             div {
                                 key: "{gid}",
                                 title: crate::i18n::text("Drag to reorder guilds", &[]),
-                                style: drag_style(gid, dragging(), drop_target(), drag_offset()),
+                                class: match moving {
+                                    Some(id) if id == gid => "dxf-guild-moving",
+                                    Some(_) => "dxf-guild-destination",
+                                    None => "",
+                                },
+                                onpointerup: move |e| finish.call((e.pointer_id(), Some(gid))),
                                 onpointerdown: move |e: PointerEvent| {
                                     // A touch scrolls the rail or taps; reordering is a mouse or pen gesture.
                                     if e.pointer_type() != "touch"
                                         && e.held_buttons()
                                             .contains(dioxus::html::input_data::MouseButton::Primary)
                                     {
-                                        dragging.set(Some(gid));
-                                        drop_target.set(Some(gid));
-                                        drag_from.set(e.client_coordinates().y);
-                                        drag_offset.set(None);
+                                        drag.set(Some(GuildDrag {
+                                            source: gid,
+                                            pointer: e.pointer_id(),
+                                            start_y: e.client_coordinates().y,
+                                            started: false,
+                                        }));
                                     }
-                                },
-                                onpointerenter: move |_| {
-                                    if dragging().is_some() { drop_target.set(Some(gid)); }
                                 },
                             GuildIcon {
                                 id: guild.id,
@@ -456,5 +453,42 @@ pub fn RulesPromptDialog() -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guild_move_requires_a_drop_on_another_icon() {
+        let source = Id::new_v4();
+        let target = Id::new_v4();
+        let active = GuildDrag {
+            source,
+            pointer: 1,
+            start_y: 0.0,
+            started: true,
+        };
+        for destination in [None, Some(source)] {
+            let mut drag = Some(active);
+            assert_eq!(GuildDrag::finish(&mut drag, 1, destination), None);
+            assert!(drag.is_none());
+        }
+        let mut click = Some(GuildDrag {
+            started: false,
+            ..active
+        });
+        assert_eq!(GuildDrag::finish(&mut click, 1, Some(target)), None);
+        assert!(click.is_none());
+
+        let mut drag = Some(active);
+        assert_eq!(GuildDrag::finish(&mut drag, 2, Some(target)), None);
+        assert_eq!(
+            GuildDrag::finish(&mut drag, 1, Some(target)),
+            Some((source, target))
+        );
+        assert_eq!(GuildDrag::finish(&mut drag, 1, None), None);
+        assert!(drag.is_none());
     }
 }
