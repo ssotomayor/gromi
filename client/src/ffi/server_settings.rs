@@ -3,7 +3,9 @@
 //! from them (the server re-checks every command, trap 5).
 
 use super::*;
-use crate::protocol::{AppsPolicy as Policy, LaunchSource};
+use crate::protocol::{
+    AppsPolicy as Policy, CleanupScope, LaunchSource, ServerSettingsView, StorageLevel as Level,
+};
 use crate::server_settings_form::{self as form, Form, UnlistedDefault};
 
 /// `protocol::AppsPolicy`: which apps a guild admin may install.
@@ -48,6 +50,78 @@ pub struct ServerSettingsForm {
     pub operators_only: bool,
 }
 
+/// How full the server is, as its owner is warned (`protocol::StorageLevel`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum StorageLevel {
+    Ok,
+    Near,
+    Full,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct StoragePart {
+    /// "Chat pictures", in the app's language.
+    pub label: String,
+    pub size: String,
+    /// Of the bar, 0 to 1.
+    pub share: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct StorageOverview {
+    /// "469.3 MB" and "2 GB".
+    pub used: String,
+    pub limit: String,
+    pub percent: u32,
+    pub level: StorageLevel,
+    pub parts: Vec<StoragePart>,
+}
+
+/// What deleting would free, and what stays in use after.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CleanupOutcome {
+    pub freed: String,
+    pub left: String,
+}
+
+/// The answer to `preview_storage_cleanup`, or what `free_storage` did once `done`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct StorageCleanup {
+    pub image_days: Option<u32>,
+    pub file_days: Option<u32>,
+    pub images: u32,
+    pub files: u32,
+    pub image_size: String,
+    pub file_size: String,
+    pub only_images: CleanupOutcome,
+    pub only_files: CleanupOutcome,
+    pub both: CleanupOutcome,
+    pub done: bool,
+}
+
+/// A new limit under what is stored.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct StorageOver {
+    pub limit: String,
+    /// "Free {0} now".
+    pub frees: String,
+    /// The server makes room by itself: nothing to choose.
+    pub always_frees: bool,
+}
+
+/// What Save would delete, asked first.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ServerSettingsAsk {
+    pub title: String,
+    pub help: String,
+    /// Messages older than this many days.
+    pub history_days: Option<u32>,
+    /// Pictures and files older than these: `preview_storage_cleanup` counts them.
+    pub image_days: Option<u32>,
+    pub file_days: Option<u32>,
+    pub over: Option<StorageOver>,
+}
+
 /// Fields the launch configuration set: shown, not editable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct ServerSettingPins {
@@ -78,7 +152,7 @@ pub struct ServerAppsTab {
     pub installs: Vec<ServerAppRow>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ServerSettingsSnapshot {
     /// The saved values as the form starts; `None` until the server answers.
     pub form: Option<ServerSettingsForm>,
@@ -87,9 +161,10 @@ pub struct ServerSettingsSnapshot {
     pub pin_hint: String,
     /// Registers on a rendezvous: otherwise the name only labels the server list.
     pub publishes: bool,
-    /// "{0} MB in use…": the {0}.
-    pub media_used_mb: String,
     pub media_min_mb: u64,
+    /// `None` until the server answers.
+    pub storage: Option<StorageOverview>,
+    pub cleanup: Option<StorageCleanup>,
     /// Guilds: the default guild newcomers land in, `None` for the system guilds.
     pub default_guild: Option<String>,
     /// The public guilds the picker lists.
@@ -105,8 +180,8 @@ pub struct ServerSettingsSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ServerSettingsChanges {
     pub dirty: bool,
-    /// The history ceiling drops to this many days: Save asks first ("Delete and save").
-    pub shortens_history: Option<u32>,
+    /// Save deletes something: it asks this first.
+    pub ask: Option<ServerSettingsAsk>,
 }
 
 #[uniffi::export]
@@ -142,42 +217,71 @@ impl Core {
             let typed = form_of(form);
             Ok(ServerSettingsChanges {
                 dirty: typed != Form::from(&view.settings),
-                shortens_history: typed.parse().ok().and_then(|next| {
-                    form::shortens_history(
-                        view.settings.limits.max_message_retention_days,
-                        next.limits.max_message_retention_days,
-                    )
-                }),
+                ask: match form::submit(&typed, view, None) {
+                    Ok(form::Submit::Ask(ask)) => Some(ask_record(ask)),
+                    _ => None,
+                },
             })
         })
         .await
     }
 
-    /// Save: a shorter history ceiling is refused until `confirmed`, as the
-    /// dialog asks first. Errors are the form's ("… must be a whole number.").
+    /// Save: one that deletes is refused until `confirmed`, as the dialog asks
+    /// first; `free` also takes what is over a lower limit. Errors are the form's.
     pub async fn save_server_settings(
         &self,
         form: ServerSettingsForm,
         confirmed: bool,
+        free: bool,
     ) -> Answer<()> {
         self.run(move |inner| async move {
             let gateway = operator_gateway(&inner)?;
-            let current = inner
-                .state()?
-                .peek()
-                .server_settings
-                .as_ref()
-                .ok_or(NOT_LOADED)?
-                .settings
-                .limits
-                .max_message_retention_days;
-            match form::submit(&form_of(form), current, confirmed)? {
-                form::Submit::Confirm(_) => Err(SHORTENS.into()),
+            let view = inner.state()?.peek().server_settings.clone();
+            let view = view.ok_or(NOT_LOADED)?;
+            match form::submit(&form_of(form), &view, confirmed.then_some(free))? {
+                form::Submit::Ask(_) => Err(DELETES.into()),
                 form::Submit::Send(message) => {
                     gateway.send(*message);
                     Ok(())
                 }
             }
+        })
+        .await
+    }
+
+    /// Counts what is older than the days given, `None` leaving that kind out;
+    /// the answer is the snapshot's `cleanup`.
+    pub async fn preview_storage_cleanup(
+        &self,
+        image_days: Option<u32>,
+        file_days: Option<u32>,
+    ) -> Answer<()> {
+        self.run(move |inner| async move {
+            let scope = CleanupScope {
+                image_days,
+                file_days,
+            };
+            let gateway = operator_gateway(&inner)?;
+            inner.state()?.write().storage_cleanup = None;
+            gateway.send(ClientMessage::PreviewStorageCleanup { scope });
+            Ok(())
+        })
+        .await
+    }
+
+    /// Deletes them, in every guild; the snapshot's `cleanup` is `done` after.
+    pub async fn free_storage(
+        &self,
+        image_days: Option<u32>,
+        file_days: Option<u32>,
+    ) -> Answer<()> {
+        self.run(move |inner| async move {
+            let scope = CleanupScope {
+                image_days,
+                file_days,
+            };
+            operator_gateway(&inner)?.send(ClientMessage::FreeStorage { scope });
+            Ok(())
         })
         .await
     }
@@ -216,7 +320,7 @@ impl Core {
 }
 
 const NOT_LOADED: &str = "The server has not sent its settings yet.";
-const SHORTENS: &str = "That deletes older messages. Confirm to save.";
+const DELETES: &str = "That deletes what is already stored. Confirm to save.";
 
 /// The dialog's own condition: an operator in a live session.
 fn operator_gateway(inner: &Inner) -> Answer<GatewayTx> {
@@ -239,6 +343,64 @@ fn policy_of(p: AppsPolicy) -> Policy {
         AppsPolicy::Open => Policy::Open,
         AppsPolicy::Approved => Policy::Approved,
         AppsPolicy::Off => Policy::Off,
+    }
+}
+
+fn ask_record(ask: form::Ask) -> ServerSettingsAsk {
+    let (title, help) = ask.words();
+    ServerSettingsAsk {
+        title,
+        help,
+        history_days: ask.history,
+        image_days: ask.expiry.and_then(|e| e.image_days),
+        file_days: ask.expiry.and_then(|e| e.file_days),
+        over: ask.over.map(|o| StorageOver {
+            limit: form::size(o.limit),
+            frees: form::size(o.frees),
+            always_frees: o.always_frees,
+        }),
+    }
+}
+
+fn overview(view: &ServerSettingsView) -> StorageOverview {
+    let (used, limit) = (view.usage.total(), view.settings.media_max_bytes);
+    StorageOverview {
+        used: form::size(used),
+        limit: form::size(limit),
+        percent: u32::try_from(form::percent_used(view)).unwrap_or(u32::MAX),
+        level: match form::storage_level(view) {
+            Level::Ok => StorageLevel::Ok,
+            Level::Near => StorageLevel::Near,
+            Level::Full => StorageLevel::Full,
+        },
+        parts: form::storage_parts(&view.usage)
+            .into_iter()
+            .map(|(label, bytes)| StoragePart {
+                label: crate::i18n::text(label, &[]),
+                size: form::size(bytes),
+                share: (form::share(bytes, limit.max(used)) / 100.0) as f32,
+            })
+            .collect(),
+    }
+}
+
+fn cleanup_record(c: crate::state::StorageCleanup, used: u64) -> StorageCleanup {
+    let outcome = |bytes: u64| CleanupOutcome {
+        freed: form::size(bytes),
+        left: form::size(used.saturating_sub(bytes)),
+    };
+    let t = c.totals;
+    StorageCleanup {
+        image_days: c.scope.image_days,
+        file_days: c.scope.file_days,
+        images: t.images,
+        files: t.files,
+        image_size: form::size(t.image_bytes),
+        file_size: form::size(t.file_bytes),
+        only_images: outcome(t.image_bytes),
+        only_files: outcome(t.file_bytes),
+        both: outcome(t.image_bytes + t.file_bytes),
+        done: c.done,
     }
 }
 
@@ -299,8 +461,11 @@ pub(crate) fn snapshot(s: &AppState) -> ServerSettingsSnapshot {
         },
         pin_hint: form::pin_hint(view.map_or(LaunchSource::Config, |v| v.source)),
         publishes: view.is_some_and(|v| v.publishes),
-        media_used_mb: form::megabytes(view.map_or(0, |v| v.usage.total())),
         media_min_mb: crate::protocol::MIN_MEDIA_MAX_BYTES / form::MIB,
+        storage: view.map(overview),
+        cleanup: s
+            .storage_cleanup
+            .map(|c| cleanup_record(c, view.map_or(0, |v| v.usage.total()))),
         default_guild: s.default_guild.map(|g| g.to_string()),
         default_choices: form::public_guilds(s)
             .into_iter()
@@ -359,7 +524,12 @@ mod tests {
         let f = read.form.unwrap();
         assert_eq!(f.name, "Club");
         assert!(read.pinned.name && read.publishes);
-        assert_eq!(read.media_used_mb, "3.0");
+        let storage = read.storage.unwrap();
+        assert_eq!(
+            (storage.used.as_str(), storage.limit.as_str()),
+            ("3 MB", "2 GB")
+        );
+        assert_eq!(storage.parts[0].size, "3 MB");
         assert!(read.pin_hint.contains("host from"));
         assert_eq!(
             form_of(f.clone()),

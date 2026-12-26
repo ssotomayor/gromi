@@ -51,6 +51,13 @@ import com.gromi.app.ffi.ServerAgentRow as FfiServerAgentRow
 import com.gromi.app.ffi.ServerAppRow as FfiServerAppRow
 import com.gromi.app.ffi.ServerAppsTab as FfiServerAppsTab
 import com.gromi.app.ffi.ServerSettingPins as FfiServerSettingPins
+import com.gromi.app.ffi.CleanupOutcome as FfiCleanupOutcome
+import com.gromi.app.ffi.StorageCleanup as FfiStorageCleanup
+import com.gromi.app.ffi.StorageLevel as FfiStorageLevel
+import com.gromi.app.ffi.StorageOver as FfiStorageOver
+import com.gromi.app.ffi.StorageOverview as FfiStorageOverview
+import com.gromi.app.ffi.StoragePart as FfiStoragePart
+import com.gromi.app.ffi.ServerSettingsAsk as FfiServerSettingsAsk
 import com.gromi.app.ffi.ServerSettingsChanges as FfiServerSettingsChanges
 import com.gromi.app.ffi.ServerSettingsForm as FfiServerSettingsForm
 import com.gromi.app.ffi.ServerSettingsSnapshot as FfiServerSettingsSnapshot
@@ -173,6 +180,9 @@ class AppsMappingTest {
 
     @Test
     fun serverSettingsWaitForTheServerAndMarkAgents() {
+        val storage = FfiStorageOverview("3 MB", "6 MB", 50u, FfiStorageLevel.OK, listOf(FfiStoragePart("Chat pictures", "3 MB", 0.5f)))
+        val gone = FfiCleanupOutcome("2 MB", "1 MB")
+        val cleanup = FfiStorageCleanup(90u, null, 2u, 0u, "2 MB", "0 MB", gone, gone, gone, false)
         val saved = FfiServerSettingsForm("Club", "", true, "40.4", "-3.7", "500", "8192", "2048", "512", "30", "", "", false, "3", "", false)
         val pins = FfiServerSettingPins(name = true, description = false, listedPublic = false, location = false, mediaMaxBytes = true)
         val apps = FfiServerAppsTab(
@@ -182,18 +192,22 @@ class AppsMappingTest {
             listOf(FfiServerAppRow("Club", "b0", "Dice", agent = false), FfiServerAppRow("Club", "b1", "Sage", agent = true)),
         )
         val snapshot = serverSettingsSnapshot(
-            FfiServerSettingsSnapshot(saved, pins, "Set by the host", true, "3.0", 64uL, null, listOf(FfiGuildChoice("g", "Lobby", 0u)), "Hidden", true, apps),
+            FfiServerSettingsSnapshot(saved, pins, "Set by the host", true, 64uL, storage, cleanup, null, listOf(FfiGuildChoice("g", "Lobby", 0u)), "Hidden", true, apps),
         )
         assertEquals(saved, ffiServerSettingsForm(snapshot.form!!))
         assertTrue(snapshot.pinned.name && snapshot.pinned.mediaMaxBytes)
         assertEquals(AppsPolicy.Approved, snapshot.apps?.policy)
         assertEquals(listOf(false, true), snapshot.apps?.installs?.map { it.agent })
         assertTrue(snapshot.privateDefault)
-        val waiting = serverSettingsSnapshot(FfiServerSettingsSnapshot(null, pins, "", false, "0.0", 0uL, null, emptyList(), null, false, null))
+        val waiting = serverSettingsSnapshot(FfiServerSettingsSnapshot(null, pins, "", false, 0uL, null, null, null, emptyList(), null, false, null))
         assertNull(waiting.form)
         assertNull(waiting.apps)
-        assertEquals(30, serverSettingsChanges(FfiServerSettingsChanges(true, 30u)).shortensHistory)
-        assertNull(serverSettingsChanges(FfiServerSettingsChanges(false, null)).shortensHistory)
+        assertEquals(0.5f, snapshot.storage!!.parts.single().share)
+        assertEquals("1 MB", snapshot.cleanup!!.both.left)
+        val ask = FfiServerSettingsAsk("T", "H", 30u, null, 7u, FfiStorageOver("1 MB", "2 MB", true))
+        val asked = serverSettingsChanges(FfiServerSettingsChanges(true, ask)).ask!!
+        assertEquals(listOf(30, null, 7), listOf(asked.historyDays, asked.imageDays, asked.fileDays))
+        assertNull(serverSettingsChanges(FfiServerSettingsChanges(false, null)).ask)
         for (policy in AppsPolicy.entries) assertEquals(policy, appsPolicy(ffiAppsPolicy(policy)))
     }
 

@@ -1,5 +1,5 @@
 //! The Agents panel makes and runs agents on this device, which a page cannot (#731).
-//! Its server-side rows (app access, the operator's levers) wait on that split.
+//! Its server-side rows (app access) wait on that split.
 
 use dioxus::prelude::*;
 
@@ -12,11 +12,6 @@ pub fn AgentsDialog() -> Element {
 
 #[component]
 pub fn MyAgentsSection(guild_id: Id) -> Element {
-    rsx! {}
-}
-
-#[component]
-pub fn ServerAppsPanel() -> Element {
     rsx! {}
 }
 

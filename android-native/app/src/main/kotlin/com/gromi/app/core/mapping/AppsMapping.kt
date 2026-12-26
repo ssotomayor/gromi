@@ -40,7 +40,14 @@ import com.gromi.app.model.ServerAgentRow
 import com.gromi.app.model.ServerAppRow
 import com.gromi.app.model.ServerAppsTab
 import com.gromi.app.model.ServerSettingPins
+import com.gromi.app.model.CleanupOutcome
+import com.gromi.app.model.ServerSettingsAsk
 import com.gromi.app.model.ServerSettingsChanges
+import com.gromi.app.model.StorageCleanup
+import com.gromi.app.model.StorageLevel
+import com.gromi.app.model.StorageOver
+import com.gromi.app.model.StorageOverview
+import com.gromi.app.model.StoragePart
 import com.gromi.app.model.ServerSettingsForm
 import com.gromi.app.model.ServerSettingsSnapshot
 import com.gromi.app.ffi.ActivityCapability as FfiActivityCapability
@@ -69,6 +76,10 @@ import com.gromi.app.ffi.IntentGrant as FfiIntentGrant
 import com.gromi.app.ffi.PermissionGrant as FfiPermissionGrant
 import com.gromi.app.ffi.PresetChoice as FfiPresetChoice
 import com.gromi.app.ffi.ServerAgentEditor as FfiServerAgentEditor
+import com.gromi.app.ffi.CleanupOutcome as FfiCleanupOutcome
+import com.gromi.app.ffi.StorageCleanup as FfiStorageCleanup
+import com.gromi.app.ffi.StorageLevel as FfiStorageLevel
+import com.gromi.app.ffi.StorageOverview as FfiStorageOverview
 import com.gromi.app.ffi.ServerSettingsChanges as FfiServerSettingsChanges
 import com.gromi.app.ffi.ServerSettingsForm as FfiServerSettingsForm
 import com.gromi.app.ffi.ServerSettingsSnapshot as FfiServerSettingsSnapshot
@@ -319,15 +330,51 @@ fun ffiServerSettingsForm(f: ServerSettingsForm) = FfiServerSettingsForm(
     operatorsOnly = f.operatorsOnly,
 )
 
-fun serverSettingsChanges(c: FfiServerSettingsChanges) = ServerSettingsChanges(c.dirty, c.shortensHistory?.toInt())
+fun serverSettingsChanges(c: FfiServerSettingsChanges) = ServerSettingsChanges(
+    c.dirty,
+    c.ask?.let { a ->
+        ServerSettingsAsk(
+            a.title, a.help, a.historyDays?.toInt(), a.imageDays?.toInt(), a.fileDays?.toInt(),
+            a.over?.let { StorageOver(it.limit, it.frees, it.alwaysFrees) },
+        )
+    },
+)
+
+fun storageOverview(s: FfiStorageOverview) = StorageOverview(
+    used = s.used,
+    limit = s.limit,
+    percent = s.percent.toInt(),
+    level = when (s.level) {
+        FfiStorageLevel.OK -> StorageLevel.Ok
+        FfiStorageLevel.NEAR -> StorageLevel.Near
+        FfiStorageLevel.FULL -> StorageLevel.Full
+    },
+    parts = s.parts.map { StoragePart(it.label, it.size, it.share) },
+)
+
+private fun cleanupOutcome(o: FfiCleanupOutcome) = CleanupOutcome(o.freed, o.left)
+
+fun storageCleanup(c: FfiStorageCleanup) = StorageCleanup(
+    imageDays = c.imageDays?.toInt(),
+    fileDays = c.fileDays?.toInt(),
+    images = c.images.toInt(),
+    files = c.files.toInt(),
+    imageSize = c.imageSize,
+    fileSize = c.fileSize,
+    onlyImages = cleanupOutcome(c.onlyImages),
+    onlyFiles = cleanupOutcome(c.onlyFiles),
+    both = cleanupOutcome(c.both),
+    done = c.done,
+)
 
 fun serverSettingsSnapshot(s: FfiServerSettingsSnapshot) = ServerSettingsSnapshot(
     form = s.form?.let(::serverSettingsForm),
     pinned = s.pinned.let { ServerSettingPins(it.name, it.description, it.listedPublic, it.location, it.mediaMaxBytes) },
     pinHint = s.pinHint,
     publishes = s.publishes,
-    mediaUsedMb = s.mediaUsedMb,
     mediaMinMb = s.mediaMinMb.toLong(),
+    storage = s.storage?.let(::storageOverview),
+    cleanup = s.cleanup?.let(::storageCleanup),
     defaultGuild = s.defaultGuild,
     defaultChoices = s.defaultChoices.map(::guildChoice),
     unlistedDefault = s.unlistedDefault,

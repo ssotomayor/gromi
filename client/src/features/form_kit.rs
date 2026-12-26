@@ -20,6 +20,9 @@ pub(crate) fn DialogHead(
     #[props(into)] title: String,
     #[props(into)] sub: String,
     picture: Element,
+    /// Between the title and Close.
+    #[props(default)]
+    tail: Option<Element>,
     #[props(default)] on_back: Option<EventHandler<()>>,
     on_close: EventHandler<()>,
 ) -> Element {
@@ -38,6 +41,9 @@ pub(crate) fn DialogHead(
             div { class: "dxf-kit-head-text",
                 h2 { id: "{title_id}", class: "dxf-kit-display dxf-kit-title", "{title}" }
                 span { class: "dxf-kit-sub", "{sub}" }
+            }
+            if let Some(tail) = tail {
+                {tail}
             }
             button {
                 r#type: "button",
@@ -77,6 +83,7 @@ pub(crate) fn Switch(
     #[props(into)] help: String,
     #[props(default)] icon_svg: Option<&'static str>,
     on: bool,
+    #[props(default)] disabled: bool,
     onchange: EventHandler<bool>,
 ) -> Element {
     rsx! {
@@ -85,6 +92,7 @@ pub(crate) fn Switch(
             class: "dxf-kit-switch-row",
             role: "switch",
             aria_checked: "{on}",
+            disabled,
             onclick: move |_| onchange.call(!on),
             if let Some(svg) = icon_svg {
                 span { class: "dxf-kit-switch-icon", {icon(svg)} }

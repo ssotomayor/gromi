@@ -133,6 +133,8 @@ pub(crate) mod screen_stats;
 #[cfg(feature = "ui")]
 pub mod screenshare;
 #[cfg(feature = "ui")]
+pub mod server_apps;
+#[cfg(feature = "ui")]
 pub mod server_rail;
 #[cfg(feature = "ui")]
 pub mod server_settings;
