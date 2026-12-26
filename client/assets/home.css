@@ -315,6 +315,9 @@
   padding: 6px 0 10px; border-radius: 18px; border: 1px solid var(--border); background-color: var(--panel2);
 }
 .dxf-shell-rail > .dxf-capsule { flex: none; }
+.dxf-guild-moving { opacity: .55; }
+.dxf-guild-destination:hover { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 16px; }
+.dxf-shell-rail :is(.dxf-guild-moving, .dxf-guild-destination) button { cursor: grabbing; }
 .dxf-other-server { background-color: transparent; }
 .dxf-guild-toggle {
   position: relative; display: flex; align-items: center; justify-content: center; gap: 2px;
