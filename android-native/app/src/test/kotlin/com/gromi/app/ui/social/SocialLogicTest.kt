@@ -5,6 +5,7 @@ import com.gromi.app.model.CallOutcome
 import com.gromi.app.model.CallRecord
 import com.gromi.app.model.DmLast
 import com.gromi.app.model.DmRow
+import com.gromi.app.ui.workspace.npubOf
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,6 +13,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SocialLogicTest {
+    @Test
+    fun friendsAcceptPublicKeysAndRejectAmbiguousOrDamagedInput() {
+        val key = "ab".repeat(32)
+        val npub = npubOf(key)
+        assertEquals(key, friendKey(npub))
+        assertEquals(key, friendKey(" nostr:$npub "))
+        assertEquals(null, friendKey(key))
+        assertEquals(null, friendKey(npub.replaceFirst("npub", "nsec")))
+        assertEquals(null, friendKey(npub.dropLast(1) + "!"))
+        assertEquals(null, friendKey(""))
+    }
+
     private fun row(name: String, pubkey: String, at: Long? = null, unread: Int = 0) =
         DmRow("dm-$name", pubkey, name, unread, muted = false, last = at?.let { DmLast(it, mine = false, content = "hi", plain = "hi", image = false) })
 

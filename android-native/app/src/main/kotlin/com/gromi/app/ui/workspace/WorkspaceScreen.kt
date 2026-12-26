@@ -536,7 +536,13 @@ private fun WorkspaceOverlays(
                     key(overlay.channelId) { CameraSetupDialog(calls, overlay.channelId, onClose = close) }
                 }
             }
-            is Overlay.Invite -> key(overlay.guildId) { GuildInviteDialog(core, overlay.guildId, onCopy = vm::copy, onClose = close) }
+            is Overlay.Invite -> key(overlay.guildId) {
+                if (guilds.none { it.id == overlay.guildId && it.can.invite }) {
+                    LaunchedEffect(overlay) { vm.show(null) }
+                } else {
+                    GuildInviteDialog(core, overlay.guildId, onCopy = vm::copy, onClose = close)
+                }
+            }
             Overlay.AddGuild -> AddGuildSheet(core, onClose = close)
             Overlay.AddServer -> AddServerDialog(core, onClose = close)
             is Overlay.Settings -> key(overlay.guildId) {

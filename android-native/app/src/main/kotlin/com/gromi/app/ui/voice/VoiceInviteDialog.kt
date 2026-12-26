@@ -66,10 +66,12 @@ fun VoiceInviteDialog(core: Core, channelId: String, onClose: () -> Unit) {
         opened = true
     }
     var query by rememberSaveable(channelId) { mutableStateOf("") }
-    val dialog by remember(channelId, query) { core.voiceInviteDialog(channelId, query) }.collectAsStateWithLifecycle()
+    // A new flow starts unavailable, which would remove the focused field on every keystroke.
+    val dialog by remember(core, channelId) { core.voiceInviteDialog(channelId, "") }.collectAsStateWithLifecycle()
     ModalCard(onDismiss = onClose, maxWidth = 448.dp) {
         if (dialog.available) {
-            InviteBody(core, channelId, dialog, query, { query = it }, onClose)
+            val people = remember(dialog.people, query) { invitePeers(dialog.people, query) }
+            InviteBody(core, channelId, dialog.copy(people = people), query, { query = it }, onClose)
         } else {
             Unavailable(onClose)
         }

@@ -74,6 +74,9 @@ import com.gromi.app.ui.chat.ChatNav
 import com.gromi.app.ui.chat.ChatPane
 import com.gromi.app.ui.chat.ChatViewModel
 import com.gromi.app.ui.components.Avatar
+import com.gromi.app.ui.components.ButtonTone
+import com.gromi.app.ui.components.IconAction
+import com.gromi.app.ui.components.ToneButton
 import com.gromi.app.ui.components.CodeField
 import com.gromi.app.ui.components.DxIcons
 import com.gromi.app.ui.components.FieldShape
@@ -101,6 +104,7 @@ fun MessagesScreen(home: HomeViewModel, relays: RelayCount, onConversation: (Boo
     val dms by core.dms.collectAsStateWithLifecycle()
     val peerCard by core.dmProfile.collectAsStateWithLifecycle()
     var relayDetail by rememberSaveable { mutableStateOf(false) }
+    var addingFriend by rememberSaveable { mutableStateOf(false) }
     var peerSheet by rememberSaveable(selection.channelId) { mutableStateOf(false) }
     var menu by remember { mutableStateOf<DmMenuAt?>(null) }
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -132,6 +136,7 @@ fun MessagesScreen(home: HomeViewModel, relays: RelayCount, onConversation: (Boo
                             relays,
                             selected = selection.channelId.takeIf { selection.dmMode },
                             onRelays = { relayDetail = true },
+                            onAddFriend = { addingFriend = true },
                             onOpen = { home.showChat(true) },
                             onMenu = { menu = it },
                         )
@@ -144,6 +149,7 @@ fun MessagesScreen(home: HomeViewModel, relays: RelayCount, onConversation: (Boo
         }
         menu?.let { at -> DmMenu(core, at.channelId, at.at - origin) { menu = null } }
         if (relayDetail) RelaySheet(relays) { relayDetail = false }
+        if (addingFriend) AddFriendDialog(home) { addingFriend = false }
         val card = peerCard
         if (peerSheet && inChat && card != null) {
             ProfileCardDialog(
@@ -168,6 +174,7 @@ private fun MessagesList(
     relays: RelayCount,
     selected: String?,
     onRelays: () -> Unit,
+    onAddFriend: () -> Unit,
     onOpen: () -> Unit,
     onMenu: (DmMenuAt) -> Unit,
 ) {
@@ -179,7 +186,10 @@ private fun MessagesList(
     var showRequests by rememberSaveable { mutableStateOf(false) }
     val requests by core.dmRequests.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle(t("Messages")) { RelayPill(relays, onRelays, Modifier.padding(end = 4.dp)) }
+        ScreenTitle(t("Messages")) {
+            IconAction(DxIcons.UserPlus, t("Add friend"), onAddFriend, tint = colors.accentStrong)
+            RelayPill(relays, onRelays, Modifier.padding(end = 4.dp))
+        }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -224,6 +234,9 @@ private fun MessagesList(
                 modifier = Modifier.fillMaxWidth(),
                 fill = true,
             )
+            if (view == ListView.Friends) {
+                ToneButton(t("Add friend"), onAddFriend, Modifier.fillMaxWidth(), tone = ButtonTone.Soft, icon = DxIcons.UserPlus)
+            }
             Column {
                 when (view) {
                     ListView.Chats -> Chats(core, filter, selected, onOpen, onMenu)
