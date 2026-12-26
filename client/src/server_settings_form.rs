@@ -4,8 +4,9 @@
 use crate::protocol::rendezvous::GeoPoint;
 use crate::protocol::{
     ClientMessage, GuildCreation, GuildVisibility, Id, LaunchSource, ServerLimits, ServerSettings,
+    StorageLevel, WhenFull,
 };
-use crate::state::{AppState, ServerSession};
+use crate::state::{AppState, ServerSession, StorageStatus};
 
 pub(crate) const MIB: u64 = 1024 * 1024;
 
@@ -43,7 +44,28 @@ pub(crate) fn submit(form: &Form, current: Option<u32>, confirmed: bool) -> Resu
     }
     Ok(Submit::Send(Box::new(ClientMessage::SetServerSettings {
         settings: next,
+        free: false,
     })))
+}
+
+/// What an operator is told as the server fills up: each step once, and on
+/// arriving only that uploads are already being refused.
+pub(crate) fn storage_warning(before: Option<StorageStatus>, now: StorageStatus) -> Option<String> {
+    let seen = before.map_or(StorageLevel::Near, |b| b.level);
+    if now.level <= seen {
+        return None;
+    }
+    let percent = now.used_bytes.saturating_mul(100) / now.max_bytes.max(1);
+    Some(match now.level {
+        StorageLevel::Full => crate::i18n::text(
+            "This server's storage is full, so new pictures and files are refused. Free up space in Server settings.",
+            &[],
+        ),
+        _ => crate::i18n::text(
+            "This server's storage is {0}% full. Free up space or raise the limit in Server settings.",
+            &[percent.to_string()],
+        ),
+    })
 }
 
 /// The default-guild picker's list: the public guilds.
@@ -68,7 +90,10 @@ pub(crate) struct Form {
     pub(crate) avatar_kb: String,
     pub(crate) sticker_kb: String,
     pub(crate) file_days: String,
+    /// Chat pictures' expiry; blank keeps them as long as their message.
+    pub(crate) image_days: String,
     pub(crate) message_days: String,
+    pub(crate) delete_oldest: bool,
     pub(crate) max_guilds: String,
     pub(crate) max_total_guilds: String,
     pub(crate) operators_only: bool,
@@ -88,6 +113,11 @@ impl Form {
             avatar_kb: (l.max_avatar_bytes / 1000).to_string(),
             sticker_kb: (l.max_sticker_bytes / 1000).to_string(),
             file_days: l.max_file_retention_days.to_string(),
+            image_days: l
+                .max_image_retention_days
+                .map(|d| d.to_string())
+                .unwrap_or_default(),
+            delete_oldest: s.when_full == WhenFull::DeleteOldest,
             message_days: l
                 .max_message_retention_days
                 .map(|d| d.to_string())
@@ -114,13 +144,17 @@ impl Form {
             }),
             _ => return Err(bad_location()),
         };
-        let message_days = match blank(&self.message_days) {
-            Some(days) => Some(
-                u32::try_from(number(&days, &crate::i18n::text("Message history", &[]))?)
-                    .map_err(|_| crate::i18n::text("Too many days.", &[]))?,
-            ),
-            None => None,
+        let days = |text: &str, what: &str| match blank(text) {
+            Some(days) => u32::try_from(number(&days, what)?)
+                .map(Some)
+                .map_err(|_| crate::i18n::text("Too many days.", &[])),
+            None => Ok(None),
         };
+        let message_days = days(
+            &self.message_days,
+            &crate::i18n::text("Message history", &[]),
+        )?;
+        let image_days = days(&self.image_days, &crate::i18n::text("Chat pictures", &[]))?;
         let small = |text: &str, what: &str| {
             number(text, what).and_then(|n| {
                 u32::try_from(n)
@@ -138,6 +172,11 @@ impl Form {
             location,
             media_max_bytes: number(&self.media_mb, &crate::i18n::text("Media storage", &[]))?
                 .saturating_mul(MIB),
+            when_full: if self.delete_oldest {
+                WhenFull::DeleteOldest
+            } else {
+                WhenFull::Refuse
+            },
             limits: ServerLimits {
                 max_upload_bytes: number(&self.upload_kb, &crate::i18n::text("Chat files", &[]))?
                     .saturating_mul(1000),
@@ -155,6 +194,7 @@ impl Form {
                     &self.file_days,
                     &crate::i18n::text("File expiry", &[]),
                 )?,
+                max_image_retention_days: image_days,
                 max_message_retention_days: message_days,
                 max_guilds_per_owner: small(
                     &self.max_guilds,
@@ -250,6 +290,21 @@ mod tests {
             unlisted_default(&[], Some(private.id)),
             Some(UnlistedDefault::NotJoined)
         );
+    }
+
+    #[test]
+    fn an_operator_hears_of_each_step_once() {
+        let at = |level| StorageStatus {
+            level,
+            used_bytes: 80,
+            max_bytes: 100,
+        };
+        use StorageLevel::{Full, Near, Ok};
+        let warned =
+            |before: Option<StorageLevel>, now| storage_warning(before.map(at), at(now)).is_some();
+        assert!(!warned(None, Ok) && !warned(None, Near) && warned(None, Full));
+        assert!(warned(Some(Ok), Near) && warned(Some(Ok), Full) && warned(Some(Near), Full));
+        assert!(!warned(Some(Full), Near) && !warned(Some(Near), Near) && !warned(Some(Near), Ok));
     }
 
     #[test]

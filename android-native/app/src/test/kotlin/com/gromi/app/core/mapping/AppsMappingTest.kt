@@ -173,7 +173,7 @@ class AppsMappingTest {
 
     @Test
     fun serverSettingsWaitForTheServerAndMarkAgents() {
-        val saved = FfiServerSettingsForm("Club", "", true, "40.4", "-3.7", "500", "8192", "2048", "512", "30", "", "3", "", false)
+        val saved = FfiServerSettingsForm("Club", "", true, "40.4", "-3.7", "500", "8192", "2048", "512", "30", "", "", false, "3", "", false)
         val pins = FfiServerSettingPins(name = true, description = false, listedPublic = false, location = false, mediaMaxBytes = true)
         val apps = FfiServerAppsTab(
             FfiAppsPolicy.APPROVED,

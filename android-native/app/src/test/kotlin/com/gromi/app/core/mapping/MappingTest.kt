@@ -105,6 +105,7 @@ class MappingTest {
         reply = null,
         reactions = listOf(FfiReactionChip("👍", 3u, true, listOf("Ben", "Cy"))),
         image = FfiImageRef("media:${"a".repeat(64)}.png", 640u, 480u, "p.png", false, false),
+        imageRemoved = false,
         attachment = null,
         dmImage = dmImage,
         directFileName = null,

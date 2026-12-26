@@ -79,6 +79,20 @@ pub struct PeerRoutes {
     pub received: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StorageStatus {
+    pub level: crate::protocol::StorageLevel,
+    pub used_bytes: u64,
+    pub max_bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StorageCleanup {
+    pub scope: crate::protocol::CleanupScope,
+    pub totals: crate::protocol::CleanupTotals,
+    pub done: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerApps {
     pub policy: crate::protocol::AppsPolicy,
@@ -624,6 +638,10 @@ pub struct AppState {
     pub server_info: crate::protocol::ServerInfo,
     /// Only ever sent to an operator, when they open Server Settings.
     pub server_settings: Option<crate::protocol::ServerSettingsView>,
+    /// How full the server is; only ever sent to an operator.
+    pub storage_status: Option<StorageStatus>,
+    /// The latest answer to a cleanup asked for, and whether it was carried out.
+    pub storage_cleanup: Option<StorageCleanup>,
     pub audit_logs: HashMap<Id, Vec<crate::protocol::AuditEntry>>,
 }
 
@@ -829,6 +847,8 @@ impl AppState {
             server_apps: None,
             server_info: Default::default(),
             server_settings: None,
+            storage_status: None,
+            storage_cleanup: None,
             server_settings_open: false,
             offered_agents: Vec::new(),
             default_guild: None,
@@ -1182,6 +1202,8 @@ impl AppState {
             default_guild,
             server_info,
             server_settings,
+            storage_status,
+            storage_cleanup,
             audit_logs,
 
             // The server session's, ended above through their own writers.
@@ -1390,6 +1412,8 @@ impl AppState {
         *default_guild = None;
         *server_info = Default::default();
         *server_settings = None;
+        *storage_status = None;
+        *storage_cleanup = None;
         audit_logs.clear();
         self.evict_inactive_dm_images(self.selected_channel);
     }
@@ -2287,6 +2311,35 @@ impl AppState {
         let index = held.partition_point(|m| m.created_at <= message.created_at);
         held.insert(index, message);
         true
+    }
+
+    /// Pictures and files the server deleted: the messages stay, saying so.
+    pub fn media_removed(&mut self, channel_id: Id, images: &[Id], files: &[Id]) {
+        let now = chrono::Utc::now().timestamp_millis();
+        let found = self
+            .message_search
+            .as_mut()
+            .filter(|(channel, _, _)| *channel == channel_id)
+            .map(|(_, _, messages)| messages);
+        for message in self
+            .messages
+            .get_mut(&channel_id)
+            .into_iter()
+            .chain(found)
+            .flatten()
+        {
+            if images.contains(&message.id) {
+                message.image = None;
+                let metadata = message.image_metadata.get_or_insert_with(Default::default);
+                metadata.preview = None;
+                metadata.removed = true;
+            }
+            if files.contains(&message.id)
+                && let Some(file) = &mut message.attachment
+            {
+                file.expires_ms = Some(now);
+            }
+        }
     }
 
     pub fn complete_pending_image(&mut self, message: &Message) -> bool {
@@ -3219,7 +3272,17 @@ mod tests {
                     pinned: Default::default(),
                     source: Default::default(),
                     publishes: false,
-                    media_used_bytes: 0,
+                    usage: Default::default(),
+                }) => |v| v.is_none();
+                storage_status = Some(StorageStatus {
+                    level: Default::default(),
+                    used_bytes: 0,
+                    max_bytes: 0,
+                }) => |v| v.is_none();
+                storage_cleanup = Some(StorageCleanup {
+                    scope: Default::default(),
+                    totals: Default::default(),
+                    done: false,
                 }) => |v| v.is_none();
                 audit_logs = HashMap::from([(guild, Vec::new())]) => |v| v.is_empty();
 
@@ -3605,6 +3668,7 @@ mod tests {
             preview: Some("media:preview.png".into()),
             upload_pending: true,
             sticker: false,
+            removed: false,
         });
         state.insert_message(channel_id, pending);
 
@@ -3617,6 +3681,7 @@ mod tests {
             preview: Some("media:preview.png".into()),
             upload_pending: false,
             sticker: false,
+            removed: false,
         });
 
         assert!(state.complete_pending_image(&completed));

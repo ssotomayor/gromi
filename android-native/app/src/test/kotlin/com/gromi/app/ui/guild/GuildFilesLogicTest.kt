@@ -24,11 +24,4 @@ class GuildFilesLogicTest {
         val roles = listOf(TabInfo(GuildTab.Roles, "Roles", ""))
         assertEquals(roles, withFilesPage(roles, files, manage = false))
     }
-
-    @Test
-    fun retentionIsMarkedOnFiles() {
-        assertEquals(listOf(GuildTab.Overview, GuildTab.Files), unsavedPages(listOf(GuildTab.Overview, GuildTab.Moderation)))
-        assertEquals(listOf(GuildTab.Access), unsavedPages(listOf(GuildTab.Access)))
-        assertEquals(emptyList<GuildTab>(), unsavedPages(emptyList()))
-    }
 }

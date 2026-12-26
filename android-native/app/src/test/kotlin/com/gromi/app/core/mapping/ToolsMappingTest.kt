@@ -55,9 +55,10 @@ class ToolsMappingTest {
         val page = searchResults(FfiSearchResults(emptyList(), emptyMap(), 100u, hasNewer = true, hasOlder = false))
         assertEquals(100, page.offset)
         assertTrue(page.hasNewer && !page.hasOlder)
-        val limits = fileLimits(FfiFileLimits(10_000uL, 2_048uL, 512uL, 7u))
+        val limits = fileLimits(FfiFileLimits(10_000uL, 2_048uL, 512uL, 7u, null, 90u))
         assertEquals(512L, limits.stickersKb)
         assertEquals(7, limits.days)
+        assertEquals(90, limits.messageDays)
     }
 
     @Test

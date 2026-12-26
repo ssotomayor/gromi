@@ -429,6 +429,8 @@ pub struct MessageRow {
     pub reply: Option<ReplyPreview>,
     pub reactions: Vec<ReactionChip>,
     pub image: Option<ImageRef>,
+    /// The server deleted the picture; the message says so in its place.
+    pub image_removed: bool,
     pub attachment: Option<FileRef>,
     pub dm_image: Option<DmImage>,
     pub direct_file_name: Option<String>,
@@ -1638,6 +1640,7 @@ pub(crate) fn message_row(
                 sticker: meta.is_some_and(|x| x.sticker),
             }
         }),
+        image_removed: m.image_metadata.as_ref().is_some_and(|x| x.removed),
         attachment: m.attachment.as_ref().map(|file| FileRef {
             name: file.name.clone(),
             media: file.media.clone(),

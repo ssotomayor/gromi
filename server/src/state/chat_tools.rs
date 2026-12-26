@@ -150,20 +150,23 @@ impl AppState {
                         return Err("this channel already has 50 pinned messages".into());
                     }
                 }
-                if !durable(
+                let days = self.file_policy().retention_days;
+                let Some(file_expires_ms) = durable(
                     self.store
-                        .set_message_pin(channel_id, message_id, pinned)
+                        .set_message_pin(channel_id, message_id, pinned, days)
                         .await,
                     "message pin",
-                )? {
+                )?
+                else {
                     return Err("unknown message".into());
-                }
+                };
                 self.deliver(
                     self.guild_member_pubkeys(gid),
                     ServerMessage::MessagePin {
                         channel_id,
                         message_id,
                         pinned,
+                        file_expires_ms,
                     },
                 );
                 Ok(None)
@@ -210,6 +213,7 @@ impl AppState {
                     ));
                 }
                 self.charge_upload(&user.pubkey, data_url.len() as u64)?;
+                self.room_for_locked(bytes.len() as u64).await?;
                 let media = self
                     .media
                     .store_file_data_url(&data_url)
@@ -222,6 +226,7 @@ impl AppState {
                         .map_err(|e| e.to_string())?,
                     None => None,
                 };
+                let created_at = chrono::Utc::now();
                 let message = Message {
                     event_notice: None,
                     level_up: None,
@@ -239,14 +244,14 @@ impl AppState {
                         media,
                         bytes: bytes.len() as u64,
                         expires_ms: Some(
-                            chrono::Utc::now().timestamp_millis()
+                            created_at.timestamp_millis()
                                 + i64::from(policy.retention_days) * 86_400_000,
                         ),
                     }),
                     pinned: false,
                     reactions: Vec::new(),
                     reply_to,
-                    created_at: chrono::Utc::now(),
+                    created_at,
                 };
                 durable(
                     self.store.insert_message(&message).await,

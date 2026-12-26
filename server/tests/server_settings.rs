@@ -10,7 +10,8 @@ use std::time::Duration;
 use gromi_bot::{Bot, BotIdentity};
 use gromi_server::livekit::LiveKitConfig;
 use gromi_server::protocol::{
-    ClientMessage, GuildCreation, Id, ServerInfo, ServerMessage, ServerSettings, ServerSettingsView,
+    ChannelKind, CleanupScope, ClientMessage, GuildCreation, Id, ServerInfo, ServerMessage,
+    ServerSettings, ServerSettingsView, StorageLevel,
 };
 use gromi_server::server_settings::LaunchSettings;
 
@@ -75,9 +76,12 @@ async fn fetch(bot: &mut Bot) -> Result<ServerSettingsView, String> {
 }
 
 async fn save(bot: &mut Bot, settings: ServerSettings) -> Result<ServerSettingsView, String> {
-    bot.send(&ClientMessage::SetServerSettings { settings })
-        .await
-        .unwrap();
+    bot.send(&ClientMessage::SetServerSettings {
+        settings,
+        free: false,
+    })
+    .await
+    .unwrap();
     loop {
         match next_timeout(bot).await {
             ServerMessage::ServerSettings { view } => return Ok(view),
@@ -113,7 +117,7 @@ async fn only_an_operator_changes_them_and_every_member_hears() {
     let (url, _h) = spawn_in(temp_data_dir(), &operator_id, Default::default()).await;
     let (mut operator, info, _) = arrive(&url, &operator_id, "Op").await;
     assert_eq!(info, ServerInfo::default());
-    let (mut member, _, lobby) = arrive(&url, &BotIdentity::generate(), "Member").await;
+    let (mut member, _, _) = arrive(&url, &BotIdentity::generate(), "Member").await;
 
     assert!(fetch(&mut member).await.is_err());
     assert!(
@@ -146,17 +150,6 @@ async fn only_an_operator_changes_them_and_every_member_hears() {
     )
     .await;
     assert!(refused.contains("operator"), "{refused}");
-
-    let lobby = lobby[0];
-    let longer = error_after(
-        &mut operator,
-        ClientMessage::SetGuildRetention {
-            guild_id: lobby,
-            days: Some(90),
-        },
-    )
-    .await;
-    assert!(longer.contains("30 days"), "{longer}");
 
     let invalid = ServerSettings {
         media_max_bytes: 1,
@@ -241,4 +234,166 @@ async fn the_server_total_counts_every_guild_and_lifts_when_cleared() {
             _ => continue,
         }
     }
+}
+
+async fn frame(bot: &mut Bot, wanted: impl Fn(&ServerMessage) -> bool) -> ServerMessage {
+    loop {
+        let message = next_timeout(bot).await;
+        if wanted(&message) {
+            return message;
+        }
+    }
+}
+
+fn noise_file(seed: u64, bytes: usize) -> String {
+    use base64::Engine as _;
+    let data: Vec<u8> = (0..bytes as u64)
+        .map(|i| (i.wrapping_mul(seed + 31) >> 3) as u8)
+        .collect();
+    format!(
+        "data:application/octet-stream;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(data)
+    )
+}
+
+#[tokio::test]
+async fn only_the_operator_frees_space_and_everyone_sees_what_went() {
+    let operator_id = BotIdentity::generate();
+    let (url, _h) = spawn_in(temp_data_dir(), &operator_id, Default::default()).await;
+    let (mut operator, _, _) = arrive(&url, &operator_id, "Op").await;
+    let status = frame(&mut operator, |m| {
+        matches!(m, ServerMessage::StorageStatus { .. })
+    })
+    .await;
+    assert!(matches!(
+        status,
+        ServerMessage::StorageStatus {
+            level: StorageLevel::Ok,
+            ..
+        }
+    ));
+    let mut member = Bot::connect_as_user(&url, &BotIdentity::generate(), "Member")
+        .await
+        .unwrap();
+    let ready = frame(&mut member, |m| matches!(m, ServerMessage::Ready { .. })).await;
+    let ServerMessage::Ready { channels, .. } = ready else {
+        unreachable!()
+    };
+    let channel_id = channels
+        .iter()
+        .find(|c| c.kind == ChannelKind::Text && !c.read_only)
+        .unwrap()
+        .id;
+    for seed in 0..3 {
+        member
+            .send(&ClientMessage::SendFile {
+                request_id: Id::new_v4(),
+                channel_id,
+                name: "big.bin".into(),
+                data_url: noise_file(seed, 7_000_000),
+                content: String::new(),
+                reply_to: None,
+            })
+            .await
+            .unwrap();
+        let sent = frame(&mut member, |m| {
+            matches!(m, ServerMessage::FileUploadResult { .. })
+        })
+        .await;
+        assert!(
+            matches!(sent, ServerMessage::FileUploadResult { error: None, .. }),
+            "{sent:?}"
+        );
+    }
+
+    let scope = CleanupScope {
+        image_days: Some(30),
+        file_days: Some(30),
+    };
+    for command in [
+        ClientMessage::PreviewStorageCleanup { scope },
+        ClientMessage::FreeStorage { scope },
+    ] {
+        let refused = error_after(&mut member, command).await;
+        assert!(refused.contains("operator"), "{refused}");
+    }
+
+    operator
+        .send(&ClientMessage::PreviewStorageCleanup { scope })
+        .await
+        .unwrap();
+    let answer = frame(&mut operator, |m| {
+        matches!(m, ServerMessage::StorageCleanup { .. })
+    })
+    .await;
+    assert!(
+        matches!(answer, ServerMessage::StorageCleanup { totals, done: false, .. } if totals.files == 0)
+    );
+
+    let settings = ServerSettings {
+        media_max_bytes: 16 << 20,
+        ..ServerSettings::default()
+    };
+    operator
+        .send(&ClientMessage::SetServerSettings {
+            settings,
+            free: true,
+        })
+        .await
+        .unwrap();
+    let ServerMessage::MediaRemoved { files, .. } = frame(&mut member, |m| {
+        matches!(m, ServerMessage::MediaRemoved { .. })
+    })
+    .await
+    else {
+        unreachable!()
+    };
+    assert_eq!(files.len(), 1, "only as many as the new limit needs");
+    let view = loop {
+        if let ServerMessage::ServerSettings { view } = next_timeout(&mut operator).await
+            && view.usage.files < 21_000_000
+        {
+            break view;
+        }
+    };
+    assert_eq!(view.usage.files, 14_000_000);
+}
+
+#[tokio::test]
+async fn a_refused_picture_does_not_cost_the_rest_of_a_profile() {
+    let operator_id = BotIdentity::generate();
+    let (url, _h) = spawn_in(temp_data_dir(), &operator_id, Default::default()).await;
+    let (mut member, _, _) = arrive(&url, &BotIdentity::generate(), "Member").await;
+    member
+        .send(&ClientMessage::SetProfile {
+            avatar: Some("https://example.com/me.png".into()),
+            banner: None,
+            bio: Some("still here".into()),
+            status: None,
+            custom_status: None,
+            hide_guild_owner: false,
+            hide_operator: false,
+            updated_at: 5,
+        })
+        .await
+        .unwrap();
+    let ServerMessage::Error { message } =
+        frame(&mut member, |m| matches!(m, ServerMessage::Error { .. })).await
+    else {
+        unreachable!()
+    };
+    assert!(message.starts_with("avatar:"), "{message}");
+    let ServerMessage::ProfileUpdate(profile) = frame(&mut member, |m| {
+        matches!(m, ServerMessage::ProfileUpdate(_))
+    })
+    .await
+    else {
+        unreachable!()
+    };
+    assert_eq!(profile.bio.as_deref(), Some("still here"));
+    assert_eq!(profile.avatar, None);
+    assert_eq!(
+        profile.updated_at, 0,
+        "an older stamp, so the client offers the picture again"
+    );
 }

@@ -233,7 +233,7 @@ fn SettingsForm(section: Section, view: ServerSettingsView) -> Element {
                     oninput: move |e| form.write().media_mb = e.value(),
                 }
                 div { class: HINT,
-                    {crate::i18n::text("{0} MB in use. Past the cap, uploads are refused; nothing is deleted.", &[megabytes(view.media_used_bytes)])}
+                    {crate::i18n::text("{0} MB in use.", &[megabytes(view.usage.total())])}
                     if pinned.media_max_bytes { " {pin_hint}" }
                 }
             }
@@ -253,12 +253,12 @@ fn SettingsForm(section: Section, view: ServerSettingsView) -> Element {
                         input { class: INPUT, r#type: "number", min: 1, max: 10000, value: "{f.sticker_kb}", oninput: move |e| form.write().sticker_kb = e.value() }
                     }
                 }
-                div { class: HINT, {crate::i18n::text("Up to 10000 KB. A guild keeps its own lower limit; one set higher is held to this.", &[])} }
+                div { class: HINT, {crate::i18n::text("Up to 10000 KB, the same in every guild.", &[])} }
             }
             div {
                 div { class: LABEL, {crate::i18n::text("Longest a chat file is kept (days)", &[])} }
                 input { class: INPUT, r#type: "number", min: 1, max: 365, value: "{f.file_days}", oninput: move |e| form.write().file_days = e.value() }
-                div { class: HINT, {crate::i18n::text("Applies to files uploaded from now on.", &[])} }
+                div { class: HINT, {crate::i18n::text("Applies to every guild, including what is already stored.", &[])} }
             }
             div {
                 div { class: LABEL, {crate::i18n::text("Longest message history any guild keeps (days)", &[])} }
@@ -271,7 +271,7 @@ fn SettingsForm(section: Section, view: ServerSettingsView) -> Element {
                     value: "{f.message_days}",
                     oninput: move |e| form.write().message_days = e.value(),
                 }
-                div { class: HINT, {crate::i18n::text("Blank lets each guild decide. Older messages are deleted by the hourly sweep, in every guild.", &[])} }
+                div { class: HINT, {crate::i18n::text("Applies to every guild, including what is already stored.", &[])} }
             }
         },
         _ => rsx! {

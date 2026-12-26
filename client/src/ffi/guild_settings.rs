@@ -141,8 +141,6 @@ pub struct GuildSettingsDraft {
     pub banner: Option<String>,
     /// Invite-only: hidden from Explore.
     pub private: bool,
-    /// Message retention in days as typed; blank keeps them (up to the server's cap).
-    pub retention: String,
     pub gate: JoinGate,
     /// The rules a `RULES` gate shows.
     pub rules: String,
@@ -258,8 +256,6 @@ pub struct SettingsLimits {
     pub name_chars: u32,
     pub description_chars: u32,
     pub rules_chars: u32,
-    /// The server's longest retention; `None` keeps messages forever when blank.
-    pub retention_cap: Option<u32>,
     pub max_xp_per_action: u32,
     pub max_cooldown_secs: u32,
     pub max_tiers: u32,
@@ -293,8 +289,6 @@ pub struct GuildSettings {
     /// Access: the standing code ("…" while fetched); Rotate is `rotate_invite`.
     pub invite: Option<String>,
     pub gates: Vec<GateChoice>,
-    /// Moderation: the retention field's note.
-    pub retention_hint: String,
     pub bans: Vec<BannedUser>,
     /// Newest first, at most 50.
     pub audit: Vec<AuditRow>,
@@ -359,7 +353,7 @@ impl Core {
             let state = inner.state()?;
             let s = state.read();
             let g = s.guilds.iter().find(|g| g.id == guild).ok_or(NO_GUILD)?;
-            let changes = form::changes(g, &s.server_info.limits, &draft);
+            let changes = form::changes(g, &draft);
             Ok(DraftState {
                 dirty: changes.dirty(),
                 name_empty: changes.name_empty,
@@ -386,7 +380,7 @@ impl Core {
             let changes = {
                 let s = state.read();
                 let g = s.guilds.iter().find(|g| g.id == guild).ok_or(NO_GUILD)?;
-                form::changes(g, &s.server_info.limits, &draft)
+                form::changes(g, &draft)
             };
             if changes.name_empty {
                 return Err(NAME_NEEDED.into());
@@ -918,7 +912,6 @@ fn draft_record(d: &Draft) -> GuildSettingsDraft {
         icon: d.icon.clone(),
         banner: d.banner.clone(),
         private: d.private,
-        retention: d.retention.clone(),
         gate: gate_record(d.gate),
         rules: d.rules.clone(),
         leveling: leveling_record(&d.leveling),
@@ -933,7 +926,6 @@ fn draft_of(d: GuildSettingsDraft) -> Answer<Draft> {
         icon: d.icon,
         banner: d.banner,
         private: d.private,
-        retention: d.retention,
         gate: gate_of(d.gate),
         rules: d.rules,
         leveling: leveling_of(d.leveling)?,
@@ -948,8 +940,6 @@ pub(crate) fn guild_settings(
 ) -> Option<GuildSettings> {
     let g = s.guilds.iter().find(|g| g.id == guild)?;
     let can = form::abilities(s, guild);
-    let limits = &s.server_info.limits;
-    let retention_cap = limits.max_message_retention_days;
     let (channels, hidden) = form::earning_channels(s, guild);
     let gate = |gate: Gate, label: &str, hint: &str| GateChoice {
         gate: gate_record(gate),
@@ -980,12 +970,11 @@ pub(crate) fn guild_settings(
             owner: can.owner,
             kick: can.kick,
         },
-        draft: draft_record(&Draft::of(g, limits)),
+        draft: draft_record(&Draft::of(g)),
         limits: SettingsLimits {
             name_chars: form::NAME_MAX_CHARS as u32,
             description_chars: form::DESCRIPTION_MAX_CHARS as u32,
             rules_chars: form::RULES_MAX_CHARS as u32,
-            retention_cap,
             max_xp_per_action: crate::protocol::MAX_XP_PER_ACTION,
             max_cooldown_secs: crate::protocol::MAX_XP_COOLDOWN,
             max_tiers: crate::protocol::MAX_TIERS as u32,
@@ -1025,16 +1014,6 @@ pub(crate) fn guild_settings(
                 "Members accept the rules, then their devices solve a proof-of-work.",
             ),
         ],
-        retention_hint: match retention_cap {
-            Some(cap) => crate::i18n::text(
-                "Messages older than this are deleted (hourly sweep). This server keeps them at most {0} days, which also applies when blank.",
-                &[cap.to_string()],
-            ),
-            None => crate::i18n::text(
-                "Messages older than this are deleted (hourly sweep). Blank keeps everything forever.",
-                &[],
-            ),
-        },
         bans: s
             .bans
             .get(&guild)
@@ -1156,7 +1135,7 @@ mod tests {
         assert_eq!(snap.draft.icon.as_deref(), Some("media:abc.png"));
         let draft = draft_of(snap.draft.clone()).unwrap();
         let g = &s.guilds[0];
-        assert!(!form::changes(g, &s.server_info.limits, &draft).dirty());
+        assert!(!form::changes(g, &draft).dirty());
         assert!(snap.permissions.iter().all(|p| !p.locked));
         assert_eq!(snap.gates.len(), 4);
         assert_eq!(

@@ -8,7 +8,7 @@ use crate::AppContext;
 use crate::protocol::rendezvous::GeoPoint;
 use crate::protocol::{
     LaunchSource, ServerInfo, ServerLimits, ServerMessage, ServerSettingPins, ServerSettings,
-    ServerSettingsView,
+    ServerSettingsView, WhenFull,
 };
 use crate::rendezvous::PublishOptions;
 use crate::state::AppState;
@@ -51,6 +51,7 @@ impl LaunchSettings {
             listed_public: self.listed_public.unwrap_or(saved.listed_public),
             location: self.location.unwrap_or(saved.location),
             media_max_bytes: self.media_max_bytes.unwrap_or(saved.media_max_bytes),
+            when_full: saved.when_full,
             limits: saved.limits.clone(),
         }
     }
@@ -87,14 +88,15 @@ pub fn info(state: &AppState) -> ServerInfo {
     }
 }
 
-pub fn view(state: &AppState) -> ServerSettingsView {
+pub async fn view(state: &AppState) -> ServerSettingsView {
+    let usage = state.storage_usage().await;
     let s = lock(state);
     ServerSettingsView {
         settings: s.effective(),
         pinned: s.launch.pins(),
         source: s.launch.source,
         publishes: s.launch.publishes,
-        media_used_bytes: state.media.used_bytes(),
+        usage,
     }
 }
 
@@ -142,7 +144,14 @@ pub async fn load(state: &AppState, launch: LaunchSettings) -> Result<(), sqlx::
     Ok(())
 }
 
-pub async fn set(ctx: &Arc<AppContext>, by: &str, next: ServerSettings) -> Result<(), String> {
+/// `free` makes what is held fit a lower cap; without it, a server that refuses
+/// uploads when full only stops taking them.
+pub async fn set(
+    ctx: &Arc<AppContext>,
+    by: &str,
+    next: ServerSettings,
+    free: bool,
+) -> Result<(), String> {
     let state = &ctx.state;
     if !state.operators.contains(by) {
         return Err("only this server's operator changes its settings".into());
@@ -175,6 +184,7 @@ pub async fn set(ctx: &Arc<AppContext>, by: &str, next: ServerSettings) -> Resul
         } else {
             next.media_max_bytes
         },
+        when_full: next.when_full,
         limits: next.limits,
     };
     let json = serde_json::to_string(&next).map_err(|e| e.to_string())?;
@@ -202,16 +212,36 @@ pub async fn set(ctx: &Arc<AppContext>, by: &str, next: ServerSettings) -> Resul
         state.connected_pubkeys(),
         ServerMessage::ServerInfo(info(state)),
     );
-    share(state);
+    let fit = free || effective.when_full == WhenFull::DeleteOldest;
+    let state = state.clone();
+    // Off the socket loop: a cleanup reads every message holding media.
+    tokio::spawn(async move {
+        share(&state).await;
+        let expired = state.sweep_retention().await;
+        let removed = async {
+            let mut removed = state.apply_expiry().await?;
+            if fit {
+                let freed = state.free_to_fit().await?;
+                removed.images += freed.images;
+                removed.files += freed.files;
+            }
+            Ok::<_, String>(removed)
+        }
+        .await;
+        state.share_storage_level();
+        match removed {
+            Ok(r) if expired == 0 && r.images == 0 && r.files == 0 => {}
+            Ok(_) => share(&state).await,
+            Err(error) => tracing::error!(%error, "cleanup after a settings change failed"),
+        }
+    });
     Ok(())
 }
 
-pub fn share(state: &AppState) {
+pub async fn share(state: &AppState) {
     let operators: Vec<String> = state.operators.iter().cloned().collect();
-    state.deliver(
-        operators,
-        ServerMessage::ServerSettings { view: view(state) },
-    );
+    let view = view(state).await;
+    state.deliver(operators, ServerMessage::ServerSettings { view });
 }
 
 #[cfg(test)]

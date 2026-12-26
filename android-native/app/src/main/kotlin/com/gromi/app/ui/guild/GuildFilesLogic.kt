@@ -15,7 +15,3 @@ fun withFilesPage(tabs: List<TabInfo>, files: TabInfo, manage: Boolean): List<Ta
     val after = tabs.indexOfFirst { it.tab == GuildTab.Access }
     return tabs.toMutableList().apply { add(after + 1, files) }
 }
-
-/** The index's marks: retention is drawn on Files though the core counts it under Moderation. */
-fun unsavedPages(unsaved: List<GuildTab>): List<GuildTab> =
-    unsaved.map { if (it == GuildTab.Moderation) GuildTab.Files else it }.distinct()

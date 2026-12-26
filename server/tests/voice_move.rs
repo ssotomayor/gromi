@@ -472,6 +472,7 @@ async fn a_category_is_a_separator_nobody_can_join_or_post_to() {
             image: None,
             image_preview: None,
             reply_to: None,
+            request_id: None,
         })
         .await
         .unwrap();

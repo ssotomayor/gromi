@@ -490,6 +490,7 @@ async fn a_ten_mb_image_with_maximum_preview_reaches_the_handler() {
         image_preview: Some(preview),
         image_name: None,
         reply_to: None,
+        request_id: None,
     };
     let json = serde_json::to_string(&message).unwrap();
     assert!(json.len() < gromi_server::gateway::MAX_FRAME_BYTES);

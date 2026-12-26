@@ -22,7 +22,6 @@ class FakeGuildRulesTest {
         icon = null,
         banner = null,
         `private` = false,
-        retention = "",
         gate = JoinGate.Open,
         rules = "",
         leveling = LevelingDraft(true, 5, 1, 2, 60, emptyList(), emptyList(), MemberSort.Name),
@@ -56,11 +55,6 @@ class FakeGuildRulesTest {
         val huge = saved.copy(leveling = saved.leveling.copy(perMessage = Int.MAX_VALUE))
         assertTrue(draftChanges(saved, huge).leveling)
         assertEquals(MAX_XP_PER_ACTION, sanitizeLeveling(huge.leveling).perMessage)
-        val far = saved.copy(retention = "99999")
-        assertTrue(draftChanges(saved, far).retention && !draftChanges(saved, far).leveling)
-        assertEquals(3650, retentionDays("99999"))
-        assertEquals(1, retentionDays("0"))
-        assertNull(retentionDays(""))
     }
 
     @Test
