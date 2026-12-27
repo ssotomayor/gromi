@@ -342,36 +342,22 @@ impl Core {
             if !crate::chat_view::server_takes_messages(&state.peek()) {
                 return Err(crate::chat_view::RECONNECTING.into());
             }
-            if !image {
-                let request_id = uuid::Uuid::new_v4();
-                gateway.send(ClientMessage::SendFile {
-                    request_id,
-                    channel_id: channel,
-                    name: name.unwrap_or_default(),
-                    data_url: data,
+            if image {
+                crate::compose::send_guild_image(
+                    state, &gateway, channel, content, data, name, reply_to,
+                )
+                .await?;
+            } else {
+                crate::compose::send_guild_file(
+                    state,
+                    &gateway,
+                    channel,
+                    name.unwrap_or_default(),
+                    data,
                     content,
                     reply_to,
-                });
-                return file_answer(state, request_id).await;
-            }
-            let preview = crate::compose::image_preview(data.clone()).await;
-            if !crate::chat_view::server_takes_messages(&state.peek()) {
-                return Err(crate::chat_view::RECONNECTING.into());
-            }
-            let progressive = state.peek().server_progressive_image_uploads;
-            let picture = crate::compose::guild_image(
-                progressive,
-                channel,
-                content,
-                data,
-                preview,
-                name,
-                reply_to,
-            );
-            gateway.send(picture.first);
-            file_answer(state, picture.request_id).await?;
-            if let Some(original) = picture.original {
-                gateway.send(original);
+                )
+                .await?;
             }
             Ok(())
         })
@@ -410,31 +396,6 @@ impl Core {
             project::all_voice_occupants(s, gromi_rt::clock::Instant::now())
         })
         .await
-    }
-}
-
-/// The server's word on a file or a picture, or the composer's after its patience.
-async fn file_answer(state: Store<AppState>, request_id: Id) -> Answer<()> {
-    let mut changes = state.changes();
-    let wait = async {
-        loop {
-            let answer = state
-                .peek()
-                .file_upload_result
-                .clone()
-                .filter(|(id, _)| *id == request_id);
-            if let Some((_, why)) = answer {
-                return why;
-            }
-            if changes.changed().await.is_err() {
-                return Some(STOPPED.to_string());
-            }
-        }
-    };
-    match gromi_rt::time::timeout(crate::compose::FILE_PATIENCE, wait).await {
-        Ok(None) => Ok(()),
-        Ok(Some(why)) => Err(why.into()),
-        Err(_) => Err(crate::compose::NO_UPLOAD_CONFIRMATION.into()),
     }
 }
 

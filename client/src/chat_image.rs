@@ -192,7 +192,11 @@ pub fn data_url_bytes(url: &str) -> Result<Vec<u8>, &'static str> {
 
 pub fn preview_data_url(source_url: &str) -> Result<Option<String>, String> {
     let bytes = data_url_bytes(source_url)?;
-    Ok(gromi_image_policy::create(&bytes)?.map(|preview| data_url(preview.mime, &preview.bytes)))
+    preview_from_bytes(&bytes)
+}
+
+pub(crate) fn preview_from_bytes(bytes: &[u8]) -> Result<Option<String>, String> {
+    Ok(gromi_image_policy::create(bytes)?.map(|preview| data_url(preview.mime, &preview.bytes)))
 }
 
 #[cfg(test)]

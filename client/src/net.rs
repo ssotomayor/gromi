@@ -2035,7 +2035,7 @@ pub(crate) fn apply(
             resolve_media(&mut s, tx);
         }
         ServerMessage::FileUploadResult { request_id, error } => {
-            s.file_upload_result = Some((request_id, error));
+            s.answer_upload(request_id, error);
         }
         ServerMessage::MessageSearchResults {
             channel_id,
@@ -2073,6 +2073,7 @@ pub(crate) fn apply(
             }
         }
         ServerMessage::MessageCreate(m) => {
+            s.confirm_image_echo(&m);
             if s.complete_pending_image(&m) {
                 return;
             }
