@@ -79,6 +79,7 @@ import com.gromi.app.ui.AppViewModel
 import com.gromi.app.ui.call.CallButton
 import com.gromi.app.ui.call.CallViewModel
 import com.gromi.app.ui.components.DxIcons
+import com.gromi.app.ui.social.SpamNotice
 import com.gromi.app.ui.tools.ChatToolsPanel
 import com.gromi.app.ui.tools.GuildEventsButton
 import com.gromi.app.ui.tools.ResultActions
@@ -151,13 +152,14 @@ private fun Conversation(window: ChatWindow, vm: ChatViewModel, nav: ChatNav, mo
     val saving = remember(vm) { EmojiSaving(vm::saveEmoji, vm::removeSavedEmoji) }
     val calls: CallViewModel = viewModel(factory = AppViewModel.Factory)
     val voice: VoiceViewModel = viewModel(factory = AppViewModel.Factory)
-    val actions = remember(vm, viewer, calls, voice) {
+    val onLink: (String) -> Unit = remember(vm, window.dmSpam) { { url -> if (!window.dmSpam) vm.openLink(url) } }
+    val actions = remember(vm, viewer, calls, voice, onLink) {
         RowActions(
             onLongPress = { row, at, bounds -> overlay = RowOverlay.Menu(row, at - origin, bounds.translate(-origin)) },
             onSwipeReply = vm::swipeReply,
             onReaction = vm::toggleReaction,
             onJump = vm::jumpToQuoted,
-            onLink = vm::openLink,
+            onLink = onLink,
             onRetry = vm::retry,
             onAuthor = vm::openProfile,
             onEditChange = vm::onEditChange,
@@ -181,11 +183,11 @@ private fun Conversation(window: ChatWindow, vm: ChatViewModel, nav: ChatNav, mo
             onEndPoll = vm::endPoll,
         )
     }
-    val results = remember(vm, tools) {
+    val results = remember(vm, tools, onLink) {
         ResultActions(
             onJump = tools::jumpToResult,
             onLongPress = { row, at, bounds -> overlay = RowOverlay.Menu(row, at - origin, bounds.translate(-origin)) },
-            onLink = vm::openLink,
+            onLink = onLink,
         )
     }
 
@@ -217,6 +219,7 @@ private fun Conversation(window: ChatWindow, vm: ChatViewModel, nav: ChatNav, mo
                         IconAction(DxIcons.MoreVertical, t("More"), { sheet = true }, iconSize = 22.dp)
                     }
                 }
+                if (window.dmSpam) window.dmPeer?.let { SpamNotice(core, it) }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when {
                         window.loading -> HistorySkeleton()

@@ -1,0 +1,33 @@
+.dxf-dmq-folder { margin-bottom:4px; }
+.dxf-dmq-head { width:100%; min-height:32px; display:flex; align-items:center; gap:8px; padding:0 8px; border-radius:8px; color:var(--text-muted); font-size:13px; text-align:left; transition:background-color .15s var(--ease),color .15s var(--ease); }
+.dxf-dmq-head:hover,.dxf-dmq-head[aria-expanded="true"] { color:var(--text); background-color:var(--panel2); }
+.dxf-dmq-head:focus-visible,.dxf-dmq-open:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.dxf-dmq-label { flex:1; min-width:0; }
+.dxf-dmq-count { min-width:20px; padding:0 6px; border-radius:999px; color:var(--text-dim); font-size:11px; line-height:18px; text-align:center; font-variant-numeric:tabular-nums; }
+.dxf-dmq-fresh { background-color:var(--accent-soft); color:var(--accent-strong); font-weight:600; }
+.dxf-dmq-body { display:flex; flex-direction:column; gap:2px; padding:4px 0 8px; }
+.dxf-dmq-note { margin:0; padding:6px 10px; color:var(--text-dim); font-size:12px; line-height:1.5; text-wrap:pretty; }
+.dxf-dmq-item { padding:8px; border-radius:10px; }
+.dxf-dmq-item:hover,.dxf-dmq-item:has(.dxf-dmq-open[aria-current]) { background-color:var(--panel2); }
+.dxf-dmq-open { width:100%; display:flex; align-items:flex-start; gap:10px; border-radius:8px; text-align:left; }
+.dxf-dmq-text { flex:1; min-width:0; }
+.dxf-dmq-name { display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-size:13px; font-weight:500; }
+.dxf-dmq-preview { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; margin-top:2px; color:var(--text-muted); font-size:12px; line-height:1.4; }
+.dxf-dmq-spam .dxf-dmq-open { opacity:.7; }
+.dxf-dmq-spam:hover .dxf-dmq-open { opacity:1; }
+.dxf-dmq-actions { display:flex; gap:6px; }
+.dxf-dmq-item .dxf-dmq-actions { margin-top:8px; padding-left:44px; }
+.dxf-dmq-item .dxf-dmq-actions button { flex:1; padding:0 6px; }
+.dxf-dmq-accept { background-color:var(--accent-soft); border-color:transparent; color:var(--accent-strong); }
+.dxf-dmq-block:hover:not(:disabled) { border-color:var(--danger); color:var(--danger); }
+.dxf-dmq-foot { display:flex; align-items:center; gap:8px; margin-top:6px; padding-left:44px; }
+.dxf-dmq-why { flex:1; min-width:0; color:var(--text-dim); font-size:11px; line-height:1.35; }
+.dxf-dmq-clear { margin:2px 10px 6px; align-self:flex-start; }
+.dxf-dmq-blocked { display:flex; align-items:center; gap:8px; padding:4px 8px; border-radius:8px; }
+.dxf-dmq-blocked:hover { background-color:var(--panel2); }
+.dxf-dmq-blocked .dxf-dmq-name { flex:1; color:var(--text-muted); font-weight:400; }
+.dxf-dmq-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; flex-shrink:0; padding:8px 14px; border-bottom:1px solid var(--border); }
+.dxf-dmq-bar p { flex:1 1 220px; margin:0; color:var(--text-muted); font-size:12.5px; line-height:1.45; text-wrap:pretty; }
+.dxf-dmq-bar strong { color:var(--text); font-weight:600; }
+.dxf-dmq-bar-spam { background-color:color-mix(in srgb,var(--danger) 9%,transparent); }
+.dxf-link-off { text-decoration:underline dotted; cursor:not-allowed; }

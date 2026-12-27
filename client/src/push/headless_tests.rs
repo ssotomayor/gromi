@@ -284,7 +284,7 @@ fn a_self_copy_from_another_device_is_quiet() {
 }
 
 #[test]
-fn blocked_ignored_and_unknown_senders_are_quiet() {
+fn blocked_spam_and_unknown_senders_are_quiet() {
     let f = fixture();
     f.settings(|s| {
         s.dm_accepted = vec![f.peer_key()];
@@ -292,7 +292,7 @@ fn blocked_ignored_and_unknown_senders_are_quiet() {
     });
     none_after_unlock(&f, &f.clean_dm());
 
-    f.settings(|s| s.dm_ignored = vec![f.peer_key()]);
+    f.settings(|s| s.dm_spam = vec![f.peer_key()]);
     none_after_unlock(&f, &f.clean_dm());
 
     f.settings(|_| {});

@@ -570,6 +570,12 @@ pub fn ChatView() -> Element {
     let mut drag_over = use_signal(|| false);
     let mut dropped_file = use_signal::<Vec<Dropped>>(Vec::new);
     let pins_asked = use_signal(|| 0u32);
+    use_context_provider(|| {
+        super::markup::LinksOff(Memo::new(move || {
+            let s = state.read();
+            s.selected_channel.is_some_and(|cid| s.in_dm_spam(cid))
+        }))
+    });
     // The members toggle belongs to the desktop workspace: Home and a phone have no Members panel.
     let is_mobile_shell = try_consume_context::<super::workspace_menus::WorkspaceMenus>().is_none()
         || try_consume_context::<crate::features::activities::ActivityPicker>()
@@ -587,10 +593,6 @@ pub fn ChatView() -> Element {
         Some(cid) if !composer_locked(&snapshot, cid) => "dxf-chat-drop",
         _ => "dxf-chat-none",
     };
-    let request = dm
-        .as_ref()
-        .filter(|d| snapshot.dm_standing(&d.other_pubkey) == crate::state::DmStanding::Request)
-        .map(|d| d.other_pubkey.clone());
     let dm_name = dm
         .as_ref()
         .map(|d| snapshot.display_name(&d.other_pubkey))
@@ -840,8 +842,8 @@ pub fn ChatView() -> Element {
                 }
             }
 
-            if let Some(peer) = request {
-                super::dm_requests::RequestActions { peer }
+            if let Some(dm) = &dm {
+                super::dm_requests::StrangerBar { peer: dm.other_pubkey.clone() }
             }
             NoDrag {
                 div { id: "dxf-chat-scroll",

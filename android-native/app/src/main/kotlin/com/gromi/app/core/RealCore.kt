@@ -357,6 +357,8 @@ class RealCore(private val scope: CoroutineScope, ffiPlatform: FfiPlatform, priv
     override val dms: StateFlow<List<DmRow>> = slice(emptyList()) { core, _ -> core.dms().map(::dmRow) }
     override val dmRequests: StateFlow<Int> = slice(0) { core, _ -> core.dmRequestCount().toInt() }
     override val dmRequestList: StateFlow<List<DmRow>> = slice(emptyList()) { core, _ -> core.dmRequests().map(::dmRow) }
+    override val dmSpamCount: StateFlow<Int> = slice(0) { core, _ -> core.dmSpamCount().toInt() }
+    override val dmSpamList: StateFlow<List<DmRow>> = slice(emptyList()) { core, _ -> core.dmSpam().map(::dmRow) }
     override val contacts: StateFlow<List<Contact>> = slice(emptyList()) { core, _ -> core.contacts().map(::contact) }
     override val dmNotificationOpen: StateFlow<String?> = slice(null) { core, _ -> core.dmNotificationOpen() }
     override val dmCall: StateFlow<DmCall?> = slice(null) { core, _ -> core.dmCall()?.let(::dmCallOf) }
@@ -674,7 +676,9 @@ class RealCore(private val scope: CoroutineScope, ffiPlatform: FfiPlatform, priv
     override fun startDm(pubkey: String) = command { it.startDm(pubkey) }
     override fun forgetDm(pubkey: String) = command { it.forgetDm(pubkey) }
     override fun acceptDm(pubkey: String) = command { it.acceptDmRequest(pubkey) }
-    override fun ignoreDm(pubkey: String) = command { it.ignoreDmRequest(pubkey) }
+    override fun markDmSpam(pubkey: String) = command { it.markDmSpam(pubkey) }
+    override fun markDmNotSpam(pubkey: String) = command { it.markDmNotSpam(pubkey) }
+    override fun forgetDmSpam() = command { it.forgetDmSpam() }
     override fun blockDm(pubkey: String) = command { it.blockDm(pubkey) }
     override fun setDmMuted(channelId: String, muted: Boolean) = command { it.setDmMuted(channelId, muted) }
     override fun dmNotificationHandled() = command { it.dmNotificationHandled() }

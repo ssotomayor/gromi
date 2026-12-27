@@ -178,6 +178,7 @@ fun chatWindow(w: FfiChatWindow) = ChatWindow(
     gifs = w.gifs,
     stickers = w.stickers,
     dmPeer = w.dmPeer,
+    dmSpam = w.dmSpam,
     polls = w.polls,
 )
 

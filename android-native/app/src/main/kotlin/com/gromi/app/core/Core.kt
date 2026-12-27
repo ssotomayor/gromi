@@ -307,9 +307,19 @@ interface Core : SettingsCore, AppsCore {
 
     /** `dms_by_recency(Request)`: keys I share nothing with (#311). */
     val dmRequestList: StateFlow<List<DmRow>>
+
+    /** `dms_by_recency(Spam)`: requests I marked, or `dm_spam` caught. */
+    val dmSpamCount: StateFlow<Int>
+    val dmSpamList: StateFlow<List<DmRow>>
     val contacts: StateFlow<List<Contact>>
     fun acceptDm(pubkey: String)
-    fun ignoreDm(pubkey: String)
+    fun markDmSpam(pubkey: String)
+
+    /** Back to the requests, for good. */
+    fun markDmNotSpam(pubkey: String)
+
+    /** [forgetDm] for everything in Spam. */
+    fun forgetDmSpam()
 
     /** `NostrCmd::SetMute`: the public mute list, so its messages are dropped. */
     fun blockDm(pubkey: String)

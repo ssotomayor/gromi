@@ -428,6 +428,8 @@ pub struct AppState {
     /// Seeded from `ClientSettings`; written back by `use_dm_standing_persistence`.
     /// Changed only by `choose_dm`.
     dm_choices: HashMap<String, DmChoice>,
+    /// Rebuilt from the relays' replay at every launch.
+    pub(crate) dm_strangers: crate::dm_spam::Strangers,
     pub nostr_relays_up: std::collections::HashSet<String>,
     /// Whether older DM history is loading or gone; the service's alone to write.
     pub dm_older: crate::nostr::older::Look,
@@ -712,6 +714,7 @@ impl AppState {
             contacts: Default::default(),
             mutes: Default::default(),
             dm_choices: HashMap::new(),
+            dm_strangers: Default::default(),
             nostr_relays_up: std::collections::HashSet::new(),
             dm_older: Default::default(),
             dm_syncing: false,
@@ -941,6 +944,7 @@ impl AppState {
             contacts,
             mutes,
             dm_choices,
+            dm_strangers,
             nostr_relays_up,
             dm_older,
             dm_syncing,
@@ -1256,6 +1260,7 @@ impl AppState {
             contacts: _,
             mutes: _,
             dm_choices: _,
+            dm_strangers: _,
             nostr_relays_up: _,
             dm_older: _,
             dm_syncing: _,
@@ -1974,7 +1979,22 @@ impl AppState {
             self.mutes.contains(peer),
             self.dm_choice(peer),
             self.contacts.contains(peer) || self.shares_guild(peer),
+            self.dm_strangers.suspicion(peer).is_some(),
         )
+    }
+
+    /// Why a conversation nobody marked is in Spam.
+    pub fn dm_suspicion(&self, peer: &str) -> Option<crate::dm_spam::Suspicion> {
+        self.dm_choice(peer)
+            .is_none()
+            .then(|| self.dm_strangers.suspicion(peer))
+            .flatten()
+    }
+
+    /// Whether the open conversation is in Spam, where no link opens.
+    pub fn in_dm_spam(&self, channel_id: Id) -> bool {
+        self.dm_of(channel_id)
+            .is_some_and(|dm| self.dm_standing(&dm.other_pubkey) == DmStanding::Spam)
     }
 
     pub fn dm_choice(&self, peer: &str) -> Option<DmChoice> {
@@ -1993,21 +2013,9 @@ impl AppState {
         }
     }
 
-    /// The accepted and ignored lists `settings.json` keeps.
-    pub fn dm_choice_lists(&self) -> (Vec<String>, Vec<String>) {
-        crate::dm_standing::lists_of(&self.dm_choices)
-    }
-
-    pub fn ignored_requests(&self) -> impl Iterator<Item = &str> {
-        self.dm_choices
-            .iter()
-            .filter(|(_, choice)| **choice == DmChoice::Ignored)
-            .map(|(peer, _)| peer.as_str())
-            .filter(|peer| self.dm_standing(peer) == DmStanding::Ignored)
-    }
-
-    pub fn has_hidden_requests(&self) -> bool {
-        self.mutes.pubkeys().next().is_some() || self.ignored_requests().next().is_some()
+    /// What `settings.json` keeps.
+    pub fn dm_choice_lists(&self) -> crate::dm_standing::ChoiceLists {
+        crate::dm_standing::ChoiceLists::of(&self.dm_choices)
     }
 
     pub fn accepted_dms(&self) -> impl Iterator<Item = &str> {
@@ -2018,7 +2026,7 @@ impl AppState {
     }
 
     /// Standing must not depend on the open server (trap 7), so a guild-mate stays in the
-    /// Inbox once the roster is gone. An explicit ignore stands: a shared guild only outranked it.
+    /// Inbox once the roster is gone. An explicit Spam stands: a shared guild only outranked it.
     pub fn accept_guild_mates(&mut self) {
         let mates: Vec<String> = self.guild_mates_to_accept().cloned().collect();
         for peer in mates {
@@ -2027,10 +2035,10 @@ impl AppState {
     }
 
     pub(crate) fn guild_mates_to_accept(&self) -> impl Iterator<Item = &String> {
-        self.dms
-            .iter()
-            .map(|d| &d.other_pubkey)
-            .filter(|peer| self.shares_guild(peer) && self.dm_choice(peer).is_none())
+        self.dms.iter().map(|d| &d.other_pubkey).filter(|peer| {
+            self.shares_guild(peer)
+                && matches!(self.dm_choice(peer), None | Some(DmChoice::NotSpam))
+        })
     }
 
     pub fn preferred_dm(&self) -> Option<DmInfo> {
@@ -2152,10 +2160,10 @@ impl AppState {
         u32::try_from(messages + calls).unwrap_or(u32::MAX)
     }
 
-    pub fn dm_request_count(&self) -> usize {
+    pub fn dm_count(&self, standing: DmStanding) -> usize {
         self.dms
             .iter()
-            .filter(|d| self.dm_standing(&d.other_pubkey) == DmStanding::Request)
+            .filter(|d| self.dm_standing(&d.other_pubkey) == standing)
             .count()
     }
 
@@ -2166,8 +2174,8 @@ impl AppState {
         self.mark_dm_read(crate::nostr::nip17::conversation_id(peer));
     }
 
-    pub fn ignore_dm(&mut self, peer: &str) {
-        self.choose_dm(peer, Some(DmChoice::Ignored));
+    pub fn mark_dm_spam(&mut self, peer: &str) {
+        self.choose_dm(peer, Some(DmChoice::Spam));
         let cid = crate::nostr::nip17::conversation_id(peer);
         if self.selected_channel == Some(cid) {
             self.selected_channel = None;
@@ -2935,14 +2943,36 @@ impl GatewayTx {
 /// what survives a restart, and a conversation forgotten in only one of them
 /// walks back in when the relays replay.
 pub fn forget_dm(
-    mut state: Store<AppState>,
-    mut settings: Store<crate::settings::ClientSettings>,
+    state: Store<AppState>,
+    settings: Store<crate::settings::ClientSettings>,
     peer: &str,
 ) {
+    forget_dms(state, settings, &[peer.to_owned()]);
+}
+
+pub fn forget_dm_spam(state: Store<AppState>, settings: Store<crate::settings::ClientSettings>) {
+    let spam: Vec<String> = state
+        .peek()
+        .dms_by_recency(DmStanding::Spam)
+        .into_iter()
+        .map(|dm| dm.other_pubkey)
+        .collect();
+    forget_dms(state, settings, &spam);
+}
+
+fn forget_dms(
+    mut state: Store<AppState>,
+    mut settings: Store<crate::settings::ClientSettings>,
+    peers: &[String],
+) {
     let at = chrono::Utc::now().timestamp();
-    state.write().clear_dm(peer, at);
     let mut next = settings.peek().clone();
-    next.clear_dm(peer, at);
+    let mut s = state.write();
+    for peer in peers {
+        s.clear_dm(peer, at);
+        next.clear_dm(peer, at);
+    }
+    drop(s);
     settings.set(next.clone());
     crate::settings::save(&next);
 }
@@ -3315,7 +3345,7 @@ mod tests {
                 dm_read_at, dm_clock_offset, nostr_event_ids, dm_deleted_ids,
                 pending_dm_edits, dm_edit_versions, dm_reactions, pending_dm_deletions, dm_delivery,
                 dm_pending, dm_images, dm_call_history, dm_call, contacts, mutes,
-                dm_choices, nostr_relays_up, dm_older, dm_syncing, nostr_names, relay_app_manifests,
+                dm_choices, dm_strangers, nostr_relays_up, dm_older, dm_syncing, nostr_names, relay_app_manifests,
                 relay_blocklists, global_xp, dm_pane_open, app_foreground, at_desk,
                 dm_notification_open, dm_opened_by_tap, mention_tap, error_toast, agents_open,
                 composer_focus_request, screen_capture_available,
@@ -4246,7 +4276,7 @@ mod tests {
         state.selected_channel = Some(older);
         assert_eq!(state.preferred_dm().unwrap().channel_id, older);
         state.selected_channel = Some(Id::new_v4());
-        state.choose_dm("recent", Some(crate::state::DmChoice::Ignored));
+        state.choose_dm("recent", Some(crate::state::DmChoice::Spam));
         assert_eq!(state.preferred_dm().unwrap().channel_id, older);
     }
 
@@ -4479,38 +4509,33 @@ mod tests {
     /// The roster that made someone a guild-mate is gone at Home; the
     /// conversation is not (trap 7), so neither is its place in the Inbox.
     #[test]
-    fn leaving_the_server_keeps_a_guild_mate_in_the_inbox_and_an_ignore_ignored() {
+    fn leaving_the_server_keeps_a_guild_mate_in_the_inbox_and_spam_in_spam() {
         let mut s = AppState::empty();
-        for peer in ["mate", "ignored-mate", "bot"] {
+        for peer in ["mate", "spam-mate", "bot"] {
             dm_with(&mut s, peer, &[100]);
             s.choose_dm(peer, None);
         }
-        s.choose_dm("ignored-mate", Some(DmChoice::Ignored));
+        s.choose_dm("spam-mate", Some(DmChoice::Spam));
         s.members.push(member("mate", true));
-        s.members.push(member("ignored-mate", true));
+        s.members.push(member("spam-mate", true));
         s.members.push(Member {
             bot: true,
             ..member("bot", true)
         });
-        let before: Vec<_> = ["mate", "ignored-mate", "bot"]
+        let before: Vec<_> = ["mate", "spam-mate", "bot"]
             .map(|peer| s.dm_standing(peer))
             .into();
         assert_eq!(
             before,
             vec![DmStanding::Inbox, DmStanding::Inbox, DmStanding::Request]
         );
-        assert!(!s.has_hidden_requests());
-        assert_eq!(s.ignored_requests().next(), None);
         s.clear_server_session();
-        assert!(s.has_hidden_requests());
-        assert!(s.ignored_requests().eq(["ignored-mate"]));
         assert_eq!(s.dm_standing("mate"), DmStanding::Inbox);
-        assert_eq!(s.dm_standing("ignored-mate"), DmStanding::Ignored);
+        assert_eq!(s.dm_standing("spam-mate"), DmStanding::Spam);
         assert_eq!(s.dm_standing("bot"), DmStanding::Request);
-        assert_eq!(
-            s.dm_choice_lists(),
-            (vec!["mate".to_string()], vec!["ignored-mate".to_string()])
-        );
+        let kept = s.dm_choice_lists();
+        assert_eq!(kept.accepted, ["mate"]);
+        assert_eq!(kept.spam, ["spam-mate"]);
     }
 
     #[test]
@@ -4524,16 +4549,16 @@ mod tests {
         assert_eq!(s.dm_standing(peer), DmStanding::Request);
         assert!(s.dm_unread.is_empty());
         assert_eq!(s.dm_notify_tick, 0);
-        assert_eq!(s.dm_request_count(), 1);
+        assert_eq!(s.dm_count(DmStanding::Request), 1);
         assert!(s.dms_by_recency(DmStanding::Inbox).is_empty());
     }
 
     #[test]
-    fn an_ignored_contact_is_only_restorable_while_hidden() {
+    fn a_contact_marked_spam_is_in_spam_only_while_unknown() {
         let mut s = AppState::empty();
         let peer = "friend";
         dm_with(&mut s, peer, &[100]);
-        s.ignore_dm(peer);
+        s.mark_dm_spam(peer);
         let previous = s.contacts.clone();
         s.contacts = previous.clone().with(crate::nostr::nip02::Contact {
             pubkey: peer.into(),
@@ -4541,14 +4566,11 @@ mod tests {
             petname: None,
         });
         assert_eq!(s.dm_standing(peer), DmStanding::Inbox);
-        assert!(!s.has_hidden_requests());
-        assert_eq!(s.ignored_requests().next(), None);
 
         s.contacts = previous;
-        assert!(s.ignored_requests().eq([peer]));
+        assert_eq!(s.dm_standing(peer), DmStanding::Spam);
         s.set_mutes(crate::nostr::nip51::MuteList::default().with(peer));
-        assert!(s.has_hidden_requests());
-        assert_eq!(s.ignored_requests().next(), None);
+        assert_eq!(s.dm_standing(peer), DmStanding::Blocked);
     }
 
     #[test]
@@ -4577,32 +4599,34 @@ mod tests {
         let peer = "stranger";
         let cid = dm_with(&mut s, peer, &[100, 200]);
         s.choose_dm(peer, None);
-        s.choose_dm(peer, Some(crate::state::DmChoice::Ignored));
+        s.choose_dm(peer, Some(crate::state::DmChoice::Spam));
 
         s.accept_dm(peer);
         assert_eq!(s.dm_standing(peer), DmStanding::Inbox);
-        assert_ne!(s.dm_choice(peer), Some(crate::state::DmChoice::Ignored));
+        assert_eq!(s.dm_choice(peer), Some(crate::state::DmChoice::Accepted));
         assert_eq!(s.dms_by_recency(DmStanding::Inbox)[0].channel_id, cid);
         s.note_dm_arrival(cid, peer, 200);
         assert!(s.dm_unread.is_empty());
     }
 
     #[test]
-    fn an_ignored_request_leaves_the_list_and_the_count() {
+    fn a_request_goes_to_spam_and_back() {
         let mut s = AppState::empty();
         let peer = "stranger";
         let cid = dm_with(&mut s, peer, &[100]);
         s.choose_dm(peer, None);
         s.selected_channel = Some(cid);
 
-        s.ignore_dm(peer);
-        assert_eq!(s.dm_standing(peer), DmStanding::Ignored);
-        assert_eq!(s.dm_request_count(), 0);
+        s.mark_dm_spam(peer);
+        assert_eq!(s.dm_count(DmStanding::Spam), 1);
+        assert_eq!(s.dm_count(DmStanding::Request), 0);
         assert_eq!(s.selected_channel, None);
-        assert!(s.has_hidden_requests());
-        s.choose_dm(peer, None);
-        assert!(!s.has_hidden_requests());
-        assert_eq!(s.dm_request_count(), 1);
+        assert!(s.in_dm_spam(cid));
+        assert_eq!(s.dm_suspicion(peer), None);
+        s.choose_dm(peer, Some(DmChoice::NotSpam));
+        s.dm_strangers.hear(peer, "https://u.to/tjLkHG");
+        assert_eq!(s.dm_count(DmStanding::Request), 1);
+        assert!(!s.in_dm_spam(cid));
     }
 
     /// Blocking outranks every reason to let somebody in, contacts included.

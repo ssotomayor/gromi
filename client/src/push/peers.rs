@@ -201,7 +201,7 @@ mod tests {
         state.choose_dm(&key(2), Some(crate::state::DmChoice::Accepted));
         state.choose_dm(&me, Some(crate::state::DmChoice::Accepted));
         state.choose_dm("not a key", Some(crate::state::DmChoice::Accepted));
-        state.choose_dm(&key(7), Some(crate::state::DmChoice::Ignored));
+        state.choose_dm(&key(7), Some(crate::state::DmChoice::Spam));
         state.contacts = state.contacts.clone().with(crate::nostr::nip02::Contact {
             pubkey: key(3),
             relay: None,
@@ -239,13 +239,14 @@ mod tests {
         }
 
         // What a woken process decides from the files must be what the app decides.
-        let (accepted, ignored) = state.dm_choice_lists();
+        let choices = state.dm_choice_lists().choices();
         let blocked: Vec<String> = state.mutes.pubkeys().map(str::to_string).collect();
         for peer in (2..=8).map(key) {
             let cold = crate::dm_standing::standing(
                 blocked.contains(&peer),
-                crate::dm_standing::choice_in(&accepted, &ignored, &peer),
+                choices.get(&peer).copied(),
                 built.name(&peer).is_some(),
+                false,
             );
             assert_eq!(
                 cold == crate::state::DmStanding::Inbox,

@@ -1960,6 +1960,23 @@ fn dm_transition(
     action
 }
 
+/// Notes a stranger's words for `dm_spam`. A blocked key is heard once: the rest of
+/// its campaign is known by it, and its flood costs nothing more.
+fn hear_stranger(state: &mut Store<AppState>, peer: &str, author: &str, content: &str) {
+    use crate::state::DmStanding;
+    if author != peer {
+        return;
+    }
+    let standing = state.peek().dm_standing(peer);
+    if standing == DmStanding::Inbox
+        || (standing == DmStanding::Blocked && state.peek().dm_strangers.heard(peer))
+    {
+        return;
+    }
+    let text = crate::dm_transfer::Invitation::display_text(content);
+    state.write().dm_strangers.hear(peer, text);
+}
+
 fn apply_dm_edit(s: &mut AppState, cid: Id, mid: Id, edit: PendingDmEdit) {
     let edited_at = chrono::DateTime::from_timestamp(edit.created_at, 0);
     s.dm_edit_versions
@@ -2010,6 +2027,9 @@ fn apply_dm_change(
     };
     let cid = conversation_id(peer);
     let mid = message_id(target);
+    if !deletion {
+        hear_stranger(state, peer, &rumor.pubkey, &rumor.content);
+    }
     let mut s = state.write();
     if s.mutes.contains(peer) || s.dm_deleted_ids.contains(target) {
         return true;
@@ -2058,6 +2078,8 @@ fn insert_message_with_settings(
     source: Source,
     live: bool,
 ) {
+    // Before the mute and the delete mark: what they hide still tells a campaign.
+    hear_stranger(state, &msg.peer, &msg.author, &msg.content);
     if state.peek().mutes.contains(&msg.peer) {
         return;
     }
@@ -2629,9 +2651,44 @@ mod tests {
                 false,
             );
             let s = state.read();
-            assert_eq!(s.dm_request_count(), 1);
+            assert_eq!(s.dm_count(crate::state::DmStanding::Request), 1);
             assert_eq!(s.dm_unread(conversation_id(&peer)), 0);
             assert_eq!(s.dm_notify_tick, 0);
+        });
+    }
+
+    #[test]
+    fn a_campaign_lands_in_spam_by_message_by_edit_and_through_a_block() {
+        use crate::state::DmStanding::{Request, Spam};
+        const BAIT: &str = "I usually never write first. But you seem kind, see my photos here";
+        in_scope(|| {
+            let me = key('a');
+            let mut state = Signal::new(AppState::empty());
+            state.write().mutes = nip51::MuteList::default().with(&key('b'));
+            let say = |state: &mut Signal<AppState>, id: &str, peer: &str, text: &str| {
+                let msg = nip17::ChatMessage {
+                    content: text.into(),
+                    ..chat(id, peer, peer, 200)
+                };
+                insert_message(&msg, &me, state, Source::Relay, false);
+            };
+            say(&mut state, "1", &key('b'), BAIT);
+            say(&mut state, "2", &key('c'), BAIT);
+            say(&mut state, "3", &key('d'), "Check it https://u.to/tjLkHG");
+            let hello = "4".repeat(64);
+            say(&mut state, &hello, &key('e'), "hello");
+            let s = state.read();
+            assert_eq!(s.dm_standing(&key('c')), Spam);
+            assert_eq!(s.dm_standing(&key('d')), Spam);
+            assert_eq!(s.dm_standing(&key('e')), Request);
+            assert_eq!(s.dms.len(), 3, "the blocked key opened a conversation");
+            assert_eq!(s.dm_unread_total(), 0);
+            drop(s);
+            let edit =
+                nip17::chat_edit_rumor(&key('e'), &me, &hello, "https://u.to/tjLkHG", &[], 300);
+            let mut settings = Signal::new(crate::settings::ClientSettings::default());
+            assert!(apply_dm_change(&edit, &me, &mut state, &mut settings));
+            assert_eq!(state.read().dm_standing(&key('e')), Spam);
         });
     }
 

@@ -177,7 +177,7 @@ pub fn merge(
     };
     if matches!(
         state.dm_standing(&peer),
-        DmStanding::Blocked | DmStanding::Ignored
+        DmStanding::Blocked | DmStanding::Spam
     ) {
         return;
     }

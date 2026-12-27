@@ -365,7 +365,7 @@ pub(super) fn SocialPanel(
         .as_ref()
         .map(|u| u.pubkey.clone())
         .unwrap_or_default();
-    let requests = snapshot.dm_request_count();
+    let requests = snapshot.dm_count(crate::state::DmStanding::Request);
     let rows: Vec<Row> = snapshot
         .dms_by_recency(crate::state::DmStanding::Inbox)
         .into_iter()
@@ -501,6 +501,8 @@ pub(super) fn SocialPanel(
         div { class: "flex-1 overflow-y-auto px-2.5 pb-4 space-y-0.5 min-h-0",
             if tab() == Tab::Requests {
                 super::dm_requests::RequestList { on_open }
+                super::dm_requests::SpamFolder { on_open }
+                super::dm_requests::BlockedFolder {}
             } else if tab() == Tab::Friends {
                 if contacts.is_empty() {
                     div { class: "px-2.5 py-3 text-[12.5px] text-[var(--text-dim)] leading-relaxed",

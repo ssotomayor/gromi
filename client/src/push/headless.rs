@@ -201,8 +201,10 @@ fn decide_dm(
     // the contacts and guild-mates the app last saw.
     let standing = crate::dm_standing::standing(
         settings.dm_blocked.iter().any(|key| key == peer),
-        crate::dm_standing::choice_in(&settings.dm_accepted, &settings.dm_ignored, peer),
+        settings.dm_choice_lists().choices().get(peer).copied(),
         peers.name(peer).is_some(),
+        // Suspected or not, a stranger is quiet.
+        false,
     );
     if standing != crate::dm_standing::DmStanding::Inbox
         || settings

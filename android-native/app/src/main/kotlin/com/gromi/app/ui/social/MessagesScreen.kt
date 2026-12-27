@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.Role
@@ -184,7 +185,9 @@ private fun MessagesList(
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var view by rememberSaveable { mutableStateOf(ListView.Chats) }
     var showRequests by rememberSaveable { mutableStateOf(false) }
+    var showSpam by rememberSaveable { mutableStateOf(false) }
     val requests by core.dmRequests.collectAsStateWithLifecycle()
+    val spam by core.dmSpamCount.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
         ScreenTitle(t("Messages")) {
             IconAction(DxIcons.UserPlus, t("Add friend"), onAddFriend, tint = colors.accentStrong)
@@ -224,8 +227,12 @@ private fun MessagesList(
                 error?.let { Text(i18n.message(it), color = colors.danger, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp)) }
             }
             if (requests > 0 || showRequests) {
-                RequestsRow(requests, showRequests) { showRequests = !showRequests }
+                FolderRow(t("Requests"), DxIcons.UserPlus, requests, showRequests) { showRequests = !showRequests }
                 if (showRequests) Column { RequestList(core, onOpen) }
+            }
+            if (spam > 0) {
+                FolderRow(t("Spam"), DxIcons.Alert, spam, showSpam, quiet = true) { showSpam = !showSpam }
+                if (showSpam) Column { SpamList(core, onOpen) }
             }
             SegmentedControl(
                 listOf(ListView.Chats to t("Chats"), ListView.Friends to t("Friends")),
@@ -248,23 +255,24 @@ private fun MessagesList(
 }
 
 @Composable
-private fun RequestsRow(count: Int, open: Boolean, onClick: () -> Unit) {
+private fun FolderRow(label: String, icon: ImageVector, count: Int, open: Boolean, quiet: Boolean = false, onClick: () -> Unit) {
     val colors = Gromi.colors
+    val tint = if (quiet) colors.textDim else colors.accent
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .clip(FieldShape)
-            .background(colorMix(colors.accent, 0.08f, Color.Transparent, 0f))
-            .border(1.dp, colorMix(colors.accent, 0.3f, Color.Transparent, 0f), FieldShape)
+            .background(colorMix(tint, 0.08f, Color.Transparent, 0f))
+            .border(1.dp, colorMix(tint, 0.3f, Color.Transparent, 0f), FieldShape)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(DxIcons.UserPlus, contentDescription = null, tint = colors.accentStrong, modifier = Modifier.size(21.dp))
-        Text(t("Requests"), color = colors.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-        if (count > 0) CountBadge(count)
+        Icon(icon, contentDescription = null, tint = if (quiet) colors.textDim else colors.accentStrong, modifier = Modifier.size(21.dp))
+        Text(label, color = colors.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        if (quiet) Text(count.toString(), color = colors.textDim, fontFamily = MonoFamily, fontSize = 12.sp) else if (count > 0) CountBadge(count)
         Icon(if (open) DxIcons.ChevronDown else DxIcons.ChevronRight, contentDescription = null, tint = colors.textDim, modifier = Modifier.size(20.dp))
     }
 }

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 pub enum DmStanding {
     Inbox,
     Request,
-    Ignored,
+    Spam,
     Blocked,
 }
 
@@ -17,55 +17,61 @@ pub enum DmStanding {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DmChoice {
     Accepted,
-    Ignored,
+    Spam,
+    /// Still a request, whatever `dm_spam` makes of it.
+    NotSpam,
 }
 
-/// `known` is a contact or a guild-mate: either outranks an ignore.
-pub fn standing(blocked: bool, choice: Option<DmChoice>, known: bool) -> DmStanding {
+/// `known` is a contact or a guild-mate: either outranks Spam, chosen or suspected.
+pub fn standing(blocked: bool, choice: Option<DmChoice>, known: bool, suspect: bool) -> DmStanding {
     if blocked {
         DmStanding::Blocked
     } else if known || choice == Some(DmChoice::Accepted) {
         DmStanding::Inbox
-    } else if choice == Some(DmChoice::Ignored) {
-        DmStanding::Ignored
+    } else if choice == Some(DmChoice::Spam) || (choice.is_none() && suspect) {
+        DmStanding::Spam
     } else {
         DmStanding::Request
     }
 }
 
-/// `settings.json` keeps two lists. A key in both was written by older builds,
-/// where the accept won.
-pub fn choice_in(accepted: &[String], ignored: &[String], peer: &str) -> Option<DmChoice> {
-    if accepted.iter().any(|key| key == peer) {
-        Some(DmChoice::Accepted)
-    } else if ignored.iter().any(|key| key == peer) {
-        Some(DmChoice::Ignored)
-    } else {
-        None
+/// The sorted lists `settings.json` holds. A key in several was written by
+/// older builds, where the accept won.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChoiceLists {
+    pub accepted: Vec<String>,
+    pub spam: Vec<String>,
+    pub not_spam: Vec<String>,
+}
+
+impl ChoiceLists {
+    pub fn choices(&self) -> HashMap<String, DmChoice> {
+        let all = |keys: &[String], choice| -> Vec<_> {
+            keys.iter().map(|key| (key.clone(), choice)).collect()
+        };
+        all(&self.not_spam, DmChoice::NotSpam)
+            .into_iter()
+            .chain(all(&self.spam, DmChoice::Spam))
+            .chain(all(&self.accepted, DmChoice::Accepted))
+            .collect()
     }
-}
 
-pub fn choices_from(accepted: &[String], ignored: &[String]) -> HashMap<String, DmChoice> {
-    ignored
-        .iter()
-        .map(|key| (key.clone(), DmChoice::Ignored))
-        .chain(accepted.iter().map(|key| (key.clone(), DmChoice::Accepted)))
-        .collect()
-}
-
-/// The two sorted lists `settings.json` holds.
-pub fn lists_of(choices: &HashMap<String, DmChoice>) -> (Vec<String>, Vec<String>) {
-    let mut accepted = Vec::new();
-    let mut ignored = Vec::new();
-    for (key, choice) in choices {
-        match choice {
-            DmChoice::Accepted => accepted.push(key.clone()),
-            DmChoice::Ignored => ignored.push(key.clone()),
+    pub fn of(choices: &HashMap<String, DmChoice>) -> Self {
+        let all = |wanted| {
+            let mut keys: Vec<String> = choices
+                .iter()
+                .filter(|(_, choice)| **choice == wanted)
+                .map(|(key, _)| key.clone())
+                .collect();
+            keys.sort();
+            keys
+        };
+        Self {
+            accepted: all(DmChoice::Accepted),
+            spam: all(DmChoice::Spam),
+            not_spam: all(DmChoice::NotSpam),
         }
     }
-    accepted.sort();
-    ignored.sort();
-    (accepted, ignored)
 }
 
 #[cfg(test)]
@@ -74,45 +80,46 @@ mod tests {
 
     #[test]
     fn every_standing() {
-        use DmChoice::Accepted;
+        use DmChoice::{Accepted, NotSpam};
         use DmStanding::*;
         let table = [
-            (true, Some(Accepted), true, Blocked),
-            (true, None, false, Blocked),
-            (false, Some(Accepted), false, Inbox),
-            (false, None, true, Inbox),
-            (false, Some(DmChoice::Ignored), true, Inbox),
-            (false, Some(DmChoice::Ignored), false, Ignored),
-            (false, None, false, Request),
+            (true, Some(Accepted), true, false, Blocked),
+            (true, None, false, true, Blocked),
+            (false, Some(Accepted), false, true, Inbox),
+            (false, None, true, true, Inbox),
+            (false, Some(DmChoice::Spam), true, false, Inbox),
+            (false, Some(DmChoice::Spam), false, false, Spam),
+            (false, None, false, true, Spam),
+            (false, Some(NotSpam), false, true, Request),
+            (false, None, false, false, Request),
         ];
-        for (blocked, choice, known, expected) in table {
+        for (blocked, choice, known, suspect, expected) in table {
             assert_eq!(
-                standing(blocked, choice, known),
+                standing(blocked, choice, known, suspect),
                 expected,
-                "{blocked} {choice:?} {known}"
+                "{blocked} {choice:?} {known} {suspect}"
             );
         }
     }
 
     #[test]
-    fn old_settings_with_a_key_in_both_lists_load_as_accepted() {
-        let accepted = vec!["a".to_string(), "both".to_string()];
-        let ignored = vec!["i".to_string(), "both".to_string()];
-        let choices = choices_from(&accepted, &ignored);
-        for key in ["a", "both", "i", "none"] {
-            assert_eq!(
-                choices.get(key).copied(),
-                choice_in(&accepted, &ignored, key),
-                "{key}"
-            );
+    fn the_lists_round_trip_and_an_accept_outranks_the_others() {
+        let keys =
+            |names: &[&str]| -> Vec<String> { names.iter().map(|n| n.to_string()).collect() };
+        let choices = ChoiceLists {
+            accepted: keys(&["a", "both"]),
+            spam: keys(&["both", "s"]),
+            not_spam: keys(&["n"]),
         }
+        .choices();
         assert_eq!(choices["both"], DmChoice::Accepted);
         assert_eq!(
-            lists_of(&choices),
-            (
-                vec!["a".to_string(), "both".to_string()],
-                vec!["i".to_string()]
-            )
+            ChoiceLists::of(&choices),
+            ChoiceLists {
+                accepted: keys(&["a", "both"]),
+                spam: keys(&["s"]),
+                not_spam: keys(&["n"]),
+            }
         );
     }
 }

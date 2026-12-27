@@ -40,6 +40,8 @@ data class ChatWindow(
     val stickers: Boolean,
     /** A DM's other person, whom the header's call button rings. */
     val dmPeer: String? = null,
+    /** A DM in Spam: its notice shows and no link opens. */
+    val dmSpam: Boolean = false,
     /** `!is_dm && server_polls`: the attach menu's Poll item. */
     val polls: Boolean = false,
     /** A DM while its relays replay: the thin bar over the messages shows. */

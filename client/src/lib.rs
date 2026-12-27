@@ -73,6 +73,7 @@ mod dm_alerts;
 mod dm_image_view;
 #[cfg(any(target_os = "android", target_os = "windows", test))]
 mod dm_notifications;
+mod dm_spam;
 mod dm_standing;
 pub mod dm_transfer;
 mod drive;

@@ -13,7 +13,7 @@ pub(crate) fn initial_state(saved: &ClientSettings) -> AppState {
     s.dm_read_at = saved.dm_read_at.iter().cloned().collect();
     s.channel_read_at = saved.channel_read_at.clone();
     s.dm_clock_offset = saved.dm_clock_offset.iter().cloned().collect();
-    for (peer, choice) in crate::dm_standing::choices_from(&saved.dm_accepted, &saved.dm_ignored) {
+    for (peer, choice) in saved.dm_choice_lists().choices() {
         s.choose_dm(&peer, Some(choice));
     }
     s.dm_deleted_ids = saved.dm_deleted_ids.iter().cloned().collect();
@@ -113,34 +113,24 @@ pub(crate) fn has_guild_mates_to_accept(state: &AppState) -> bool {
     state.guild_mates_to_accept().next().is_some()
 }
 
-pub(crate) type Standing = (Vec<String>, Vec<String>, Vec<String>);
+pub(crate) type Standing = (crate::dm_standing::ChoiceLists, Vec<String>);
 
 pub(crate) fn dm_standing(s: &AppState) -> Standing {
-    let sorted = |it: &mut dyn Iterator<Item = String>| {
-        let mut v: Vec<String> = it.collect();
-        v.sort();
-        v
-    };
-    let (accepted, ignored) = s.dm_choice_lists();
-    (
-        accepted,
-        ignored,
-        sorted(&mut s.mutes.pubkeys().map(str::to_string)),
-    )
+    let mut blocked: Vec<String> = s.mutes.pubkeys().map(str::to_string).collect();
+    blocked.sort();
+    (s.dm_choice_lists(), blocked)
 }
 
-pub(crate) fn save_dm_standing(
-    (accepted, ignored, blocked): Standing,
-    mut settings: Store<ClientSettings>,
-) {
+pub(crate) fn save_dm_standing((choices, blocked): Standing, mut settings: Store<ClientSettings>) {
     let saved = settings.peek();
-    if saved.dm_accepted == accepted && saved.dm_ignored == ignored && saved.dm_blocked == blocked {
+    if saved.dm_choice_lists() == choices && saved.dm_blocked == blocked {
         return;
     }
     let mut next = saved.clone();
     drop(saved);
-    next.dm_accepted = accepted;
-    next.dm_ignored = ignored;
+    next.dm_accepted = choices.accepted;
+    next.dm_spam = choices.spam;
+    next.dm_not_spam = choices.not_spam;
     next.dm_blocked = blocked;
     settings.set(next.clone());
     crate::settings::save(&next);
@@ -237,22 +227,28 @@ mod tests {
     use super::*;
     use crate::protocol::Id;
 
-    /// What Accept, Ignore and Block leave in the settings file must hold
+    /// What Accept, Spam and Block leave in the settings file must hold
     /// before the relays replay, or the next launch reshuffles the lists.
     #[test]
     fn request_decisions_survive_a_restart() {
         let saved = ClientSettings {
             dm_accepted: vec!["accepted".into()],
-            dm_ignored: vec!["ignored".into()],
+            dm_spam: vec!["spam".into()],
+            dm_not_spam: vec!["cleared".into()],
             dm_blocked: vec!["blocked".into()],
             ..Default::default()
         };
-        let state = initial_state(&saved);
+        let mut state = initial_state(&saved);
+        for peer in ["accepted", "cleared", "anyone"] {
+            state.dm_strangers.hear(peer, "https://u.to/tjLkHG");
+        }
         use crate::state::DmStanding::*;
         assert_eq!(state.dm_standing("accepted"), Inbox);
-        assert_eq!(state.dm_standing("ignored"), Ignored);
+        assert_eq!(state.dm_standing("spam"), Spam);
+        assert_eq!(state.dm_standing("cleared"), Request);
         assert_eq!(state.dm_standing("blocked"), Blocked);
-        assert_eq!(state.dm_standing("anyone"), Request);
+        assert_eq!(state.dm_standing("anyone"), Spam);
+        assert_eq!(state.dm_standing("nobody"), Request);
     }
 
     #[test]

@@ -4,6 +4,22 @@ use super::markup_parse::web;
 pub use super::markup_parse::{Node, plain};
 use crate::protocol::Id;
 
+/// Provided by the chat: true while its conversation is in Spam.
+#[derive(Clone, Copy)]
+pub struct LinksOff(pub Memo<bool>);
+
+fn use_links_off() -> bool {
+    use_hook(try_consume_context::<LinksOff>).is_some_and(|off| off.0())
+}
+
+/// A link of a conversation in Spam: readable, and nothing to press.
+#[component]
+fn DeadLink(children: Element) -> Element {
+    rsx! {
+        span { class: "dxf-link-off", title: crate::i18n::text("Links do not open in Spam.", &[]), {children} }
+    }
+}
+
 #[component]
 pub fn Markup(
     content: String,
@@ -32,6 +48,7 @@ fn Nodes(
     extra: Vec<(String, String)>,
     mentions: Vec<String>,
 ) -> Element {
+    let links_off = use_links_off();
     rsx! {
         for node in nodes {
             match node {
@@ -42,6 +59,7 @@ fn Nodes(
                 Node::Strike(c) => rsx! { s { Nodes { nodes: c, guild_id, extra: extra.clone(), mentions: mentions.clone() } } },
                 Node::Spoiler(c) => rsx! { Spoiler { Nodes { nodes: c, guild_id, extra: extra.clone(), mentions: mentions.clone() } } },
                 Node::Code(text) => rsx! { code { "{text}" } },
+                Node::Link(Some(_), c) if links_off => rsx! { DeadLink { Nodes { nodes: c, guild_id, extra: extra.clone(), mentions: mentions.clone() } } },
                 Node::Link(Some(href), c) => rsx! {
                     span {
                         class: "text-[var(--accent-strong)] underline cursor-pointer hover:text-[var(--accent-strong)]",
@@ -135,6 +153,7 @@ fn PlainRun(
     extra: Vec<(String, String)>,
     mentions: Vec<String>,
 ) -> Element {
+    let links_off = use_links_off();
     let lines: Vec<&str> = text.split('\n').collect();
     let last = lines.len().saturating_sub(1);
     rsx! {
@@ -149,7 +168,9 @@ fn PlainRun(
                         {
                             let w = word.to_string();
                             let trailing = if wi < lastw { " " } else { "" };
-                            if web(&w).is_some() {
+                            if links_off && web(&w).is_some() {
+                                rsx! { span { DeadLink { "{w}" } "{trailing}" } }
+                            } else if web(&w).is_some() {
                                 let href = w.clone();
                                 rsx! {
                                     span {
@@ -213,6 +234,32 @@ mod tests {
         );
         assert_eq!(words("@John Doer", &names), ["@John", "Doer"]);
         assert_eq!(words("a  b ", &names), ["a", "", "b", ""]);
+    }
+
+    #[test]
+    fn a_link_in_spam_has_nothing_to_press() {
+        fn presses(off: bool, markdown: bool) -> usize {
+            let mut dom = VirtualDom::new_with_props(
+                |(off, markdown): (bool, bool)| {
+                    use_context_provider(|| LinksOff(Memo::new(move || off)));
+                    let content = "go https://u.to/a or [this](https://u.to/b)".to_string();
+                    rsx! { Markup { content, markdown, guild_id: None, extra: Vec::new(), mentions: Vec::new() } }
+                },
+                (off, markdown),
+            );
+            let listens = |edit: &dioxus::core::Mutation| {
+                matches!(edit, dioxus::core::Mutation::NewEventListener { .. })
+            };
+            dom.rebuild_to_vec()
+                .edits
+                .iter()
+                .filter(|e| listens(e))
+                .count()
+        }
+        for markdown in [false, true] {
+            assert!(presses(false, markdown) > 0, "markdown: {markdown}");
+            assert_eq!(presses(true, markdown), 0, "markdown: {markdown}");
+        }
     }
 
     #[test]

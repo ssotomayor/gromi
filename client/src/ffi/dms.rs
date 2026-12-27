@@ -32,7 +32,20 @@ impl Core {
     }
 
     pub async fn dm_request_count(&self) -> Answer<u32> {
-        self.read(0, |s, _| s.dm_request_count() as u32).await
+        self.read(0, |s, _| s.dm_count(Standing::Request) as u32)
+            .await
+    }
+
+    /// Requests the person marked, or `dm_spam` caught.
+    pub async fn dm_spam(&self) -> Answer<Vec<DmRow>> {
+        self.read(Vec::new(), |s, _| {
+            project::dms(s, Standing::Spam, chrono::Utc::now().timestamp())
+        })
+        .await
+    }
+
+    pub async fn dm_spam_count(&self) -> Answer<u32> {
+        self.read(0, |s, _| s.dm_count(Standing::Spam) as u32).await
     }
 
     /// Opens a conversation already in the list, and reads it.
@@ -74,9 +87,28 @@ impl Core {
         .await
     }
 
-    pub async fn ignore_dm_request(&self, pubkey: String) -> Answer<()> {
+    pub async fn mark_dm_spam(&self, pubkey: String) -> Answer<()> {
         self.run(move |inner| async move {
-            inner.state()?.write().ignore_dm(&pubkey);
+            inner.state()?.write().mark_dm_spam(&pubkey);
+            Ok(())
+        })
+        .await
+    }
+
+    /// Back to the requests, for good.
+    pub async fn mark_dm_not_spam(&self, pubkey: String) -> Answer<()> {
+        self.run(move |inner| async move {
+            let choice = Some(crate::dm_standing::DmChoice::NotSpam);
+            inner.state()?.write().choose_dm(&pubkey, choice);
+            Ok(())
+        })
+        .await
+    }
+
+    /// `forget_dm` for everything in Spam.
+    pub async fn forget_dm_spam(&self) -> Answer<()> {
+        self.run(move |inner| async move {
+            crate::state::forget_dm_spam(inner.state()?, inner.settings()?);
             Ok(())
         })
         .await

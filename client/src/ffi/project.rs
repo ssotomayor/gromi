@@ -520,6 +520,8 @@ pub struct ChatWindow {
     pub is_dm: bool,
     /// A DM's other person, whom the header's call button rings.
     pub dm_peer: Option<String>,
+    /// A DM in Spam: its notice shows and no link opens.
+    pub dm_spam: bool,
     pub loading: bool,
     /// A DM while its relays replay: messages may still arrive above or below.
     pub syncing: bool,
@@ -690,7 +692,7 @@ pub(crate) fn markdown(text: &str) -> Markdown {
 pub enum DmStanding {
     Inbox,
     Request,
-    Ignored,
+    Spam,
     Blocked,
 }
 
@@ -1264,7 +1266,7 @@ fn standing(st: crate::dm_standing::DmStanding) -> DmStanding {
     match st {
         crate::dm_standing::DmStanding::Inbox => DmStanding::Inbox,
         crate::dm_standing::DmStanding::Request => DmStanding::Request,
-        crate::dm_standing::DmStanding::Ignored => DmStanding::Ignored,
+        crate::dm_standing::DmStanding::Spam => DmStanding::Spam,
         crate::dm_standing::DmStanding::Blocked => DmStanding::Blocked,
     }
 }
@@ -1785,6 +1787,7 @@ pub(crate) fn chat_window(
         topic: channel.and_then(|c| c.topic.clone()),
         is_dm: dm.is_some(),
         dm_peer: dm.map(|d| d.other_pubkey.clone()),
+        dm_spam: s.in_dm_spam(channel_id),
         loading: crate::chat_view::history_loading(s, channel_id, dm.is_some(), false),
         syncing: dm.is_some() && s.dm_syncing,
         avatars: row_avatars(s, channel_id, &rows),

@@ -246,6 +246,10 @@ class FakeCore private constructor(
     override val dmRequestList: StateFlow<List<DmRow>> = requestFlow.asStateFlow()
     private val requestCount = MutableStateFlow(requestFlow.value.size)
     override val dmRequests: StateFlow<Int> = requestCount.asStateFlow()
+    private val spamFlow = MutableStateFlow<List<DmRow>>(emptyList())
+    override val dmSpamList: StateFlow<List<DmRow>> = spamFlow.asStateFlow()
+    private val spamCount = MutableStateFlow(0)
+    override val dmSpamCount: StateFlow<Int> = spamCount.asStateFlow()
     override val contacts: StateFlow<List<Contact>> = MutableStateFlow(
         listOf(PEOPLE[0], PEOPLE[2], PEOPLE[5]).map { Contact(it.pubkey, it.name, FakeMedia.avatarOf(it.pubkey)) },
     ).asStateFlow()
@@ -794,7 +798,7 @@ class FakeCore private constructor(
 
     private fun showDm(channelId: String?) {
         val inbox = workspace.dms.value.firstOrNull { it.channelId == channelId }
-        val row = inbox ?: requestFlow.value.firstOrNull { it.channelId == channelId }
+        val row = inbox ?: (requestFlow.value + spamFlow.value).firstOrNull { it.channelId == channelId }
         if (row == null) {
             fakeChat.close()
             return
@@ -832,10 +836,29 @@ class FakeCore private constructor(
         railFlow.update { it.copy(dmUnread = unreadDms()) }
     }
 
-    override fun ignoreDm(pubkey: String) = dropRequest(pubkey)
+    override fun markDmSpam(pubkey: String) {
+        val row = requestFlow.value.firstOrNull { it.peerPubkey == pubkey } ?: return
+        dropRequest(pubkey)
+        setSpam(spamFlow.value + row)
+    }
+
+    override fun markDmNotSpam(pubkey: String) {
+        val row = spamFlow.value.firstOrNull { it.peerPubkey == pubkey } ?: return
+        setSpam(spamFlow.value - row)
+        requestFlow.update { it + row }
+        requestCount.value = requestFlow.value.size
+    }
+
+    override fun forgetDmSpam() = setSpam(emptyList())
+
+    private fun setSpam(rows: List<DmRow>) {
+        spamFlow.value = rows
+        spamCount.value = rows.size
+    }
 
     override fun blockDm(pubkey: String) {
         dropRequest(pubkey)
+        setSpam(spamFlow.value.filterNot { it.peerPubkey == pubkey })
         forgetDm(pubkey)
     }
 

@@ -299,9 +299,9 @@ mod tests {
     }
 
     #[test]
-    fn ignored_or_blocked_peers_do_not_notify() {
+    fn spam_or_blocked_peers_do_not_notify() {
         let mut state = AppState::empty();
-        state.choose_dm("peer", Some(crate::state::DmChoice::Ignored));
+        state.choose_dm("peer", Some(crate::state::DmChoice::Spam));
         assert!(notice(&state, &message(), "self", true, || true).is_none());
         state.choose_dm("peer", None);
         state.choose_dm("peer", Some(crate::state::DmChoice::Accepted));

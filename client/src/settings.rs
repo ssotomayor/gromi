@@ -100,8 +100,10 @@ pub struct ClientSettings {
 
     #[serde(default)]
     pub dm_accepted: Vec<String>,
+    #[serde(default, alias = "dm_ignored")]
+    pub dm_spam: Vec<String>,
     #[serde(default)]
-    pub dm_ignored: Vec<String>,
+    pub dm_not_spam: Vec<String>,
     /// The `p` entries of our kind 10000, so a blocked key stays out while the
     /// relays replay; the relay copy replaces it once it arrives.
     #[serde(default)]
@@ -478,7 +480,8 @@ impl Default for ClientSettings {
             dm_cleared_at: Vec::new(),
             dm_clock_offset: Vec::new(),
             dm_accepted: Vec::new(),
-            dm_ignored: Vec::new(),
+            dm_spam: Vec::new(),
+            dm_not_spam: Vec::new(),
             dm_blocked: Vec::new(),
             dm_deleted_ids: Vec::new(),
             saved_emoji: Vec::new(),
@@ -606,6 +609,14 @@ impl ClientSettings {
 
     /// Clearing twice must keep the later mark, or the second delete would
     /// bring back everything the first one hid.
+    pub fn dm_choice_lists(&self) -> crate::dm_standing::ChoiceLists {
+        crate::dm_standing::ChoiceLists {
+            accepted: self.dm_accepted.clone(),
+            spam: self.dm_spam.clone(),
+            not_spam: self.dm_not_spam.clone(),
+        }
+    }
+
     pub fn clear_dm(&mut self, peer: &str, at: i64) {
         match self.dm_cleared_at.iter_mut().find(|(p, _)| p == peer) {
             Some(entry) => entry.1 = entry.1.max(at),

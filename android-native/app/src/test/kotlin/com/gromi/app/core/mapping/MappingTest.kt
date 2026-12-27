@@ -169,7 +169,7 @@ class MappingTest {
     @Test
     fun aDmWindowNamesThePeerItsCallButtonRings() {
         val window = FfiChatWindow(
-            channelId = "c1", name = "Ben", topic = null, isDm = true, dmPeer = "cd".repeat(32), loading = false,
+            channelId = "c1", name = "Ben", topic = null, isDm = true, dmPeer = "cd".repeat(32), dmSpam = false, loading = false,
             syncing = true, avatars = emptyMap(), rows = listOf(row()), hasOlder = false, loadingOlder = true, firstUnreadId = "m1", unread = true,
             typing = listOf("Ben"), canSend = true, quickReactions = listOf("👍"), customEmoji = emptyList(),
             gifs = true, stickers = false, polls = true,

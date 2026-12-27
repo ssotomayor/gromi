@@ -14,6 +14,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,13 +31,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gromi.app.core.Core
+import com.gromi.app.i18n.StringKey
 import com.gromi.app.i18n.t
 import com.gromi.app.model.DmRow
 import com.gromi.app.theme.Gromi
+import com.gromi.app.theme.colorMix
 import com.gromi.app.ui.components.Avatar
 import com.gromi.app.ui.components.ButtonTone
 import com.gromi.app.ui.components.ToneButton
 import com.gromi.app.ui.components.TouchTarget
+
+private val BLOCK_TIP = StringKey("Mute this key in your public Nostr mute list. Its messages are dropped.")
 
 /**
  * `RequestList`: conversations from keys I share nothing with (#311). Opening one marks it read
@@ -64,15 +71,80 @@ fun RequestList(core: Core, onOpen: () -> Unit) {
                     onOpen()
                 },
                 onAccept = { core.acceptDm(row.peerPubkey) },
-                onIgnore = { core.ignoreDm(row.peerPubkey) },
+                onSpam = { core.markDmSpam(row.peerPubkey) },
                 onBlock = { core.blockDm(row.peerPubkey) },
             )
         }
     }
 }
 
+/** `SpamFolder`: nothing here notifies, and no link opens. */
 @Composable
-private fun RequestRow(row: DmRow, active: Boolean, onOpen: () -> Unit, onAccept: () -> Unit, onIgnore: () -> Unit, onBlock: () -> Unit) {
+fun SpamList(core: Core, onOpen: () -> Unit) {
+    val spam by core.dmSpamList.collectAsStateWithLifecycle()
+    val selection by core.selection.collectAsStateWithLifecycle()
+    var asking by remember { mutableStateOf(false) }
+    Text(
+        t("Strangers whose link hides where it goes, or who sent you the same text as others. They never notify you, and links here do not open."),
+        color = Gromi.colors.textDim,
+        fontSize = 13.sp,
+        lineHeight = 20.sp,
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+    )
+    if (spam.isNotEmpty()) {
+        ToneButton(
+            if (asking) t("Delete all {0}?", spam.size.toString()) else t("Delete all spam"),
+            {
+                if (asking) core.forgetDmSpam()
+                asking = !asking
+            },
+            Modifier.padding(horizontal = 10.dp),
+            tone = if (asking) ButtonTone.Danger else ButtonTone.Outline,
+        )
+    }
+    for (row in byRecency(spam)) {
+        key(row.channelId) {
+            StrangerRow(
+                row,
+                active = selection.channelId == row.channelId,
+                onOpen = {
+                    core.openDm(row.channelId)
+                    onOpen()
+                },
+            ) {
+                Action(t("Not spam"), t("Move this conversation back to your requests."), ButtonTone.Outline) { core.markDmNotSpam(row.peerPubkey) }
+                Action(t("Block"), t(BLOCK_TIP), ButtonTone.Danger) { core.blockDm(row.peerPubkey) }
+            }
+        }
+    }
+}
+
+/** The part of `StrangerBar` a phone needs over an open conversation in Spam. */
+@Composable
+fun SpamNotice(core: Core, peer: String) {
+    Column(
+        Modifier.fillMaxWidth().background(colorMix(Gromi.colors.danger, 0.1f, Color.Transparent, 0f)).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(t("This conversation is in Spam, so its links do not open."), color = Gromi.colors.text, fontSize = 13.sp, lineHeight = 18.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Action(t("Not spam"), t("Move this conversation back to your requests."), ButtonTone.Outline) { core.markDmNotSpam(peer) }
+            Action(t("Block"), t(BLOCK_TIP), ButtonTone.Danger) { core.blockDm(peer) }
+        }
+    }
+}
+
+@Composable
+private fun RequestRow(row: DmRow, active: Boolean, onOpen: () -> Unit, onAccept: () -> Unit, onSpam: () -> Unit, onBlock: () -> Unit) {
+    StrangerRow(row, active, onOpen) {
+        Action(t("Accept"), t("Move this conversation to your messages."), ButtonTone.Soft, onAccept)
+        Action(t("Spam"), t("Move this conversation to Spam on this machine. Nobody is told."), ButtonTone.Outline, onSpam)
+        Action(t("Block"), t(BLOCK_TIP), ButtonTone.Danger, onBlock)
+    }
+}
+
+@Composable
+private fun StrangerRow(row: DmRow, active: Boolean, onOpen: () -> Unit, actions: @Composable RowScope.() -> Unit) {
     val colors = Gromi.colors
     Column(
         Modifier
@@ -93,15 +165,11 @@ private fun RequestRow(row: DmRow, active: Boolean, onOpen: () -> Unit, onAccept
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(row.name, color = colors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 row.last?.let {
-                    Text(it.content, color = colors.textMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                    Text(it.content, color = colors.textMuted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                 }
             }
         }
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Action(t("Accept"), t("Move this conversation to your messages."), ButtonTone.Soft, onAccept)
-            Action(t("Ignore"), t("Hide this request on this machine."), ButtonTone.Outline, onIgnore)
-            Action(t("Block"), t("Mute this key in your public Nostr mute list. Its messages are dropped."), ButtonTone.Danger, onBlock)
-        }
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), content = actions)
     }
 }
 

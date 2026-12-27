@@ -317,7 +317,18 @@ fn requests_the_pane_pictures_and_the_call_panel_go_through_the_exported_core() 
     assert_eq!((last.content.as_str(), last.mine), ("hi from ben", false));
 
     front.call(front.core.accept_dm_request(ben.pubkey.clone()));
-    front.call(front.core.ignore_dm_request(cy.pubkey.clone()));
+    front.call(front.core.mark_dm_spam(cy.pubkey.clone()));
+    let spam = front.call(front.core.dm_spam());
+    assert_eq!(spam.len(), 1);
+    assert_eq!(
+        (spam[0].peer_pubkey.as_str(), spam[0].standing),
+        (cy.pubkey.as_str(), DmStanding::Spam)
+    );
+    front.call(front.core.mark_dm_not_spam(cy.pubkey.clone()));
+    assert_eq!(front.call(front.core.dm_spam_count()), 0);
+    front.call(front.core.mark_dm_spam(cy.pubkey.clone()));
+    front.call(front.core.forget_dm_spam());
+    assert_eq!(front.call(front.core.dm_spam_count()), 0);
     front.call(front.core.block_dm(dee.pubkey.clone()));
     let inbox = dm_rows(&front, "Ben in the inbox", |r| r.peer_pubkey == ben.pubkey);
     assert_eq!(inbox.standing, DmStanding::Inbox);
