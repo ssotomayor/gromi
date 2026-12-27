@@ -742,7 +742,7 @@ fn MemberRow(member: Member, on_context: EventHandler<(Member, f64, f64)>) -> El
                 }
                 if let Some((sub, is_activity)) = subtitle() {
                     span {
-                        class: if is_activity { "text-[10px] text-[var(--accent-strong)] truncate" } else { "text-[10px] text-[var(--text-dim)] truncate" },
+                        class: if is_activity { "text-[11px] text-[var(--accent-strong)] truncate" } else { "text-[11px] text-[var(--text-dim)] truncate" },
                         title: "{sub}", "{sub}"
                     }
                 }
