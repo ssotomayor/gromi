@@ -353,7 +353,7 @@ pub struct AppState {
     pub message_search: Option<(Id, Id, Vec<Message>)>,
     /// A search result to bring into view: channel, message, its time in ms.
     pub message_jump: Option<(Id, Id, i64)>,
-    pub file_upload_result: Option<(Id, Option<String>)>,
+    pub(crate) pending_uploads: Vec<crate::compose::PendingUpload>,
     pub server_chat_tools: bool,
     pub server_polls: bool,
     pub server_events: bool,
@@ -666,7 +666,7 @@ impl AppState {
             account_dnd: None,
             message_search: None,
             message_jump: None,
-            file_upload_result: None,
+            pending_uploads: Vec::new(),
             server_chat_tools: false,
             server_polls: false,
             server_events: false,
@@ -1114,7 +1114,7 @@ impl AppState {
             history_loaded,
             message_search,
             message_jump,
-            file_upload_result,
+            pending_uploads,
             server_chat_tools,
             server_polls,
             server_events,
@@ -1323,7 +1323,7 @@ impl AppState {
         history_loaded.clear();
         *message_search = None;
         *message_jump = None;
-        *file_upload_result = None;
+        pending_uploads.clear();
         *server_chat_tools = false;
         *server_polls = false;
         *server_events = false;
@@ -3095,6 +3095,7 @@ mod tests {
         }
 
         s.media_diagnostics = true;
+        let _upload = s.expect_upload(Id::new_v4(), None);
         let before = after_a_server! { s;
             session {
                 status = ConnectionStatus::Ready => |v| *v == ConnectionStatus::Disconnected;
@@ -3106,7 +3107,7 @@ mod tests {
                 history_loaded = HashSet::from([channel]) => |v| v.is_empty();
                 message_search = Some((channel, Id::new_v4(), Vec::new())) => |v| v.is_none();
                 message_jump = Some((channel, Id::new_v4(), 1)) => |v| v.is_none();
-                file_upload_result = Some((Id::new_v4(), None)) => |v| v.is_none();
+                pending_uploads = s.pending_uploads.clone() => |v| v.is_empty();
                 server_chat_tools = true => |v| !*v;
                 server_polls = true => |v| !*v;
                 server_events = true => |v| !*v;

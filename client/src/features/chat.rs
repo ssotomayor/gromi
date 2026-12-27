@@ -545,34 +545,14 @@ async fn send_guild_attachment(
     }
     match item {
         Attachment::File { name, data } => {
-            let request_id = uuid::Uuid::new_v4();
-            gateway.send(ClientMessage::SendFile {
-                request_id,
-                channel_id,
-                name,
-                data_url: data,
-                content: text,
-                reply_to,
-            });
-            crate::compose::file_confirmed(state, request_id).await
+            crate::compose::send_guild_file(state, &gateway, channel_id, name, data, text, reply_to)
+                .await
         }
         Attachment::Image(image) => {
-            // The preview is made before sending, so a later message cannot overtake the picture.
-            let preview = crate::compose::image_preview(image.url.clone()).await;
-            if state.peek().status != crate::state::ConnectionStatus::Ready {
-                return Err(crate::chat_view::RECONNECTING.into());
-            }
-            let progressive = state.peek().server_progressive_image_uploads;
-            let picture = crate::compose::guild_image(
-                progressive,
-                channel_id,
-                text,
-                image.url,
-                preview,
-                image.name,
-                reply_to,
-            );
-            crate::compose::send_guild_image(state, &gateway, picture).await
+            crate::compose::send_guild_image(
+                state, &gateway, channel_id, text, image.url, image.name, reply_to,
+            )
+            .await
         }
     }
 }

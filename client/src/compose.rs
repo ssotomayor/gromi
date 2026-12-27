@@ -555,24 +555,156 @@ pub(crate) async fn dm_upload_room(state: Store<AppState>) {
     }
 }
 
-/// The server's word on the file sent as `request_id`, or `NO_UPLOAD_CONFIRMATION` after
-/// `FILE_PATIENCE`.
-pub(crate) async fn file_confirmed(state: Store<AppState>, request_id: Id) -> Result<(), String> {
-    let deadline = gromi_rt::time::Instant::now() + FILE_PATIENCE;
-    loop {
-        let answer = state
-            .peek()
-            .file_upload_result
-            .clone()
-            .filter(|(id, _)| *id == request_id);
-        if let Some((_, why)) = answer {
-            return why.map_or(Ok(()), Err);
+#[derive(Clone)]
+pub(crate) struct PendingUpload {
+    request: Id,
+    echo: Option<ImageEcho>,
+    answer: tokio::sync::mpsc::Sender<Option<String>>,
+}
+
+// Older servers publish the picture without a FileUploadResult. Only a live
+// echo from this account can stand in for that missing answer.
+#[derive(Clone)]
+pub(crate) enum ImageEcho {
+    Preview {
+        channel: Id,
+    },
+    Original {
+        channel: Id,
+        prefix: String,
+        text: String,
+        reply: Option<Id>,
+    },
+}
+
+impl ImageEcho {
+    fn matches(&self, request: Id, m: &crate::protocol::Message) -> bool {
+        let Some(image) = &m.image else { return false };
+        match self {
+            Self::Preview { channel } => {
+                m.channel_id == *channel
+                    && m.id == request
+                    && m.image_metadata
+                        .as_ref()
+                        .is_some_and(|meta| meta.upload_pending)
+            }
+            Self::Original {
+                channel,
+                prefix,
+                text,
+                reply,
+            } => {
+                m.channel_id == *channel
+                    && image.starts_with(prefix)
+                    && m.content == *text
+                    && m.reply_to.as_ref().map(|r| r.message_id) == *reply
+                    && !m
+                        .image_metadata
+                        .as_ref()
+                        .is_some_and(|meta| meta.upload_pending || meta.sticker)
+            }
         }
-        if gromi_rt::time::Instant::now() >= deadline {
-            return Err(NO_UPLOAD_CONFIRMATION.into());
-        }
-        gromi_rt::time::sleep(std::time::Duration::from_millis(100)).await;
     }
+}
+
+impl AppState {
+    pub(crate) fn expect_upload(
+        &mut self,
+        request: Id,
+        echo: Option<ImageEcho>,
+    ) -> tokio::sync::mpsc::Receiver<Option<String>> {
+        self.pending_uploads.retain(|p| !p.answer.is_closed());
+        let (answer, rx) = tokio::sync::mpsc::channel(1);
+        self.pending_uploads.push(PendingUpload {
+            request,
+            echo,
+            answer,
+        });
+        rx
+    }
+
+    pub(crate) fn answer_upload(&mut self, request: Id, error: Option<String>) {
+        if let Some(index) = self
+            .pending_uploads
+            .iter()
+            .position(|p| p.request == request)
+        {
+            let _ = self.pending_uploads.remove(index).answer.try_send(error);
+        }
+    }
+
+    pub(crate) fn confirm_image_echo(&mut self, m: &crate::protocol::Message) {
+        if self.pending_uploads.is_empty()
+            || self
+                .self_user
+                .as_ref()
+                .is_none_or(|u| u.pubkey != m.author.pubkey)
+        {
+            return;
+        }
+        if let Some(p) = self.pending_uploads.iter().find(|p| {
+            !p.answer.is_closed()
+                && p.echo
+                    .as_ref()
+                    .is_some_and(|echo| echo.matches(p.request, m))
+        }) {
+            self.answer_upload(p.request, None);
+        }
+    }
+}
+
+async fn send_upload(
+    mut state: Store<AppState>,
+    gateway: &crate::state::GatewayTx,
+    request: Id,
+    message: ClientMessage,
+    echo: Option<ImageEcho>,
+) -> Result<(), String> {
+    let mut answer = state.write().expect_upload(request, echo);
+    if gateway.0.send(message).is_err() {
+        state
+            .write()
+            .pending_uploads
+            .retain(|p| p.request != request);
+        return Err(crate::chat_view::RECONNECTING.into());
+    }
+    match gromi_rt::time::timeout(FILE_PATIENCE, answer.recv()).await {
+        Ok(Some(error)) => error.map_or(Ok(()), Err),
+        _ => {
+            state
+                .write()
+                .pending_uploads
+                .retain(|p| p.request != request);
+            Err(NO_UPLOAD_CONFIRMATION.into())
+        }
+    }
+}
+
+pub(crate) async fn send_guild_file(
+    state: Store<AppState>,
+    gateway: &crate::state::GatewayTx,
+    channel_id: Id,
+    name: String,
+    data_url: String,
+    content: String,
+    reply_to: Option<Id>,
+) -> Result<(), String> {
+    let request_id = Id::new_v4();
+    send_upload(
+        state,
+        gateway,
+        request_id,
+        ClientMessage::SendFile {
+            request_id,
+            channel_id,
+            name,
+            data_url,
+            content,
+            reply_to,
+        },
+        None,
+    )
+    .await
 }
 
 /// A DM picture goes to the person's file server, encrypted, through the Nostr
@@ -613,83 +745,75 @@ pub(crate) fn queue_dm_image(
     Ok(completion)
 }
 
-/// A guild picture's bounded preview, made off the async threads.
-pub(crate) async fn image_preview(image: String) -> Option<String> {
-    gromi_rt::task::spawn_blocking(move || {
-        crate::chat_image::preview_data_url(&image).ok().flatten()
-    })
-    .await
-    .ok()
-    .flatten()
-}
-
-/// A guild picture as the server takes it: what is sent first, the id its answer
-/// carries, and the original to send once the preview was taken.
-pub(crate) fn guild_image(
-    progressive: bool,
-    channel_id: Id,
-    content: String,
-    image: String,
-    preview: Option<String>,
-    image_name: Option<String>,
-    reply_to: Option<Id>,
-) -> GuildImage {
-    let request_id = Id::new_v4();
-    match preview {
-        Some(preview) if progressive => GuildImage {
-            request_id,
-            first: ClientMessage::BeginImageUpload {
-                upload_id: request_id,
-                channel_id,
-                content,
-                preview,
-                bytes: image
-                    .split_once(";base64,")
-                    .map_or(0, |(_, b64)| (b64.len() / 4 * 3) as u64),
-                image_name,
-                reply_to,
-            },
-            original: Some(ClientMessage::CompleteImageUpload {
-                upload_id: request_id,
-                image,
-            }),
-        },
-        image_preview => GuildImage {
-            request_id,
-            first: ClientMessage::SendMessage {
-                image_name,
-                channel_id,
-                content,
-                image: Some(image),
-                image_preview,
-                reply_to,
-                request_id: Some(request_id),
-            },
-            original: None,
-        },
-    }
-}
-
-pub(crate) struct GuildImage {
-    pub(crate) request_id: Id,
-    pub(crate) first: ClientMessage,
-    pub(crate) original: Option<ClientMessage>,
-}
-
-/// Sends a picture, waiting for the server to take it, so a refusal leaves the
-/// draft where it was. The original follows on its own: its row is already shown.
-#[cfg(feature = "ui")]
 pub(crate) async fn send_guild_image(
     state: Store<AppState>,
     gateway: &crate::state::GatewayTx,
-    picture: GuildImage,
+    channel_id: Id,
+    content: String,
+    image: String,
+    image_name: Option<String>,
+    reply_to: Option<Id>,
 ) -> Result<(), String> {
-    gateway.send(picture.first);
-    file_confirmed(state, picture.request_id).await?;
-    if let Some(original) = picture.original {
-        gateway.send(original);
+    let progressive = state.peek().server_progressive_image_uploads;
+    let (image, image_preview, prefix, bytes) = gromi_rt::task::spawn_blocking(move || {
+        use sha2::{Digest, Sha256};
+        let bytes = crate::chat_image::data_url_bytes(&image)?;
+        let preview = crate::chat_image::preview_from_bytes(&bytes).ok().flatten();
+        let prefix = (!progressive || preview.is_none())
+            .then(|| format!("media:{:x}.", Sha256::digest(&bytes)));
+        Ok::<_, &'static str>((image, preview, prefix, bytes.len() as u64))
+    })
+    .await
+    .map_err(|_| IMAGE_NOT_QUEUED)??;
+    if !crate::chat_view::server_takes_messages(&state.peek()) {
+        return Err(crate::chat_view::RECONNECTING.into());
     }
-    Ok(())
+    let request_id = Id::new_v4();
+    if progressive && let Some(preview) = image_preview {
+        let begin = ClientMessage::BeginImageUpload {
+            upload_id: request_id,
+            channel_id,
+            content,
+            preview,
+            bytes,
+            image_name,
+            reply_to,
+        };
+        send_upload(
+            state,
+            gateway,
+            request_id,
+            begin,
+            Some(ImageEcho::Preview {
+                channel: channel_id,
+            }),
+        )
+        .await?;
+        gateway
+            .0
+            .send(ClientMessage::CompleteImageUpload {
+                upload_id: request_id,
+                image,
+            })
+            .map_err(|_| crate::chat_view::RECONNECTING.to_string())
+    } else {
+        let echo = prefix.map(|prefix| ImageEcho::Original {
+            channel: channel_id,
+            prefix,
+            text: content.trim().to_owned(),
+            reply: reply_to,
+        });
+        let message = ClientMessage::SendMessage {
+            image_name,
+            channel_id,
+            content,
+            image: Some(image),
+            image_preview,
+            reply_to,
+            request_id: Some(request_id),
+        };
+        send_upload(state, gateway, request_id, message, echo).await
+    }
 }
 
 /// A picked GIF goes on its own, leaving the draft where it is.
@@ -728,6 +852,127 @@ pub(crate) fn send_gif(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn guild_upload_message(channel: Id, image: &str) -> crate::protocol::Message {
+        serde_json::from_value(serde_json::json!({
+            "id": Id::new_v4(), "channel_id": channel,
+            "author": {"pubkey": "me", "username": "Me"},
+            "content": "caption", "image": image, "created_at": chrono::Utc::now()
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn guild_upload_answers_are_independent_and_refusals_are_final() {
+        let mut s = AppState::empty();
+        let (a, b) = (Id::new_v4(), Id::new_v4());
+        let mut first = s.expect_upload(a, None);
+        let mut second = s.expect_upload(b, None);
+        s.answer_upload(b, Some("full".into()));
+        s.answer_upload(a, None);
+        s.answer_upload(b, None);
+        assert_eq!(first.try_recv(), Ok(None));
+        assert_eq!(second.try_recv(), Ok(Some("full".into())));
+        assert!(s.pending_uploads.is_empty());
+    }
+
+    #[test]
+    fn guild_upload_echo_requires_the_sender_channel_and_picture() {
+        let mut s = AppState::empty();
+        let channel = Id::new_v4();
+        let mut m = guild_upload_message(channel, "media:wrong.png");
+        s.self_user = Some(m.author.clone());
+        let mut answer = s.expect_upload(
+            Id::new_v4(),
+            Some(ImageEcho::Original {
+                channel,
+                prefix: "media:expected.".into(),
+                text: m.content.clone(),
+                reply: None,
+            }),
+        );
+        s.confirm_image_echo(&m);
+        m.image = Some("media:expected.png".into());
+        m.author.pubkey = "other".into();
+        s.confirm_image_echo(&m);
+        m.author.pubkey = "me".into();
+        m.channel_id = Id::new_v4();
+        s.confirm_image_echo(&m);
+        assert!(answer.try_recv().is_err());
+        m.channel_id = channel;
+        m.content.clear();
+        s.confirm_image_echo(&m);
+        assert!(answer.try_recv().is_err());
+        m.content = "caption".into();
+        s.confirm_image_echo(&m);
+        assert_eq!(answer.try_recv(), Ok(None));
+    }
+
+    #[cfg(not(feature = "ui"))]
+    #[tokio::test]
+    async fn guild_upload_on_a_legacy_server_sends_each_original_once() {
+        use crate::protocol::ServerMessage;
+        use sha2::{Digest, Sha256};
+        for size in [8, 800] {
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::DynamicImage::new_rgb8(size, size)
+                .write_to(&mut png, image::ImageFormat::Png)
+                .unwrap();
+            let image = crate::chat_image::data_url("image/png", png.get_ref());
+            let address = format!("media:{:x}.png", Sha256::digest(png.get_ref()));
+            let channel = Id::new_v4();
+            let mut m = guild_upload_message(channel, &address);
+            let mut s = AppState::empty();
+            s.status = crate::state::ConnectionStatus::Ready;
+            s.self_user = Some(m.author.clone());
+            s.server_progressive_image_uploads = true;
+            let (mut state, _owner) = Store::new(s);
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            let (voice, _) = tokio::sync::mpsc::unbounded_channel();
+            let gateway = crate::state::GatewayTx(tx.clone());
+            let send = send_guild_image(
+                state,
+                &gateway,
+                channel,
+                m.content.clone(),
+                image.clone(),
+                None,
+                None,
+            );
+            let server = async {
+                match rx.recv().await.unwrap() {
+                    ClientMessage::SendMessage {
+                        image: Some(sent), ..
+                    } if size == 8 => assert_eq!(sent, image),
+                    ClientMessage::BeginImageUpload { upload_id, .. } if size == 800 => {
+                        m.id = upload_id;
+                        m.image_metadata = Some(
+                            serde_json::from_value(serde_json::json!({"upload_pending":true}))
+                                .unwrap(),
+                        );
+                    }
+                    _ => panic!("unexpected upload"),
+                }
+                crate::net::apply(&mut state, ServerMessage::MessageCreate(m), &tx, &voice);
+            };
+            let (result, ()) = tokio::join!(send, server);
+            result.unwrap();
+            let originals: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok())
+                .filter_map(|msg| match msg {
+                    ClientMessage::CompleteImageUpload { image, .. } => Some(image),
+                    ClientMessage::SendMessage { .. } | ClientMessage::BeginImageUpload { .. } => {
+                        panic!("duplicate post")
+                    }
+                    _ => None,
+                })
+                .collect();
+            if size == 800 {
+                assert_eq!(originals, vec![image]);
+            } else {
+                assert!(originals.is_empty());
+            }
+        }
+    }
 
     #[test]
     fn a_missing_saved_emoji_blocks_only_messages_using_it() {
