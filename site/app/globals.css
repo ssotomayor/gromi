@@ -3,7 +3,6 @@
   --bg: #140C16;
   --bg-chat: #1C1220;
   --bg-deep: #120A14;
-  --bg-rail: #160E19;
   --bg-foot: #0E0810;
   --panel: #241828;
   --panel2: #2C1E31;
@@ -854,9 +853,11 @@ pre,
   height: 560px;
 }
 
+/* Past 1440px wide the scene outgrows this box; clipped to it, the treetops are cut flat. */
 .night-forest {
   bottom: 0;
   height: 340px;
+  overflow: visible;
 }
 
 .night-glow {
@@ -1090,25 +1091,6 @@ pre,
   top: 64px;
   left: 40px;
   right: 40px;
-}
-
-.stage-shroom {
-  position: absolute;
-  line-height: 1;
-}
-
-.stage-shroom-left {
-  left: 10px;
-  bottom: 14px;
-  font-size: 34px;
-  rotate: -12deg;
-}
-
-.stage-shroom-right {
-  right: 18px;
-  bottom: 22px;
-  font-size: 26px;
-  rotate: 10deg;
 }
 
 .hero-phone {

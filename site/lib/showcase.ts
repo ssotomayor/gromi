@@ -38,40 +38,38 @@ export type Person = {
   sprite: SpriteName;
   color: string;
   tile: string;
+  /** The end of their key, which the app shows after a name. */
+  disc: string;
+  /** Their rank's emoji. */
+  rank?: string;
   kind?: "bot" | "agent";
 };
 
 export const PEOPLE: Record<PersonId, Person> = {
-  bramble: { name: "Bramble", sprite: "keeper", color: "#F2C14E", tile: "#3A2A40" },
-  juniper: { name: "Juniper", sprite: "waver", color: "#6FAE5E", tile: "#2F3A2A" },
-  fennel: { name: "Fennel", sprite: "courier", color: "#6FAE5E", tile: "#2A2F45" },
-  thistle: { name: "Thistle", sprite: "smith", color: "#6FAE5E", tile: "#3A2733" },
-  gus: { name: "Old Gus", sprite: "lantern", color: "#8FB8E8", tile: "#3A3322" },
-  mossbot: { name: "Mossbot", sprite: "botto", color: "#E3D3C6", tile: "#2A3036", kind: "bot" },
-  pip: { name: "Pip", sprite: "talker", color: "#C9A8F2", tile: "#33263F", kind: "agent" },
+  bramble: { name: "Bramble", sprite: "keeper", color: "#F2C14E", tile: "#3A2A40", disc: "7f2c", rank: "🌳" },
+  juniper: { name: "Juniper", sprite: "waver", color: "#6FAE5E", tile: "#2F3A2A", disc: "3d81", rank: "🧺" },
+  fennel: { name: "Fennel", sprite: "courier", color: "#6FAE5E", tile: "#2A2F45", disc: "b04e", rank: "🧺" },
+  thistle: { name: "Thistle", sprite: "smith", color: "#6FAE5E", tile: "#3A2733", disc: "51ca", rank: "🧺" },
+  gus: { name: "Old Gus", sprite: "lantern", color: "#8FB8E8", tile: "#3A3322", disc: "e97a", rank: "🏮" },
+  mossbot: { name: "Mossbot", sprite: "botto", color: "#E3D3C6", tile: "#2A3036", disc: "9fa8", kind: "bot" },
+  pip: { name: "Pip", sprite: "talker", color: "#C9A8F2", tile: "#33263F", disc: "26d3", kind: "agent" },
 };
 
 export const ME: PersonId = "bramble";
 export const SERVER = { name: "Mossy Hollow", host: "Bramble's laptop", online: 7 };
-export const ME_CARD = { role: "Elder", npubShort: "npub1gn0m…7f2c", npubLong: "npub1gn0m3qy3m8kx…v7f2c", tag: "#7f2c" };
+export const ME_CARD = { role: "Elder", npubShort: "npub1gn0m…7f2c", npubLong: "npub1gn0m3qy3m8kx…v7f2c", tag: "#7f2c", xp: 64 };
 
-export type Guild = { name: string; emoji: string; tile: string; round: boolean; pill?: "active" | "unread" };
+export type Guild = { name: string; emoji: string; tile: string; active?: boolean; unread?: boolean };
 
+/** Kept short: the rail does not scroll here, so every tile has to fit the window at full size. */
 export const RAIL = {
   unreadDms: 3,
-  online: 6,
   guilds: [
-    { name: "Toadstool Tavern", emoji: "🍄", tile: "#3a1626", round: false, pill: "active" },
-    { name: "Acorn Exchange", emoji: "🌰", tile: "#C98F2A", round: true, pill: "unread" },
-    { name: "Lantern Club", emoji: "🏮", tile: "#2a2440", round: true },
-    { name: "Garden Raiders", emoji: "🛡️", tile: "#24343a", round: true },
-    { name: "Pebble Pals", emoji: "🪨", tile: "#33302a", round: true },
-    { name: "Moonlit Choir", emoji: "🌙", tile: "#1f2244", round: true, pill: "unread" },
+    { name: "Toadstool Tavern", emoji: "🍄", tile: "#3a1626", active: true },
+    { name: "Acorn Exchange", emoji: "🌰", tile: "#4a3318", unread: true },
+    { name: "Lantern Club", emoji: "🏮", tile: "#2a2440" },
   ] satisfies Guild[],
-  saved: [
-    { name: "Fernwood", label: "🌲", tile: "#22331f", glyph: false },
-    { name: "Burrow 42", label: "B42", tile: "#2e2236", glyph: true },
-  ],
+  otherServer: { name: "Fernwood", guilds: 2 },
 };
 
 export const GUILD = { name: "Toadstool Tavern", emoji: "🍄" };
@@ -118,7 +116,7 @@ export type Message = {
   who: PersonId;
   at: string;
   body: Part[];
-  report?: { title: string; status: string; rows: RaidRow[]; file: string };
+  report?: { title: string; status: string; rows: RaidRow[] };
   reactions?: { emoji: string; count: number; mine?: boolean }[];
 };
 
@@ -131,13 +129,13 @@ export const HERO_MESSAGES: Message[] = [
     body: [
       "🍄 Harvest tallied: ",
       { bold: "18 mushrooms" },
-      ", 3 foragers.\n🏆 ",
+      ", 3 foragers. Season so far:\n🏆 ",
       { mention: "Juniper" },
-      " +6 · season total 41\n🏆 ",
+      " 41 · ",
       { mention: "Fennel" },
-      " +6 · season total 33\n🏆 ",
+      " 33 · ",
       { mention: "Bramble" },
-      " +6 · season total 29",
+      " 29",
     ],
   },
   { who: "juniper", at: "21:05", body: ["who's up for raid night? full moon, and the cave trolls are restless 🌕"] },
@@ -152,9 +150,7 @@ export const HERO_MESSAGES: Message[] = [
         { who: "fennel", score: "2,840", trolls: 14, naps: 3 },
         { who: "juniper", score: "2,410", trolls: 11, naps: 5 },
         { who: "bramble", score: "1,975", trolls: 9, naps: 7 },
-        { who: "thistle", score: "1,120", trolls: 4, naps: 9 },
       ],
-      file: "raid-report-2026-12-17.png",
     },
     reactions: [
       { emoji: "🍄", count: 3, mine: true },
@@ -167,17 +163,17 @@ export const HERO_MESSAGES: Message[] = [
     who: "pip",
     at: "21:12",
     body: [
-      "Juniper is planning raid night for the full moon, Fennel topped the Cavern of Echoes report with 2,840, and Mossbot paid out the harvest: you're at 29 🍄. Thistle put the kettle on.",
+      "Juniper is planning raid night for the full moon, Fennel topped the Cavern of Echoes, and you're at 29 🍄. Thistle put the kettle on.",
     ],
   },
 ];
 
 export const HERO_TYPING: { who: PersonId; text: string } = { who: "thistle", text: "Thistle is typing…" };
 
-export const MEMBER_GROUPS: { role: string; members: { who: PersonId; crown?: boolean }[] }[] = [
-  { role: "Elder", members: [{ who: "bramble", crown: true }] },
-  { role: "Foragers", members: [{ who: "juniper" }, { who: "fennel" }, { who: "thistle" }] },
-  { role: "Lantern Keeper", members: [{ who: "gus" }] },
+export const MEMBER_GROUPS: { role: string; emoji?: string; members: { who: PersonId; owner?: boolean; host?: boolean }[] }[] = [
+  { role: "Elder", emoji: "🌳", members: [{ who: "bramble", owner: true, host: true }] },
+  { role: "Foragers", emoji: "🧺", members: [{ who: "juniper" }, { who: "fennel" }, { who: "thistle" }] },
+  { role: "Lantern Keeper", emoji: "🏮", members: [{ who: "gus" }] },
   { role: "Apps", members: [{ who: "mossbot" }, { who: "pip" }] },
 ];
 export const OFFLINE = 12;

@@ -1,22 +1,25 @@
+import type React from "react";
 import {
-  BellSimple,
   CalendarBlank,
   CaretDown,
-  ChatCircleDots,
-  GearSix,
+  CaretRight,
+  CaretUp,
+  ChatCircle,
+  Crown,
+  DotsThreeVertical,
   Gif,
-  Hash,
-  Lock,
+  HardDrives,
+  Headphones,
+  LockKey,
   MagnifyingGlass,
   Microphone,
+  Monitor,
   Plus,
-  PlusCircle,
   Smiley,
   SpeakerHigh,
   Sticker,
+  TextT,
   Users,
-  UsersThree,
-  Waveform,
 } from "@phosphor-icons/react/ssr";
 import {
   CHANNELS,
@@ -45,19 +48,9 @@ function TitleBar() {
         <span />
         <span />
         <span />
-        <img src="/icon.svg" alt="" width={18} height={18} />
+        <img src="/gromi-mark-on-dark.svg" alt="" width={22} height={24} />
       </div>
       <div className="win-title">{GUILD.name}</div>
-      <div className="win-tools">
-        <span className="win-tool">
-          <BellSimple size={16} />
-        </span>
-        <span className="win-me">
-          <Avatar who={ME} size={24} />
-          {PEOPLE[ME].name}
-          <span className="dot-up" />
-        </span>
-      </div>
     </div>
   );
 }
@@ -65,50 +58,50 @@ function TitleBar() {
 export function Rail() {
   return (
     <div className="rail">
-      <span className="rail-grip">····</span>
-      <div className="rail-item">
-        <span className="rail-dms">
-          <ChatCircleDots size={20} />
-          <span className="rail-count">{RAIL.unreadDms}</span>
-        </span>
-        <span className="rail-label">Messages</span>
-      </div>
-      <div className="rail-server">
-        <span className="rail-host">
-          <UsersThree size={18} />
-          <span className="rail-host-dot" />
-        </span>
-        <span className="rail-online">
-          <Users size={11} />
-          {RAIL.online}
-        </span>
-        {RAIL.guilds.map((g) => (
-          <span key={g.name} className="rail-guild">
-            {g.pill ? <span className={`rail-pill rail-pill-${g.pill}`} /> : null}
+      <span className="rail-grip" />
+      <div className="rail-list">
+        <div className="rail-item">
+          <span className="rail-tile">
+            <ChatCircle size={21} />
+            <span className="rail-count">{RAIL.unreadDms}</span>
+          </span>
+          <span className="rail-label">Messages</span>
+        </div>
+        <div className="rail-server">
+          <span className="rail-host">
+            <HardDrives size={21} />
+            <span className="rail-dot" />
+          </span>
+          <span className="rail-toggle">
+            <CaretDown size={12} />
+            {RAIL.guilds.length}
+          </span>
+          {RAIL.guilds.map((g) => (
             <span
-              className={`rail-icon${g.round ? " rail-icon-round" : ""}${g.pill === "active" ? " rail-icon-active" : ""}`}
+              key={g.name}
+              className={`rail-guild${g.active ? " rail-guild-active" : ""}${g.unread ? " rail-guild-unread" : ""}`}
               style={{ backgroundColor: g.tile }}
             >
               {g.emoji}
             </span>
+          ))}
+          <span className="rail-tile rail-dashed">
+            <Plus size={19} />
           </span>
-        ))}
-        <span className="rail-add-guild">
-          <Plus size={18} />
+        </div>
+        <div className="rail-server rail-server-other">
+          <span className="rail-host">
+            <HardDrives size={21} />
+            <span className="rail-dot" />
+          </span>
+          <span className="rail-toggle">
+            <CaretRight size={12} />
+            {RAIL.otherServer.guilds}
+          </span>
+        </div>
+        <span className="rail-tile rail-dashed rail-add">
+          <HardDrives size={21} />
         </span>
-      </div>
-      {RAIL.saved.map((s) => (
-        <span key={s.name} className={`rail-saved${s.glyph ? " rail-saved-glyph" : ""}`} style={{ backgroundColor: s.tile }}>
-          {s.label}
-          <span className="rail-off" />
-        </span>
-      ))}
-      <div className="rail-spacer" />
-      <div className="rail-item">
-        <span className="rail-add">
-          <PlusCircle size={20} />
-        </span>
-        <span className="rail-label">Add server</span>
       </div>
     </div>
   );
@@ -117,23 +110,29 @@ export function Rail() {
 export function ChannelList() {
   return (
     <div className="channels">
-      <Banner height={96} />
+      <Banner height={96} fade />
       <div className="channels-head">
         <span>{GUILD.name}</span>
-        <CaretDown size={16} />
+        <CaretDown size={14} />
       </div>
       <div className="channels-list">
         {CHANNELS.map((c) => (
           <div key={c.category}>
-            <div className="channels-cat">{c.category.toUpperCase()}</div>
+            <div className="channels-cat">{c.category}</div>
             {c.channels.map((ch) => (
               <div key={ch.name}>
                 <div className={`channel${ch.active ? " channel-active" : ""}${ch.unread ? " channel-unread" : ""}`}>
-                  <span className="channel-icon">{ch.kind === "text" ? <Hash size={16} /> : <SpeakerHigh size={16} />}</span>
+                  {ch.kind === "text" ? (
+                    <span className="channel-hash">#</span>
+                  ) : (
+                    <span className="channel-icon">
+                      <SpeakerHigh size={16} />
+                    </span>
+                  )}
                   <span className="channel-name">{ch.name}</span>
                   {ch.locked ? (
                     <span className="channel-icon">
-                      <Lock size={13} />
+                      <LockKey size={14} />
                     </span>
                   ) : null}
                 </div>
@@ -141,9 +140,6 @@ export function ChannelList() {
                   <div key={who} className="channel-voice">
                     <Avatar who={who} size={20} />
                     <span className="channel-name">{PEOPLE[who].name}</span>
-                    <span className="eq">
-                      <Waveform size={13} />
-                    </span>
                   </div>
                 ))}
               </div>
@@ -152,18 +148,22 @@ export function ChannelList() {
         ))}
       </div>
       <div className="me">
-        <Avatar who={ME} size={32} status ring="#1f1523" />
+        <Avatar who={ME} size={32} status ring="var(--panel)" />
         <div className="me-text">
           <span className="me-name">
             {PEOPLE[ME].name} <span>{ME_CARD.role}</span>
           </span>
           <span className="me-key">{ME_CARD.npubShort}</span>
+          <span className="me-xp" style={{ "--fill": `${ME_CARD.xp}%` } as React.CSSProperties} />
         </div>
-        <span className="me-tool">
-          <Microphone size={16} />
+        <span className="me-more">
+          <CaretUp size={14} />
         </span>
-        <span className="me-tool">
-          <GearSix size={16} />
+        <span className="tool">
+          <Microphone size={17} />
+        </span>
+        <span className="tool">
+          <Headphones size={17} />
         </span>
       </div>
     </div>
@@ -174,9 +174,7 @@ export function ChatColumn({ compact }: { compact?: boolean }) {
   return (
     <div className="chat">
       <div className="chat-head">
-        <span className="chat-hash">
-          <Hash size={19} />
-        </span>
+        <span className="chat-hash">#</span>
         <span className="chat-name">{TOPIC.channel}</span>
         <span className="chat-topic">{TOPIC.topic}</span>
         {compact ? null : (
@@ -190,19 +188,19 @@ export function ChatColumn({ compact }: { compact?: boolean }) {
               <MagnifyingGlass size={15} />
               Search
             </span>
-            <span className="chat-tool">
-              <BellSimple size={17} />
+            <span className="tool">
+              <DotsThreeVertical size={19} weight="bold" />
             </span>
           </>
         )}
-        <span className="chat-tool chat-tool-on">
+        <span className="tool tool-on">
           <Users size={17} />
         </span>
       </div>
       <div className="chat-log">
         <div className="chat-divider">
           <span />
-          {DIVIDER.toUpperCase()}
+          {DIVIDER}
           <span />
         </div>
         {HERO_MESSAGES.map((m) => (
@@ -212,27 +210,40 @@ export function ChatColumn({ compact }: { compact?: boolean }) {
       </div>
       <div className="composer-wrap">
         <div className="composer">
-          <span className="composer-tool">
-            <PlusCircle size={19} />
+          <span className="tool">
+            <Plus size={16} />
           </span>
           <span className="composer-hint">Message #{TOPIC.channel}</span>
-          <span className="composer-tool">
-            <Gif size={18} />
+          {compact ? null : (
+            <span className="tool">
+              <TextT size={16} />
+            </span>
+          )}
+          <span className="tool">
+            <Smiley size={17} />
           </span>
-          <span className="composer-tool">
-            <Smiley size={18} />
+          <span className="tool">
+            <Gif size={17} />
           </span>
           {compact ? null : (
-            <>
-              <span className="composer-tool">
-                <Sticker size={18} />
-              </span>
-              <span className="composer-tool">
-                <Microphone size={18} />
-              </span>
-            </>
+            <span className="tool">
+              <Sticker size={17} />
+            </span>
           )}
         </div>
+        {compact ? null : (
+          <div className="composer-keys">
+            <span>
+              <b>Enter</b> to send
+            </span>
+            <span>
+              <b>Shift+Enter</b> new line
+            </span>
+            <span>
+              <b>:name</b> for emoji
+            </span>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -249,24 +260,29 @@ export function MemberList() {
       {MEMBER_GROUPS.map((g) => (
         <div key={g.role}>
           <div className="members-cat">
-            {g.role.toUpperCase()} · {g.members.length}
+            {g.emoji ? <span>{g.emoji}</span> : null}
+            {g.role} — {g.members.length}
           </div>
-          {g.members.map(({ who, crown }) => {
+          {g.members.map(({ who, owner, host }) => {
             const p = PEOPLE[who];
             return (
               <div key={who} className="member">
-                <Avatar who={who} size={30} status ring="var(--panel)" />
+                <Avatar who={who} size={28} status ring="var(--panel)" />
                 <span className="member-name" style={{ color: p.color }}>
                   {p.name}
                 </span>
-                {crown ? <span className="member-crown">👑</span> : null}
+                {owner ? <Crown size={13} weight="fill" className="member-badge" /> : null}
+                {host ? <Monitor size={13} className="member-badge" /> : null}
                 {p.kind ? <Badge kind={p.kind} /> : null}
               </div>
             );
           })}
         </div>
       ))}
-      <div className="members-cat members-off">▸ OFFLINE · {OFFLINE}</div>
+      <div className="members-cat">
+        <span>▸</span>
+        Offline — {OFFLINE}
+      </div>
     </div>
   );
 }

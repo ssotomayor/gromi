@@ -133,7 +133,7 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" 
   <rect width="${W}" height="${H}" fill="url(#bg)"/>
   <svg width="${W}" height="560" viewBox="0 0 1440 560" preserveAspectRatio="xMidYMin slice">${sky}</svg>
   <rect width="${W}" height="${H}" fill="url(#glow)"/>
-  <svg x="-130" y="${H - 300}" width="${W + 130}" height="300" viewBox="0 0 1440 340" preserveAspectRatio="xMidYMax slice">${forest}</svg>
+  <svg x="-205" y="${H - 340}" width="${W + 205}" height="340" viewBox="0 0 1440 340" preserveAspectRatio="xMidYMax slice">${forest}</svg>
   ${waver.svg}${botto.svg}
   ${windowSvg}
   ${mark}

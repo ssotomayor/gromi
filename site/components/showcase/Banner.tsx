@@ -4,10 +4,10 @@ const STARS: [number, number, number][] = [
   [8, 18, 0], [20, 40, 1.2], [33, 12, 0.6], [47, 30, 2], [62, 16, 1.5], [74, 36, 0.3], [88, 22, 2.4], [94, 48, 1],
 ];
 
-/** The guild banner: a small night scene with the lantern keeper out on the hill. */
-export default function Banner({ height }: { height: number }) {
+/** The guild banner: a small night scene with the lantern keeper out on the hill. `fade` sinks its foot into the panel. */
+export default function Banner({ height, fade }: { height: number; fade?: boolean }) {
   return (
-    <div className="banner" style={{ height }}>
+    <div className={`banner${fade ? " banner-fade" : ""}`} style={{ height }}>
       {STARS.map(([x, y, d]) => (
         <span key={x} className="banner-star twinkle" style={{ left: `${x}%`, top: `${y}%`, animationDelay: `${d}s` }} />
       ))}
@@ -19,7 +19,6 @@ export default function Banner({ height }: { height: number }) {
       </span>
       <span className="banner-shroom banner-shroom-a">🍄</span>
       <span className="banner-shroom banner-shroom-b">🍄</span>
-      <span className="banner-label">guild banner</span>
     </div>
   );
 }

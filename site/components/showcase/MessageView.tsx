@@ -32,13 +32,15 @@ export function MessageView({ m }: { m: Message }) {
   const p = PEOPLE[m.who];
   return (
     <div className="msg">
-      <Avatar who={m.who} size={38} />
+      <Avatar who={m.who} size={36} />
       <div className="msg-main">
         <div className="msg-head">
           <span className="msg-name" style={{ color: p.color }}>
             {p.name}
+            <span className="msg-disc">#{p.disc}</span>
           </span>
           {p.kind ? <Badge kind={p.kind} /> : null}
+          {p.rank ? <span className="msg-rank">{p.rank}</span> : null}
           <span className="msg-at">{m.at}</span>
         </div>
         <div className="msg-body">
@@ -72,14 +74,13 @@ export function MessageView({ m }: { m: Message }) {
                   ))}
                 </tbody>
               </table>
-              <div className="report-file">{m.report.file}</div>
             </div>
           ) : null}
           {m.reactions ? (
             <div className="reactions">
               {m.reactions.map((r) => (
                 <span key={r.emoji} className={`reaction${r.mine ? " reaction-mine" : ""}`}>
-                  {r.emoji} {r.count}
+                  {r.emoji} <b>{r.count}</b>
                 </span>
               ))}
             </div>

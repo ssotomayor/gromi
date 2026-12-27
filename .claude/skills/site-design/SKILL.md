@@ -210,7 +210,7 @@ The single source of truth for this skill. Edit this section to adapt it to your
 
 **Fonts:** Fredoka for headings (`--display`), Figtree for text (`--sans`), JetBrains Mono for code, keys, tags and section labels. The client ships the same three. No italics; never above 700.
 
-**Surfaces (Burrow):** `#140C16` page · `#1C1220` chat and inset cards · `#120A14` deep · `#160E19` the replica's rail · `#0E0810` footer foot · `#241828` panel · `#2C1E31` raised · `#3A2A40` edge · `#46334D` strong edge · `#55405C` border.
+**Surfaces (Burrow):** `#140C16` page · `#1C1220` chat and inset cards · `#120A14` deep · `#0E0810` footer foot · `#241828` panel · `#2C1E31` raised · `#3A2A40` edge · `#46334D` strong edge · `#55405C` border.
 
 **Text:** `#FFF2DD`, soft `#E3D3C6` (message text), muted `#BBA8B8`, dim `#A48FA2`.
 
@@ -224,7 +224,7 @@ The single source of truth for this skill. Edit this section to adapt it to your
 
 **Characters:** original pixel gnomes in `site/lib/sprites.ts` (waver, talker, keeper, courier, smith, lantern, plus Botto in a hat and the campfire flame), drawn by `components/Sprite.tsx` as crisp SVG with two frames, wine hats over the eyes like the mark. Decorative and `aria-hidden`; each one stands for a feature it sits beside. New ones are our own designs, never a copy of an existing game's characters.
 
-**The night forest:** the hero's backdrop, inline SVG in `components/NightForest.tsx`: a plum sky with 90 seeded stars (a third twinkle) and a moon, three hills of pines anchored to the bottom (`xMidYMax slice`, so the sides crop on narrow screens), toadstools on the nearest, and a mushroom house with a lit window and smoke on the left.
+**The night forest:** the hero's backdrop, inline SVG in `components/NightForest.tsx`: a plum sky with 90 seeded stars (a third twinkle) and a moon, two rows of pines and a near hill anchored to the bottom (`xMidYMax slice`, so the sides crop on narrow screens; past 1440px it overflows upward, never clip it), each tree placed on its hill's own curve and lit from the moon's side, toadstools and grass on the nearest, and a mushroom house with a lit window and smoke on the left.
 
 **The app replica:** a picture of the app built from components in `components/showcase/`, fed only by `lib/showcase.ts`, whose people, guilds and messages are made up. Each replica is one `role="img"` with an `aria-label` and has no controls. `FACTS` there is the one place the site states limits from the code; check it against `protocol/src/lib.rs` and `agent/src/config.rs` when they change.
 

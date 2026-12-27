@@ -333,12 +333,6 @@ export default function Home() {
                 ]}
               />
               <AppWindow />
-              <span className="stage-shroom stage-shroom-left" aria-hidden="true">
-                🍄
-              </span>
-              <span className="stage-shroom stage-shroom-right" aria-hidden="true">
-                🍄
-              </span>
             </div>
           </Fit>
           <div className="hero-phone">
