@@ -48,7 +48,6 @@ impl Harness for Chat {
 #[cfg(windows)]
 fn thumbnail(url: String) -> Option<String> {
     use base64::{Engine, engine::general_purpose::STANDARD};
-    use image::ImageDecoder;
     let (header, encoded) = url.split_once(',')?;
     let expected = match header {
         "data:image/png;base64" => image::ImageFormat::Png,
@@ -65,29 +64,7 @@ fn thumbnail(url: String) -> Option<String> {
     if bytes.len() > MAX || image::guess_format(&bytes).ok()? != expected {
         return None;
     }
-    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), expected);
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(8192);
-    limits.max_image_height = Some(8192);
-    limits.max_alloc = Some(96 * 1024 * 1024);
-    reader.limits(limits);
-    let mut decoder = reader.into_decoder().ok()?;
-    let (width, height) = decoder.dimensions();
-    if width == 0
-        || height == 0
-        || u64::from(width) * u64::from(height) > 16_000_000
-        || decoder.total_bytes() > 64 * 1024 * 1024
-    {
-        return None;
-    }
-    let orientation = decoder.orientation().ok()?;
-    let mut picture = image::DynamicImage::from_decoder(decoder).ok()?;
-    picture.apply_orientation(orientation);
-    let small = picture.thumbnail(640, 640).to_rgb8();
-    let mut jpeg = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 87)
-        .encode_image(&small)
-        .ok()?;
+    let jpeg = gromi_image_policy::agent_preview(&bytes)?;
     let result = format!("data:image/jpeg;base64,{}", STANDARD.encode(jpeg));
     (result.len() <= 800_000).then_some(result)
 }
@@ -228,7 +205,7 @@ mod tests {
             .decode(out.strip_prefix("data:image/jpeg;base64,").unwrap())
             .unwrap();
         let decoded = image::load_from_memory(&jpeg).unwrap();
-        assert_eq!((decoded.width(), decoded.height()), (640, 320));
+        assert_eq!((decoded.width(), decoded.height()), (800, 400));
         assert!(out.len() <= 800_000);
     }
 

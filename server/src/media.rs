@@ -626,6 +626,26 @@ impl MediaStore {
         }
     }
 
+    pub fn agent_preview(&self, stored: &str, budget: usize) -> Option<(String, bool)> {
+        use std::io::Read;
+        let name = sanitize(stored.strip_prefix(SENTINEL)?)?;
+        if self.stored_size(stored)? > gromi_image_policy::MAX_INPUT_BYTES as u64 {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::open(self.dir.join(name))
+            .ok()?
+            .take(gromi_image_policy::MAX_INPUT_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        let jpeg = gromi_image_policy::agent_preview(&bytes)?;
+        let url = format!(
+            "data:image/jpeg;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(jpeg)
+        );
+        (url.len() <= budget).then_some((url, false))
+    }
+
     pub fn preview(&self, stored: &str, budget: usize) -> Option<(String, bool)> {
         use std::io::Read;
         let name = sanitize(stored.strip_prefix(SENTINEL)?)?;
