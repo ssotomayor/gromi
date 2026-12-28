@@ -40,6 +40,30 @@ fn bytes(url: &str) -> Vec<u8> {
 }
 
 #[test]
+fn agent_keeps_wide_text_separate_from_the_display_cache() {
+    let dir = directory();
+    let media = MediaStore::open(dir.clone(), DEFAULT_MAX_BYTES).unwrap();
+    let mut input = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut input)
+        .encode_image(&image::RgbImage::new(2354, 560))
+        .unwrap();
+    let address = media.store_chat_image(&data(&input), 10_000_000).unwrap();
+    let (small, _) = media.preview(&address, 800_000).unwrap();
+    let (detail, original) = media.agent_preview(&address, 800_000).unwrap();
+    assert!(!original);
+    assert_eq!(
+        image::load_from_memory(&bytes(&small)).unwrap().width(),
+        640
+    );
+    assert_eq!(
+        image::load_from_memory(&bytes(&detail)).unwrap().width(),
+        2354
+    );
+    assert!(media.agent_preview(&address, detail.len() - 1).is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn cached_previews_survive_restart_and_share_the_existing_quota() {
     let dir = directory();
     let media = MediaStore::open(dir.clone(), DEFAULT_MAX_BYTES).unwrap();

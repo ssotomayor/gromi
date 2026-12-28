@@ -1142,7 +1142,7 @@ pub(crate) async fn handle_connection_with_route<S>(
                         } else {
                             true
                         };
-                        if (!allowed || !spawn_previews(ctx.state.media.clone(), images, message_id, &mut preview_jobs))
+                        if (!allowed || !spawn_previews(ctx.state.media.clone(), images, message_id, phase.is_bot(), &mut preview_jobs))
                             && send(&mut ws_tx, &ServerMessage::ImagePreviews { message_id, blobs: Vec::new() }).await.is_err() { break; }
                     }
                     ClientMessage::FetchEmoji { images } => {
@@ -3697,6 +3697,7 @@ fn spawn_previews(
     media: crate::media::MediaStore,
     images: Vec<String>,
     message_id: Option<Id>,
+    agent: bool,
     jobs: &mut tokio::task::JoinSet<ServerMessage>,
 ) -> bool {
     if jobs.len() >= 8 {
@@ -3734,8 +3735,13 @@ fn spawn_previews(
                 MAX_BLOB_RESPONSE_BYTES.min(crate::protocol::MAX_GUILD_UPLOAD_DATA_LEN + 1024);
             let mut blobs = Vec::new();
             for image in images {
-                if let Some((data_url, original)) = media.preview(&format!("media:{image}"), budget)
-                {
+                let stored = format!("media:{image}");
+                let preview = if agent {
+                    media.agent_preview(&stored, budget)
+                } else {
+                    media.preview(&stored, budget)
+                };
+                if let Some((data_url, original)) = preview {
                     budget = budget.saturating_sub(data_url.len());
                     blobs.push(crate::protocol::ImagePreviewBlob {
                         image,
@@ -3775,11 +3781,23 @@ mod preview_admission_tests {
         let mut groups = Vec::new();
         for _ in 0..16 {
             let mut jobs = tokio::task::JoinSet::new();
-            assert!(spawn_previews(media.clone(), names(), None, &mut jobs));
+            assert!(spawn_previews(
+                media.clone(),
+                names(),
+                None,
+                false,
+                &mut jobs
+            ));
             groups.push(jobs);
         }
         let mut extra = tokio::task::JoinSet::new();
-        assert!(!spawn_previews(media.clone(), names(), None, &mut extra));
+        assert!(!spawn_previews(
+            media.clone(),
+            names(),
+            None,
+            false,
+            &mut extra
+        ));
         drop(groups.pop());
         tokio::time::timeout(Duration::from_secs(1), async {
             while PREVIEW_JOBS.available_permits() == 0 {
@@ -3792,9 +3810,10 @@ mod preview_admission_tests {
             media.clone(),
             vec!["x".repeat(100_000)],
             None,
+            false,
             &mut extra
         ));
-        assert!(spawn_previews(media, names(), None, &mut extra));
+        assert!(spawn_previews(media, names(), None, false, &mut extra));
         groups.push(extra);
         drop(blocked);
         for mut jobs in groups {

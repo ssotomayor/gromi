@@ -192,3 +192,46 @@ pub mod bounds;
 
 #[cfg(test)]
 mod tests;
+
+pub fn agent_preview(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.len() > MAX_INPUT_BYTES {
+        return None;
+    }
+    let format = image::guess_format(bytes).ok()?;
+    if !matches!(
+        format,
+        ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::Gif | ImageFormat::WebP
+    ) {
+        return None;
+    }
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    let mut bounds = limits();
+    bounds.max_alloc = Some(96 * 1024 * 1024);
+    reader.limits(bounds);
+    let mut decoder = reader.into_decoder().ok()?;
+    let (width, height) = decoder.dimensions();
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels == 0 || pixels > 16_000_000 || decoder.total_bytes() > 64 * 1024 * 1024 {
+        return None;
+    }
+    let orientation = decoder.orientation().ok()?;
+    let mut picture = image::DynamicImage::from_decoder(decoder).ok()?;
+    picture.apply_orientation(orientation);
+    let scale = (1_350_000.0 / pixels as f64).sqrt().min(1.0);
+    let w = ((picture.width() as f64 * scale) as u32).clamp(1, 2560);
+    let h = ((picture.height() as f64 * scale) as u32).clamp(1, 2560);
+    for edge in [2560, 1280, 640] {
+        let small = picture.thumbnail(w.min(edge), h.min(edge)).to_rgb8();
+        if small.width() * small.height() > 1_350_000 {
+            continue;
+        }
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 92)
+            .encode_image(&small)
+            .ok()?;
+        if jpeg.len() <= 599_980 {
+            return Some(jpeg);
+        }
+    }
+    None
+}
