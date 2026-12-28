@@ -292,12 +292,17 @@ async fn send_image(w: &mut World, content: &str) {
 
 #[tokio::test]
 async fn only_the_triggering_attachment_can_be_requested_once() {
-    async fn fetch(bot: &mut Bot, images: Vec<String>) -> usize {
-        bot.send(&ClientMessage::FetchImagePreviews { images })
+    async fn fetch(bot: &mut Bot, message_id: Option<Id>, images: Vec<String>) -> usize {
+        bot.send(&ClientMessage::FetchImagePreviews { message_id, images })
             .await
             .unwrap();
         loop {
-            if let ServerMessage::ImagePreviews { blobs } = next_timeout(bot).await {
+            if let ServerMessage::ImagePreviews {
+                message_id: returned,
+                blobs,
+            } = next_timeout(bot).await
+            {
+                assert_eq!(returned, message_id);
                 return blobs.len();
             }
         }
@@ -309,16 +314,30 @@ async fn only_the_triggering_attachment_can_be_requested_once() {
     while !matches!(next_timeout(&mut bot).await, ServerMessage::Ready { .. }) {}
     for (text, expected) in [("no mention", 0), ("@Helper look", 1)] {
         send_image(&mut w, text).await;
-        let name = loop {
+        let (id, name) = loop {
             if let ServerMessage::MessageCreate(m) = next_timeout(&mut bot).await
                 && m.content == text
             {
-                break m.image.unwrap().strip_prefix("media:").unwrap().to_owned();
+                break (
+                    m.id,
+                    m.image.unwrap().strip_prefix("media:").unwrap().to_owned(),
+                );
             }
         };
-        assert_eq!(fetch(&mut bot, vec![name.clone(), name.clone()]).await, 0);
-        assert_eq!(fetch(&mut bot, vec![name.clone()]).await, expected);
-        assert_eq!(fetch(&mut bot, vec![name]).await, 0);
+        assert_eq!(fetch(&mut bot, None, vec![name.clone()]).await, 0);
+        assert_eq!(
+            fetch(&mut bot, Some(Id::new_v4()), vec![name.clone()]).await,
+            0
+        );
+        assert_eq!(
+            fetch(&mut bot, Some(id), vec![name.clone(), name.clone()]).await,
+            0
+        );
+        assert_eq!(
+            fetch(&mut bot, Some(id), vec![name.clone()]).await,
+            expected
+        );
+        assert_eq!(fetch(&mut bot, Some(id), vec![name]).await, 0);
     }
 }
 

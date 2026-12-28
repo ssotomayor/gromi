@@ -3306,6 +3306,8 @@ pub enum ClientMessage {
         images: Vec<String>,
     },
     FetchImagePreviews {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message_id: Option<Id>,
         images: Vec<String>,
     },
     CreateGuildSound {
@@ -3891,6 +3893,8 @@ pub enum ServerMessage {
         blobs: Vec<EmojiBlob>,
     },
     ImagePreviews {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message_id: Option<Id>,
         blobs: Vec<ImagePreviewBlob>,
     },
     MessageHistory {

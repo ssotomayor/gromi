@@ -45,6 +45,29 @@ fn preview_name(stored: &str) -> Option<&str> {
     stored.strip_prefix(media::SENTINEL)
 }
 
+struct PendingPreview {
+    image: String,
+    tx: tokio::sync::oneshot::Sender<String>,
+}
+
+fn resolve_preview(
+    pending: &mut HashMap<Id, PendingPreview>,
+    id: Id,
+    mut blobs: Vec<gromi_protocol::ImagePreviewBlob>,
+) {
+    let Some(request) = pending.remove(&id) else {
+        return;
+    };
+    // Dropping the sender wakes this request immediately on denial or malformed data.
+    if blobs.len() == 1
+        && let Some(blob) = blobs.pop()
+        && blob.image == request.image
+        && blob.data_url.len() <= 14_000_000
+    {
+        let _ = request.tx.send(blob.data_url);
+    }
+}
+
 struct Waiting {
     preview: Option<tokio::sync::oneshot::Receiver<String>>,
     trigger: Message,
@@ -139,7 +162,7 @@ struct Agent<H> {
     names: HashSet<String>,
     ledger: Ledger,
     waiting: HashMap<Id, Vec<Waiting>>,
-    previews: HashMap<String, Vec<tokio::sync::oneshot::Sender<String>>>,
+    previews: HashMap<Id, PendingPreview>,
     tasks: JoinSet<Done>,
     /// Channel and whether the answer is public, per running task.
     running: HashMap<tokio::task::Id, (Id, bool)>,
@@ -252,18 +275,11 @@ impl<H: Harness> Agent<H> {
                     self.dispatch(w, &messages);
                 }
             }
-            ServerMessage::ImagePreviews { blobs } => {
-                for blob in blobs {
-                    let Some(waiters) = self.previews.remove(&blob.image) else {
-                        continue;
-                    };
-                    if blob.data_url.len() > 14_000_000 {
-                        continue;
-                    }
-                    for pending in waiters {
-                        let _ = pending.send(blob.data_url.clone());
-                    }
-                }
+            ServerMessage::ImagePreviews {
+                message_id: Some(id),
+                blobs,
+            } => {
+                resolve_preview(&mut self.previews, id, blobs);
             }
             ServerMessage::Error { message } => {
                 tracing::warn!(%message, "gateway refused an agent request");
@@ -332,10 +348,17 @@ impl<H: Harness> Agent<H> {
         {
             let (tx, rx) = tokio::sync::oneshot::channel();
             bot.send(&ClientMessage::FetchImagePreviews {
+                message_id: Some(trigger.id),
                 images: vec![image.to_owned()],
             })
             .await?;
-            self.previews.entry(image.to_owned()).or_default().push(tx);
+            self.previews.insert(
+                trigger.id,
+                PendingPreview {
+                    image: image.to_owned(),
+                    tx,
+                },
+            );
             Some(rx)
         } else {
             None
@@ -377,7 +400,7 @@ impl<H: Harness> Agent<H> {
             let result = if let Some(preview) = w.preview {
                 match tokio::time::timeout(Duration::from_secs(10), preview).await {
                     Ok(Ok(image)) => harness.reply_with_image(prompt, image).await,
-                    _ => Err(HarnessError::Network("Image preview unavailable".into())),
+                    _ => Err(HarnessError::ImageUnavailable),
                 }
             } else {
                 harness.reply(prompt).await
@@ -395,10 +418,7 @@ impl<H: Harness> Agent<H> {
 
     async fn on_tick(&mut self, bot: &mut Bot) -> Result<(), BotError> {
         let now = Instant::now();
-        self.previews.retain(|_, waiting| {
-            waiting.retain(|tx| !tx.is_closed());
-            !waiting.is_empty()
-        });
+        self.previews.retain(|_, request| !request.tx.is_closed());
         let mut late = Vec::new();
         for list in self.waiting.values_mut() {
             let (old, fresh): (Vec<_>, Vec<_>) = list
@@ -438,6 +458,7 @@ impl<H: Harness> Agent<H> {
             .finish(tokens, done.guild, Utc::now().date_naive());
         let text = match done.result {
             Ok(r) => r.text,
+            Err(HarnessError::ImageUnavailable) => "I couldn't load the image preview.".to_string(),
             Err(HarnessError::Refused { .. }) => "I can't help with that one.".to_string(),
             Err(e) => {
                 tracing::warn!(error = %e, "agent provider call failed");
@@ -480,6 +501,40 @@ impl<H: Harness> Agent<H> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identical_images_resolve_independently_even_when_a_denial_arrives_last() {
+        use tokio::sync::oneshot::{channel, error::TryRecvError};
+        let mut pending = HashMap::new();
+        let denied = Id::new_v4();
+        let allowed = Id::new_v4();
+        let image = "same.png".to_string();
+        let mut register = |id| {
+            let (tx, rx) = channel();
+            pending.insert(
+                id,
+                PendingPreview {
+                    image: image.clone(),
+                    tx,
+                },
+            );
+            rx
+        };
+        let mut first = register(denied);
+        let mut second = register(allowed);
+        let blob = || gromi_protocol::ImagePreviewBlob {
+            image: image.clone(),
+            data_url: "data".into(),
+            original: false,
+        };
+        resolve_preview(&mut pending, allowed, vec![blob()]);
+        assert_eq!(second.try_recv().unwrap(), "data");
+        resolve_preview(&mut pending, allowed, vec![blob()]);
+        assert_eq!(first.try_recv(), Err(TryRecvError::Empty));
+        resolve_preview(&mut pending, denied, vec![]);
+        assert_eq!(first.try_recv(), Err(TryRecvError::Closed));
+        assert!(pending.is_empty());
+    }
 
     #[test]
     fn previews_request_only_canonical_image_names() {

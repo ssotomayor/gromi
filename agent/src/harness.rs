@@ -32,6 +32,7 @@ pub struct Reply {
 
 #[derive(Debug)]
 pub enum HarnessError {
+    ImageUnavailable,
     Network(String),
     Status(u16, String),
     Decode(String),
@@ -56,6 +57,7 @@ impl HarnessError {
 impl std::fmt::Display for HarnessError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::ImageUnavailable => f.write_str("image preview unavailable"),
             Self::Network(e) => write!(f, "network: {e}"),
             Self::Status(code, body) => write!(f, "provider answered {code}: {body}"),
             Self::Decode(e) => write!(f, "unreadable response: {e}"),
