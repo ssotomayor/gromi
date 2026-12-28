@@ -44,6 +44,8 @@
   "Bold, italic and underline work everywhere": ["Negrita, cursiva y subrayado funcionan en todas partes", "Negrito, itálico e sublinhado funcionam em qualquer lugar", "粗体、斜体和下划线在任何地方都可用", "太字、斜体、下線はどこでも使えます"],
   "Format selection": ["Dar formato a la selección", "Formatar seleção", "设置所选内容的格式", "選択範囲の書式"],
   "Size": ["Tamaño", "Tamanho", "大小", "サイズ"],
+  "Send images to Forja 50": ["Enviar imágenes a Forja 50", "Enviar imagens para o Forja 50", "将图片发送到 Forja 50", "Forja 50 に画像を送信"],
+  "Enable vision in Forja. Includes channel mentions, replies and allowed DMs. Excludes view-once images.": ["Activá la visión en Forja. Incluye menciones y respuestas en canales y mensajes privados autorizados. Excluye las imágenes de una sola vista.", "Ative a visão no Forja. Inclui menções e respostas em canais e mensagens privadas autorizadas. Exclui imagens de visualização única.", "请在 Forja 启用视觉功能。包括频道提及、回复和获准的私信，不包括阅后即焚图片。", "Forja で視覚機能を有効にしてください。チャンネルでのメンション、返信、許可された DM が対象です。一度だけ表示できる画像は除きます。"],
   "Start AI in Forja 50 and enable Gromi to use the active model.": ["Inicia la IA en Forja 50 y activa Gromi para usar el modelo actual.", "Inicie a IA no Forja 50 e ative o Gromi para usar o modelo atual.", "在 Forja 50 中启动 AI 并启用 Gromi 以使用当前模型。", "Forja 50 で AI を起動し、Gromi を有効にして現在のモデルを使用します。"],
   "That message is not a voice invitation.": ["Ese mensaje no es una invitación de voz.", "Essa mensagem não é um convite de voz.", "该消息不是语音邀请。", "そのメッセージはボイス招待ではありません。"],
   "That guild is not here.": ["Esa comunidad ya no está aquí.", "Essa comunidade não está mais aqui.", "该社区已不在这里。", "そのコミュニティはもうここにありません。"],

@@ -27,6 +27,17 @@ struct Echo {
 }
 
 impl Harness for Echo {
+    fn accepts_images(&self) -> bool {
+        true
+    }
+
+    async fn reply_with_image(&self, prompt: Prompt, image: String) -> Result<Reply, HarnessError> {
+        assert!(image.starts_with("data:image/"));
+        let mut reply = self.reply(prompt).await?;
+        reply.text.insert_str(0, "image ");
+        Ok(reply)
+    }
+
     async fn reply(&self, prompt: Prompt) -> Result<Reply, HarnessError> {
         let last = prompt
             .turns
@@ -261,6 +272,65 @@ async fn a_mention_is_answered_as_a_reply_with_the_channel_as_context() {
     assert_eq!(prompts.len(), 1);
     assert!(prompts[0].system.starts_with("Be brief."));
     assert!(prompts[0].system.contains("You are Helper"));
+}
+
+async fn send_image(w: &mut World, content: &str) {
+    const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    w.member
+        .send(&ClientMessage::SendMessage {
+            channel_id: w.text,
+            content: content.into(),
+            image: Some(PNG.into()),
+            image_name: None,
+            image_preview: None,
+            reply_to: None,
+            request_id: None,
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn only_the_triggering_attachment_can_be_requested_once() {
+    async fn fetch(bot: &mut Bot, images: Vec<String>) -> usize {
+        bot.send(&ClientMessage::FetchImagePreviews { images })
+            .await
+            .unwrap();
+        loop {
+            if let ServerMessage::ImagePreviews { blobs } = next_timeout(bot).await {
+                return blobs.len();
+            }
+        }
+    }
+    let mut w = world(Limits::default()).await;
+    w._agent.abort();
+    let identity = BotIdentity::from_base58_secret(&w.secret).unwrap();
+    let mut bot = Bot::connect(&w.url, &identity, "Helper").await.unwrap();
+    while !matches!(next_timeout(&mut bot).await, ServerMessage::Ready { .. }) {}
+    for (text, expected) in [("no mention", 0), ("@Helper look", 1)] {
+        send_image(&mut w, text).await;
+        let name = loop {
+            if let ServerMessage::MessageCreate(m) = next_timeout(&mut bot).await
+                && m.content == text
+            {
+                break m.image.unwrap().strip_prefix("media:").unwrap().to_owned();
+            }
+        };
+        assert_eq!(fetch(&mut bot, vec![name.clone(), name.clone()]).await, 0);
+        assert_eq!(fetch(&mut bot, vec![name.clone()]).await, expected);
+        assert_eq!(fetch(&mut bot, vec![name]).await, 0);
+    }
+}
+
+#[tokio::test]
+async fn a_mentioned_image_reaches_the_agent_without_earlier_messages() {
+    let mut w = world(Limits::default()).await;
+    sent(&mut w, "old text").await;
+    send_image(&mut w, "@Helper describe").await;
+    assert_eq!(
+        agent_message(&mut w).await.content,
+        "image echo: Member: @Helper describe"
+    );
 }
 
 #[tokio::test]

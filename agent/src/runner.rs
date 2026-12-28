@@ -37,7 +37,16 @@ impl Answer {
     }
 }
 
+fn preview_name(stored: &str) -> Option<&str> {
+    use gromi_protocol::media;
+    if !media::is_image_address(stored) {
+        return None;
+    }
+    stored.strip_prefix(media::SENTINEL)
+}
+
 struct Waiting {
+    preview: Option<tokio::sync::oneshot::Receiver<String>>,
     trigger: Message,
     answer: Answer,
     since: Instant,
@@ -69,6 +78,7 @@ pub async fn run<H: Harness>(
         config,
         harness: Arc::new(harness),
         waiting: HashMap::new(),
+        previews: HashMap::new(),
         tasks: JoinSet::new(),
         running: HashMap::new(),
         guild_of: HashMap::new(),
@@ -129,6 +139,7 @@ struct Agent<H> {
     names: HashSet<String>,
     ledger: Ledger,
     waiting: HashMap<Id, Vec<Waiting>>,
+    previews: HashMap<String, Vec<tokio::sync::oneshot::Sender<String>>>,
     tasks: JoinSet<Done>,
     /// Channel and whether the answer is public, per running task.
     running: HashMap<tokio::task::Id, (Id, bool)>,
@@ -241,6 +252,19 @@ impl<H: Harness> Agent<H> {
                     self.dispatch(w, &messages);
                 }
             }
+            ServerMessage::ImagePreviews { blobs } => {
+                for blob in blobs {
+                    let Some(waiters) = self.previews.remove(&blob.image) else {
+                        continue;
+                    };
+                    if blob.data_url.len() > 14_000_000 {
+                        continue;
+                    }
+                    for pending in waiters {
+                        let _ = pending.send(blob.data_url.clone());
+                    }
+                }
+            }
             ServerMessage::Error { message } => {
                 tracing::warn!(%message, "gateway refused an agent request");
             }
@@ -264,7 +288,9 @@ impl<H: Harness> Agent<H> {
                 .only_from
                 .as_ref()
                 .is_none_or(|o| *o == msg.author.pubkey)
-            && !msg.content.trim().is_empty()
+            && (!msg.content.trim().is_empty()
+                || (self.harness.accepts_images()
+                    && msg.image.as_deref().and_then(preview_name).is_some()))
             && (msg
                 .reply_to
                 .as_ref()
@@ -298,14 +324,37 @@ impl<H: Harness> Agent<H> {
         if answer.public() {
             bot.send(&ClientMessage::Typing { channel_id }).await?;
         }
-        bot.fetch_messages(channel_id, self.config.limits.context_messages, None)
+        let preview = if let Some(image) = trigger
+            .image
+            .as_deref()
+            .and_then(preview_name)
+            .filter(|_| self.harness.accepts_images())
+        {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            bot.send(&ClientMessage::FetchImagePreviews {
+                images: vec![image.to_owned()],
+            })
             .await?;
-        self.waiting.entry(channel_id).or_default().push(Waiting {
+            self.previews.entry(image.to_owned()).or_default().push(tx);
+            Some(rx)
+        } else {
+            None
+        };
+        let pending = Waiting {
+            preview,
             trigger,
             answer,
             since: Instant::now(),
             slot,
-        });
+        };
+        if pending.preview.is_some() {
+            // Keep untrusted image instructions separate from channel history.
+            self.dispatch(pending, &[]);
+        } else {
+            bot.fetch_messages(channel_id, self.config.limits.context_messages, None)
+                .await?;
+            self.waiting.entry(channel_id).or_default().push(pending);
+        }
         Ok(())
     }
 
@@ -325,7 +374,14 @@ impl<H: Harness> Agent<H> {
         let public = w.answer.public();
         let (answer, slot) = (w.answer, w.slot);
         let handle = self.tasks.spawn(async move {
-            let result = harness.reply(prompt).await;
+            let result = if let Some(preview) = w.preview {
+                match tokio::time::timeout(Duration::from_secs(10), preview).await {
+                    Ok(Ok(image)) => harness.reply_with_image(prompt, image).await,
+                    _ => Err(HarnessError::Network("Image preview unavailable".into())),
+                }
+            } else {
+                harness.reply(prompt).await
+            };
             Done {
                 channel_id,
                 guild,
@@ -339,6 +395,10 @@ impl<H: Harness> Agent<H> {
 
     async fn on_tick(&mut self, bot: &mut Bot) -> Result<(), BotError> {
         let now = Instant::now();
+        self.previews.retain(|_, waiting| {
+            waiting.retain(|tx| !tx.is_closed());
+            !waiting.is_empty()
+        });
         let mut late = Vec::new();
         for list in self.waiting.values_mut() {
             let (old, fresh): (Vec<_>, Vec<_>) = list
@@ -420,6 +480,22 @@ impl<H: Harness> Agent<H> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn previews_request_only_canonical_image_names() {
+        let hash = "a".repeat(64);
+        let name = format!("{hash}.jpg");
+        assert_eq!(preview_name(&format!("media:{name}")), Some(name.as_str()));
+        for bad in [
+            name.clone(),
+            format!("media:{hash}.bin"),
+            format!("media:{}", name.to_uppercase()),
+            format!("media:../{name}"),
+            "https://example.org/a.jpg".into(),
+        ] {
+            assert_eq!(preview_name(&bad), None);
+        }
+    }
 
     fn held(avatar: Option<&[u8]>, bio: Option<&str>) -> Profile {
         Profile {

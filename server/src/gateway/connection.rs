@@ -90,6 +90,7 @@ pub(crate) async fn handle_connection_with_route<S>(
     let mut heartbeat = tokio::time::interval(crate::protocol::GATEWAY_HEARTBEAT_INTERVAL);
     let mut last_received = tokio::time::Instant::now();
     let mut graceful = false;
+    let mut agent_images = VecDeque::new();
     let mut preview_jobs = tokio::task::JoinSet::<ServerMessage>::new();
     let mut image_upload_deadlines = HashMap::new();
     let mut media_jobs = tokio::task::JoinSet::new();
@@ -186,6 +187,7 @@ pub(crate) async fn handle_connection_with_route<S>(
                     && !matches!(
                         client_msg,
                         ClientMessage::FetchMessages { .. }
+                            | ClientMessage::FetchImagePreviews { .. }
                             | ClientMessage::SendMessage { .. }
                             | ClientMessage::EditMessage { .. }
                             | ClientMessage::React { .. }
@@ -1129,6 +1131,13 @@ pub(crate) async fn handle_connection_with_route<S>(
                             continue;
                         }
                         if !reads.allow() {reject_rate_limited(&mut ws_tx).await;continue;}
+                        if phase.is_bot() {
+                            let Some(u) = phase.user() else { continue };
+                            if !take_agent_image(&ctx.state, &u.pubkey, &mut agent_images, &images) {
+                                if send(&mut ws_tx, &ServerMessage::ImagePreviews { blobs: Vec::new() }).await.is_err() { break; }
+                                continue;
+                            }
+                        }
                         if !spawn_previews(ctx.state.media.clone(),images,&mut preview_jobs)
                             && send(&mut ws_tx,&ServerMessage::ImagePreviews {blobs:Vec::new()}).await.is_err(){break;}
                     }
@@ -3025,7 +3034,12 @@ pub(crate) async fn handle_connection_with_route<S>(
                 let out = if phase.is_bot() {
                     let Some(u) = phase.user() else { continue };
                     match filter_for_bot(&ctx.state, &u.pubkey, &msg) {
-                        Some(m) => m,
+                        Some(m) => {
+                            if let ServerMessage::MessageCreate(message) = &m {
+                                remember_agent_image(&ctx.state, &u.pubkey, &mut agent_images, message);
+                            }
+                            m
+                        }
                         None => continue,
                     }
                 } else {
@@ -3592,6 +3606,80 @@ fn valid_emoji_payload(image: &str) -> bool {
     image.starts_with("data:image/") && image.len() <= MAX_EMOJI_DATA_LEN
 }
 const MAX_EMOJI_FETCH: usize = 64;
+// A preview is issued only after normal bot filtering and only on the same connection.
+struct AgentImage {
+    name: String,
+    channel: Id,
+    author: String,
+    sent: Instant,
+}
+
+fn remember_agent_image(
+    state: &crate::state::AppState,
+    key: &str,
+    grants: &mut VecDeque<AgentImage>,
+    m: &crate::protocol::Message,
+) {
+    let Some(stored) = m.image.as_deref() else {
+        return;
+    };
+    if m.author_bot || m.author.pubkey == key || !crate::protocol::media::is_image_address(stored) {
+        return;
+    }
+    let Some(install) = state
+        .channel_guild(m.channel_id)
+        .and_then(|gid| state.bot_install(gid, key))
+    else {
+        return;
+    };
+    if install.app.as_ref().is_none_or(|a| a.agent.is_none())
+        || !(m.reply_to.as_ref().is_some_and(|r| r.author_pubkey == key)
+            || crate::protocol::mentions_name(&m.content, &install.name))
+    {
+        return;
+    }
+    if grants.len() >= 16 {
+        grants.pop_front();
+    }
+    grants.push_back(AgentImage {
+        name: stored
+            .trim_start_matches(crate::protocol::media::SENTINEL)
+            .to_owned(),
+        channel: m.channel_id,
+        author: m.author.pubkey.clone(),
+        sent: Instant::now(),
+    });
+}
+
+fn take_agent_image(
+    state: &crate::state::AppState,
+    key: &str,
+    grants: &mut VecDeque<AgentImage>,
+    images: &[String],
+) -> bool {
+    let [name] = images else { return false };
+    let Some(index) = grants.iter().position(|g| &g.name == name) else {
+        return false;
+    };
+    let Some(grant) = grants.remove(index) else {
+        return false;
+    };
+    if grant.sent.elapsed() > Duration::from_secs(10) {
+        return false;
+    }
+    let Some(gid) = state.channel_guild(grant.channel) else {
+        return false;
+    };
+    state.bot_install(gid, key).is_some_and(|i| {
+        i.app.as_ref().is_some_and(|a| a.agent.is_some())
+            && i.has_intent(Intent::GuildMessages)
+            && i.has_intent(Intent::MessageContent)
+            && i.access.reads(grant.channel)
+            && state.is_guild_member(gid, key)
+            && state.may_use_app(&i, &grant.author)
+    })
+}
+
 static PREVIEW_JOBS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(16);
 static PREVIEW_CONVERSIONS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
