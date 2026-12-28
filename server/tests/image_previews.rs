@@ -174,13 +174,18 @@ async fn gateway_negotiates_previews_and_still_serves_the_unchanged_original() {
     .unwrap();
     assert!(ready);
     bot.send(&ClientMessage::FetchImagePreviews {
+        message_id: None,
         images: vec![name.clone(), name.clone()],
     })
     .await
     .unwrap();
     let blobs: Vec<ImagePreviewBlob> = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if let ServerMessage::ImagePreviews { blobs } = bot.next_event().await.unwrap() {
+            if let ServerMessage::ImagePreviews {
+                blobs,
+                message_id: None,
+            } = bot.next_event().await.unwrap()
+            {
                 break blobs;
             }
         }
@@ -210,13 +215,18 @@ async fn gateway_negotiates_previews_and_still_serves_the_unchanged_original() {
     .unwrap();
     assert_eq!(bytes(&returned[0].data_url), input);
     bot.send(&ClientMessage::FetchImagePreviews {
+        message_id: None,
         images: vec![animation.strip_prefix("media:").unwrap().into()],
     })
     .await
     .unwrap();
     let returned = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if let ServerMessage::ImagePreviews { blobs } = bot.next_event().await.unwrap() {
+            if let ServerMessage::ImagePreviews {
+                blobs,
+                message_id: None,
+            } = bot.next_event().await.unwrap()
+            {
                 break blobs;
             }
         }

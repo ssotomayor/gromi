@@ -1125,21 +1125,25 @@ pub(crate) async fn handle_connection_with_route<S>(
                             }
                         }
                     }
-                    ClientMessage::FetchImagePreviews { images } => {
+                    ClientMessage::FetchImagePreviews { images, message_id } => {
                         if !phase.is_identified() {
                             let _ = send(&mut ws_tx,&ServerMessage::Error {message:"identify first".into()}).await;
                             continue;
                         }
-                        if !reads.allow() {reject_rate_limited(&mut ws_tx).await;continue;}
-                        if phase.is_bot() {
-                            let Some(u) = phase.user() else { continue };
-                            if !take_agent_image(&ctx.state, &u.pubkey, &mut agent_images, &images) {
-                                if send(&mut ws_tx, &ServerMessage::ImagePreviews { blobs: Vec::new() }).await.is_err() { break; }
+                        let allowed = if !reads.allow() {
+                            if !phase.is_bot() {
+                                reject_rate_limited(&mut ws_tx).await;
                                 continue;
                             }
-                        }
-                        if !spawn_previews(ctx.state.media.clone(),images,&mut preview_jobs)
-                            && send(&mut ws_tx,&ServerMessage::ImagePreviews {blobs:Vec::new()}).await.is_err(){break;}
+                            false
+                        } else if phase.is_bot() {
+                            let Some(u) = phase.user() else { continue };
+                            message_id.is_some_and(|id| take_agent_image(&ctx.state, &u.pubkey, &mut agent_images, id, &images))
+                        } else {
+                            true
+                        };
+                        if (!allowed || !spawn_previews(ctx.state.media.clone(), images, message_id, &mut preview_jobs))
+                            && send(&mut ws_tx, &ServerMessage::ImagePreviews { message_id, blobs: Vec::new() }).await.is_err() { break; }
                     }
                     ClientMessage::FetchEmoji { images } => {
                         if !phase.is_identified() {
@@ -3608,6 +3612,7 @@ fn valid_emoji_payload(image: &str) -> bool {
 const MAX_EMOJI_FETCH: usize = 64;
 // A preview is issued only after normal bot filtering and only on the same connection.
 struct AgentImage {
+    message_id: Id,
     name: String,
     channel: Id,
     author: String,
@@ -3642,6 +3647,7 @@ fn remember_agent_image(
         grants.pop_front();
     }
     grants.push_back(AgentImage {
+        message_id: m.id,
         name: stored
             .trim_start_matches(crate::protocol::media::SENTINEL)
             .to_owned(),
@@ -3655,10 +3661,14 @@ fn take_agent_image(
     state: &crate::state::AppState,
     key: &str,
     grants: &mut VecDeque<AgentImage>,
+    message_id: Id,
     images: &[String],
 ) -> bool {
     let [name] = images else { return false };
-    let Some(index) = grants.iter().position(|g| &g.name == name) else {
+    let Some(index) = grants
+        .iter()
+        .position(|g| g.message_id == message_id && &g.name == name)
+    else {
         return false;
     };
     let Some(grant) = grants.remove(index) else {
@@ -3686,6 +3696,7 @@ static PREVIEW_CONVERSIONS: tokio::sync::Semaphore = tokio::sync::Semaphore::con
 fn spawn_previews(
     media: crate::media::MediaStore,
     images: Vec<String>,
+    message_id: Option<Id>,
     jobs: &mut tokio::task::JoinSet<ServerMessage>,
 ) -> bool {
     if jobs.len() >= 8 {
@@ -3712,7 +3723,10 @@ fn spawn_previews(
     };
     jobs.spawn(async move {
         let Ok(permit) = PREVIEW_CONVERSIONS.acquire().await else {
-            return ServerMessage::ImagePreviews { blobs: Vec::new() };
+            return ServerMessage::ImagePreviews {
+                message_id,
+                blobs: Vec::new(),
+            };
         };
         match tokio::task::spawn_blocking(move || {
             let (_slot, _permit) = (slot, permit);
@@ -3730,14 +3744,17 @@ fn spawn_previews(
                     });
                 }
             }
-            ServerMessage::ImagePreviews { blobs }
+            ServerMessage::ImagePreviews { message_id, blobs }
         })
         .await
         {
             Ok(message) => message,
             Err(error) => {
                 tracing::warn!(%error,"image preview conversion failed");
-                ServerMessage::ImagePreviews { blobs: Vec::new() }
+                ServerMessage::ImagePreviews {
+                    message_id,
+                    blobs: Vec::new(),
+                }
             }
         }
     });
@@ -3758,11 +3775,11 @@ mod preview_admission_tests {
         let mut groups = Vec::new();
         for _ in 0..16 {
             let mut jobs = tokio::task::JoinSet::new();
-            assert!(spawn_previews(media.clone(), names(), &mut jobs));
+            assert!(spawn_previews(media.clone(), names(), None, &mut jobs));
             groups.push(jobs);
         }
         let mut extra = tokio::task::JoinSet::new();
-        assert!(!spawn_previews(media.clone(), names(), &mut extra));
+        assert!(!spawn_previews(media.clone(), names(), None, &mut extra));
         drop(groups.pop());
         tokio::time::timeout(Duration::from_secs(1), async {
             while PREVIEW_JOBS.available_permits() == 0 {
@@ -3774,9 +3791,10 @@ mod preview_admission_tests {
         assert!(!spawn_previews(
             media.clone(),
             vec!["x".repeat(100_000)],
+            None,
             &mut extra
         ));
-        assert!(spawn_previews(media, names(), &mut extra));
+        assert!(spawn_previews(media, names(), None, &mut extra));
         groups.push(extra);
         drop(blocked);
         for mut jobs in groups {

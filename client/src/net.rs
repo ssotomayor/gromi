@@ -1731,7 +1731,10 @@ pub(crate) fn resolve_media(s: &mut AppState, tx: &UnboundedSender<ClientMessage
             .filter_map(|s| s.strip_prefix("preview-v2:").map(str::to_owned))
             .collect();
         if tx
-            .send(ClientMessage::FetchImagePreviews { images })
+            .send(ClientMessage::FetchImagePreviews {
+                images,
+                message_id: None,
+            })
             .is_err()
         {
             tracing::debug!("preview session closed");
@@ -2481,7 +2484,7 @@ pub(crate) fn apply(
                     .insert(user_pubkey, (name, gromi_rt::clock::Instant::now()));
             }
         }
-        ServerMessage::ImagePreviews { blobs } => {
+        ServerMessage::ImagePreviews { blobs, .. } => {
             for blob in blobs {
                 let key = format!("preview-v2:{}", blob.image);
                 s.emoji_requested.remove(&key);
@@ -4152,7 +4155,7 @@ mod tests {
         assert!(state.emoji_images.get_shared(&key).is_none());
         resolve_media(&mut state, &tx);
         assert!(
-            matches!(rx.try_recv(),Ok(ClientMessage::FetchImagePreviews {images}) if images==[address.clone()])
+            matches!(rx.try_recv(),Ok(ClientMessage::FetchImagePreviews {images, message_id: None}) if images==[address.clone()])
         );
         assert!(!state.emoji_images.contains_key(&address));
         resolve_media(&mut state, &tx);
