@@ -3690,8 +3690,7 @@ fn take_agent_image(
     })
 }
 
-static PREVIEW_JOBS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(16);
-static PREVIEW_CONVERSIONS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+static PREVIEWS: super::preview_queues::PreviewQueues = super::preview_queues::PreviewQueues::new();
 
 fn spawn_previews(
     media: crate::media::MediaStore,
@@ -3719,18 +3718,28 @@ fn spawn_previews(
     if images.is_empty() {
         return false;
     }
-    let Ok(slot) = PREVIEW_JOBS.try_acquire() else {
+    let Some(job) = PREVIEWS.admit(agent) else {
         return false;
     };
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
     jobs.spawn(async move {
-        let Ok(permit) = PREVIEW_CONVERSIONS.acquire().await else {
+        let permit = if agent {
+            // The agent stops waiting after ten seconds, including transfer and decoding.
+            tokio::time::timeout_at(deadline, job.start())
+                .await
+                .ok()
+                .flatten()
+        } else {
+            job.start().await
+        };
+        let Some(permit) = permit else {
             return ServerMessage::ImagePreviews {
                 message_id,
                 blobs: Vec::new(),
             };
         };
         match tokio::task::spawn_blocking(move || {
-            let (_slot, _permit) = (slot, permit);
+            let _permit = permit;
             let mut budget =
                 MAX_BLOB_RESPONSE_BYTES.min(crate::protocol::MAX_GUILD_UPLOAD_DATA_LEN + 1024);
             let mut blobs = Vec::new();
@@ -3776,7 +3785,7 @@ mod preview_admission_tests {
             std::env::temp_dir().join(format!("gromi-preview-admission-{}", uuid::Uuid::new_v4()));
         let media =
             crate::media::MediaStore::open(dir.clone(), crate::media::DEFAULT_MAX_BYTES).unwrap();
-        let blocked = PREVIEW_CONVERSIONS.acquire_many(2).await.unwrap();
+        let blocked = PREVIEWS.conversions.acquire_many(2).await.unwrap();
         let names = || vec![format!("{}.jpg", "f".repeat(64))];
         let mut groups = Vec::new();
         for _ in 0..16 {
@@ -3800,7 +3809,7 @@ mod preview_admission_tests {
         ));
         drop(groups.pop());
         tokio::time::timeout(Duration::from_secs(1), async {
-            while PREVIEW_JOBS.available_permits() == 0 {
+            while PREVIEWS.users.available_permits() == 0 {
                 tokio::task::yield_now().await;
             }
         })
@@ -3821,8 +3830,8 @@ mod preview_admission_tests {
                 assert!(result.is_ok());
             }
         }
-        assert_eq!(PREVIEW_JOBS.available_permits(), 16);
-        assert_eq!(PREVIEW_CONVERSIONS.available_permits(), 2);
+        assert_eq!(PREVIEWS.users.available_permits(), 16);
+        assert_eq!(PREVIEWS.conversions.available_permits(), 2);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
