@@ -940,6 +940,7 @@ fn AgentForm(
                                             let mut w = form.write();
                                             if w.preset != p {
                                                 w.preset = p;
+                                                w.forja_images = false;
                                                 if p == Preset::Forja { api_key.set(String::new()); }
                                                 w.base_url = p.base_url().into();
                                                 w.model = p.default_model().into();
@@ -973,6 +974,12 @@ fn AgentForm(
                         }
                     } else if f.preset == Preset::Forja {
                         p { class: "dxf-kit-help", {crate::agents::provider::instructions()} }
+                        Switch {
+                            label: crate::i18n::text("Send images to Forja 50", &[]),
+                            help: crate::i18n::text("Enable vision in Forja. Includes channel mentions, replies and allowed DMs. Excludes view-once images.", &[]),
+                            on: f.forja_images,
+                            onchange: move |on: bool| form.write().forja_images = on,
+                        }
                     } else {
                         div { class: "dxf-kit-pair",
                             div { class: "dxf-kit-field",

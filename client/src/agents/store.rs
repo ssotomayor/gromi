@@ -178,6 +178,8 @@ pub struct AgentEntry {
     /// Answers its creator's DMs over their relays (#458).
     #[serde(default)]
     pub answer_dms: bool,
+    #[serde(default)]
+    pub forja_images: bool,
     /// Other keys it answers in DMs; its creator always.
     #[serde(default)]
     pub dm_allow: Vec<String>,
@@ -208,6 +210,7 @@ impl AgentEntry {
             servers: Vec::new(),
             enabled: true,
             answer_dms: false,
+            forja_images: false,
             dm_allow: Vec::new(),
             acp_command: String::new(),
             look: SavedLook::default(),
@@ -295,6 +298,7 @@ impl AgentEntry {
             servers: Vec::new(),
             enabled: true,
             answer_dms: false,
+            forja_images: false,
             dm_allow: Vec::new(),
             acp_command: String::new(),
             look: SavedLook::default(),
@@ -586,6 +590,18 @@ mod tests {
             servers: vec![ServerRef::SelfHost],
             ..AgentEntry::draft()
         }
+    }
+
+    #[test]
+    fn images_require_opt_in_even_on_upgrade() {
+        let mut saved = serde_json::to_value(entry()).unwrap();
+        assert_eq!(saved["forja_images"], false);
+        saved.as_object_mut().unwrap().remove("forja_images");
+        assert!(
+            !serde_json::from_value::<AgentEntry>(saved)
+                .unwrap()
+                .forja_images
+        );
     }
 
     #[test]

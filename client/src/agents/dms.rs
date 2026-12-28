@@ -22,6 +22,15 @@ const BACKLOG_SECS: i64 = 60;
 /// NIP-59 backdates a wrap by up to two days, so `since` reaches that far.
 const WRAP_JITTER_SECS: i64 = 2 * 24 * 3600;
 
+fn shareable_image(d: &crate::nostr::dm_image::Descriptor) -> bool {
+    !d.view_once
+        && !d.preview.as_deref().is_some_and(|p| p.view_once)
+        && matches!(
+            d.mime.as_str(),
+            "image/jpeg" | "image/png" | "image/gif" | "image/webp"
+        )
+}
+
 async fn avatar_url(
     secret: &SecretKey,
     picture: Option<(String, String, String)>,
@@ -115,7 +124,8 @@ pub async fn answer_dms<H: Harness + Clone>(
                     }
                     RelayEvent::Event { event: gift, .. } if gift.kind == nip59::KIND_GIFT_WRAP => {
                         let Ok(rumor) = nip59::unwrap(&secret, &gift) else { continue };
-                        if rumor.kind != nip17::KIND_CHAT
+                        let picture = rumor.kind == crate::nostr::dm_image::KIND && harness.accepts_images();
+                        if (rumor.kind != nip17::KIND_CHAT && !picture)
                             || rumor.pubkey == me
                             || rumor.created_at < started - BACKLOG_SECS
                             || !seen.insert(rumor.id.clone())
@@ -124,8 +134,11 @@ pub async fn answer_dms<H: Harness + Clone>(
                         }
                         let Ok(msg) = nip17::open_rumor(&me, &rumor) else { continue };
                         let Some(name) = allowed.get(&msg.author) else { continue };
-                        let turns = history.entry(msg.author.clone()).or_default();
-                        remember(turns, Role::User, format!("{name}: {}", msg.content));
+                        let image = if picture {
+                            let Ok(d) = crate::nostr::dm_image::Descriptor::parse(&rumor) else { continue };
+                            if msg.view_once || !shareable_image(&d) { continue; }
+                            Some((me.clone(), d))
+                        } else { None };
                         let today = Utc::now().date_naive();
                         let slot = match ledger.admit(&msg.author, None, Instant::now(), today) {
                             Ok(slot) => slot,
@@ -136,12 +149,25 @@ pub async fn answer_dms<H: Harness + Clone>(
                                 continue;
                             }
                         };
+                        let turns = history.entry(msg.author.clone()).or_default();
+                        let text = format!("{name}: {}", msg.content);
+                        remember(turns, Role::User, text.clone());
                         let prompt = Prompt {
                             system: system_prompt(&config),
-                            turns: alternating(turns),
+                            turns: if picture { vec![Turn { role: Role::User, text }] } else { alternating(turns) },
                         };
                         let (h, peer, id) = (harness.clone(), msg.author.clone(), msg.id.clone());
-                        replies.spawn(async move { (peer, id, h.reply(prompt).await, slot) });
+                        replies.spawn(async move {
+                            let result = if let Some((owner, descriptor)) = image {
+                                match gromi_rt::time::timeout(std::time::Duration::from_secs(30),crate::nostr::dm_image::receive(&owner, &descriptor)).await {
+                                    Ok(Ok(url)) => h.reply_with_image(prompt, url).await,
+                                    _ => Err(HarnessError::Network("Image unavailable".into())),
+                                }
+                            } else {
+                                h.reply(prompt).await
+                            };
+                            (peer, id, result, slot)
+                        });
                     }
                     _ => {}
                 }
@@ -204,6 +230,17 @@ fn send(pool: &RelayPool, secret: &SecretKey, me: &str, peer: &str, text: &str, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn view_once_and_files_stay_out_of_the_agent() {
+        let (mut d, _) = crate::nostr::dm_image::encrypt("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=").unwrap();
+        assert!(shareable_image(&d));
+        d.view_once = true;
+        assert!(!shareable_image(&d));
+        d.view_once = false;
+        d.mime = "application/octet-stream".into();
+        assert!(!shareable_image(&d));
+    }
 
     #[test]
     fn kind_zero_only_advertises_a_shared_picture() {

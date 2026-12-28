@@ -67,6 +67,18 @@ impl std::fmt::Display for HarnessError {
 
 /// Whatever turns a prompt into a reply. `Http` is the real one; tests plug in their own.
 pub trait Harness: Send + Sync + 'static {
+    fn accepts_images(&self) -> bool {
+        false
+    }
+
+    fn reply_with_image(
+        &self,
+        _prompt: Prompt,
+        _image: String,
+    ) -> impl Future<Output = Result<Reply, HarnessError>> + Send {
+        async { Err(HarnessError::Decode("Image input unavailable".into())) }
+    }
+
     fn reply(&self, prompt: Prompt) -> impl Future<Output = Result<Reply, HarnessError>> + Send;
 }
 

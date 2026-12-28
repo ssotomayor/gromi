@@ -406,7 +406,11 @@ async fn serve(
                         }
                     }
                 } else {
-                    let provider = super::provider::Chat::new(entry.preset, config.model.clone());
+                    let provider = super::provider::Chat::with_images(
+                        entry.preset,
+                        config.model.clone(),
+                        entry.forja_images,
+                    );
                     tokio::spawn(super::dms::answer_dms(
                         ledger.clone(),
                         secret,
@@ -464,7 +468,11 @@ async fn serve(
                     }
                 }
             } else {
-                let provider = super::provider::Chat::new(entry.preset, config.model.clone());
+                let provider = super::provider::Chat::with_images(
+                    entry.preset,
+                    config.model.clone(),
+                    entry.forja_images,
+                );
                 tokio::spawn(gromi_agent::run_forever_with(
                     ledger.clone(),
                     url.clone(),
