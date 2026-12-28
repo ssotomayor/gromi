@@ -105,7 +105,7 @@ impl Chat {
                     let permit = DECODERS
                         .try_acquire()
                         .map_err(|_| HarnessError::Decode("Image processing busy".into()))?;
-                    let url = tokio::task::spawn_blocking(move || {
+                    let url = gromi_rt::task::spawn_blocking(move || {
                         let _permit = permit;
                         thumbnail(url)
                     })
@@ -151,7 +151,7 @@ impl Chat {
                 )
             }
             #[cfg(not(windows))]
-            Self::Forja(..) => Err(HarnessError::Network(instructions())),
+            Self::Forja(_config, _) => Err(HarnessError::Network(instructions())),
         }
     }
 }
