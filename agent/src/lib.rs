@@ -9,6 +9,7 @@ mod limits;
 mod runner;
 mod split;
 mod supervise;
+mod warzone;
 
 pub use acp::Acp;
 pub use config::{AgentConfig, ApiKey, Limits, Look, ModelConfig, Provider};

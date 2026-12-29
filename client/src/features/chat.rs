@@ -3858,20 +3858,6 @@ fn Composer(
                 } else {
                     String::new()
                 };
-                #[cfg(all(windows, feature = "desktop"))]
-                let milk = match &entry.item {
-                    Attachment::Image(image)
-                        if total == 1 && dm_peer.is_none() && super::lechear::requested(&text) =>
-                    {
-                        Some(super::lechear::prepare(
-                            &state.peek(),
-                            channel_id,
-                            &text,
-                            &image.url,
-                        ))
-                    }
-                    _ => None,
-                };
                 let result = match &dm_peer {
                     Some(peer) => {
                         send_dm_attachment(
@@ -3901,12 +3887,6 @@ fn Composer(
                         .await
                     }
                 };
-                #[cfg(all(windows, feature = "desktop"))]
-                if result.is_ok()
-                    && let Some(job) = milk
-                {
-                    super::lechear::start(state, gateway.clone(), job);
-                }
                 if *generation.peek() != started {
                     sending.set(None);
                     return;

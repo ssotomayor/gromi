@@ -5,8 +5,9 @@ use crate::harness::{Role, Turn};
 
 pub fn system_prompt(config: &AgentConfig) -> String {
     let mut s = String::new();
-    if !config.prompt.trim().is_empty() {
-        s.push_str(config.prompt.trim());
+    let prompt = crate::warzone::instructions(&config.prompt);
+    if !prompt.trim().is_empty() {
+        s.push_str(prompt.trim());
         s.push_str("\n\n");
     }
     s.push_str(&format!(

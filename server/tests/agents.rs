@@ -432,30 +432,37 @@ async fn a_reconnect_keeps_what_the_ledger_has_counted() {
 #[tokio::test]
 async fn ask_answers_only_the_person_who_asked() {
     let mut w = world(Limits::default()).await;
-    w.member
-        .send(&ClientMessage::InvokeCommand {
-            guild_id: w.guild_id,
-            channel_id: w.text,
-            bot_pubkey: w.agent_key.clone(),
-            command: "ask".into(),
-            args: vec![CommandArg {
-                id: "question".into(),
-                value: ArgValue::Text("is it lunch yet?".into()),
-            }],
-            parent: None,
-        })
-        .await
-        .unwrap();
-    let content = loop {
-        match next_timeout(&mut w.member).await {
-            ServerMessage::CommandResponse { content, .. } => break content,
-            ServerMessage::MessageCreate(m) if m.author_bot => {
-                panic!("a private answer went public")
+    let help = format!("/warzone {} |", w.guild_id);
+    for (question, expected) in [
+        ("is it lunch yet?", "echo: Member: is it lunch yet?"),
+        ("contexto warzone", help.as_str()),
+        ("permisos lechear", "No identifiqué"),
+    ] {
+        w.member
+            .send(&ClientMessage::InvokeCommand {
+                guild_id: w.guild_id,
+                channel_id: w.text,
+                bot_pubkey: w.agent_key.clone(),
+                command: "ask".into(),
+                args: vec![CommandArg {
+                    id: "question".into(),
+                    value: ArgValue::Text(question.into()),
+                }],
+                parent: None,
+            })
+            .await
+            .unwrap();
+        let content = loop {
+            match next_timeout(&mut w.member).await {
+                ServerMessage::CommandResponse { content, .. } => break content,
+                ServerMessage::MessageCreate(m) if m.author_bot => {
+                    panic!("a private answer went public")
+                }
+                _ => {}
             }
-            _ => {}
-        }
-    };
-    assert_eq!(content, "echo: Member: is it lunch yet?");
+        };
+        assert!(content.contains(expected));
+    }
 }
 
 #[tokio::test]

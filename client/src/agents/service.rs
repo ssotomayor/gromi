@@ -473,8 +473,6 @@ async fn serve(
                     config.model.clone(),
                     entry.forja_images,
                 );
-                #[cfg(all(windows, feature = "desktop"))]
-                let provider = provider.for_owner(owner.clone());
                 tokio::spawn(gromi_agent::run_forever_with(
                     ledger.clone(),
                     url.clone(),
