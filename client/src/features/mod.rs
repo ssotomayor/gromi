@@ -99,6 +99,8 @@ pub(crate) mod image_viewer;
 pub mod integrations;
 #[cfg(feature = "ui")]
 mod invite;
+#[cfg(all(windows, feature = "desktop"))]
+pub(crate) mod lechear;
 #[cfg(feature = "ui")]
 pub mod leveling;
 #[cfg(feature = "ui")]

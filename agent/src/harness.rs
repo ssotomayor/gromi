@@ -69,6 +69,21 @@ impl std::fmt::Display for HarnessError {
 
 /// Whatever turns a prompt into a reply. `Http` is the real one; tests plug in their own.
 pub trait Harness: Send + Sync + 'static {
+    fn guild_turn(
+        &self,
+        _guild: Option<gromi_protocol::Id>,
+        _agent: &str,
+        prompt: Prompt,
+        image: Option<String>,
+    ) -> impl Future<Output = Result<Reply, HarnessError>> + Send {
+        async move {
+            match image {
+                Some(image) => self.reply_with_image(prompt, image).await,
+                None => self.reply(prompt).await,
+            }
+        }
+    }
+
     fn accepts_images(&self) -> bool {
         false
     }

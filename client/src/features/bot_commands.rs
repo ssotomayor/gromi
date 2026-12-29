@@ -74,12 +74,23 @@ pub fn BotCommandsSection(bot_pubkey: String) -> Element {
         .filter(|c| !filterable || needle.is_empty() || command_matches(c, &needle))
         .collect();
 
+    #[cfg(all(windows, feature = "desktop"))]
+    let automation = rsx! {
+        if let Some((cid, _)) = channel.as_ref() {
+            if commands.iter().any(|c| c.label.eq_ignore_ascii_case("Lechear")) {
+                super::lechear::Settings { key: "{guild_id}/{cid}/{bot_pubkey}", bot: bot_pubkey.clone(), guild: guild_id, channel: *cid }
+            }
+        }
+    };
+    #[cfg(not(all(windows, feature = "desktop")))]
+    let automation = rsx! {};
     rsx! {
         div { class: "mt-4 flex flex-col gap-2",
             div { class: "flex items-center justify-between gap-2 flex-wrap",
                 span { class: SECTION, {crate::i18n::text("Commands · {0}", &[count.to_string()])} }
                 {where_it_runs(online, channel.as_ref().map(|(_, name)| name.as_str()))}
             }
+            {automation}
             div { class: "rounded-[14px] border border-[var(--border)] bg-[var(--panel-solid)] overflow-hidden",
                 if !online {
                     {notice(icons::CLOUD_OFF, "var(--text-dim)", crate::i18n::text("{0} is offline. Its commands come back when it does.", std::slice::from_ref(&bot_name)))}

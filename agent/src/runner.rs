@@ -394,16 +394,17 @@ impl<H: Harness> Agent<H> {
         let harness = self.harness.clone();
         let channel_id = w.trigger.channel_id;
         let guild = self.guild_of.get(&channel_id).copied();
+        let agent = self.me.clone();
         let public = w.answer.public();
         let (answer, slot) = (w.answer, w.slot);
         let handle = self.tasks.spawn(async move {
             let result = if let Some(preview) = w.preview {
                 match tokio::time::timeout(Duration::from_secs(10), preview).await {
-                    Ok(Ok(image)) => harness.reply_with_image(prompt, image).await,
+                    Ok(Ok(image)) => harness.guild_turn(guild, &agent, prompt, Some(image)).await,
                     _ => Err(HarnessError::ImageUnavailable),
                 }
             } else {
-                harness.reply(prompt).await
+                harness.guild_turn(guild, &agent, prompt, None).await
             };
             Done {
                 channel_id,
