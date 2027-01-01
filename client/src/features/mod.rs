@@ -47,6 +47,8 @@ pub mod dm_call;
 pub(crate) mod dm_call_actor;
 pub(crate) mod dm_call_view;
 #[cfg(feature = "ui")]
+mod dm_failure;
+#[cfg(feature = "ui")]
 mod dm_images;
 #[cfg(feature = "ui")]
 pub(crate) mod dm_menu;

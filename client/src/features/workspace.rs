@@ -533,6 +533,7 @@ pub fn WorkspaceView(
     let poll_target = use_signal(|| None::<crate::protocol::Id>);
     use_context_provider(|| super::polls::PollTarget(poll_target));
     super::stickers::use_sticker_maker();
+    super::dm_failure::use_failure_shown();
     let events_target = use_signal(|| None::<crate::protocol::Id>);
     use_context_provider(|| super::events::EventsTarget(events_target));
 
@@ -679,6 +680,7 @@ pub fn WorkspaceView(
             crate::features::profiles::ProfileCard {}
             crate::features::chat::ImageViewer {}
             super::bookmarks::BookmarksDialog {}
+            super::dm_failure::DmFailureDialog {}
             if status == ConnectionStatus::Connecting {
                 ConnectingOverlay { target: connecting_target(&params.mode) }
             }

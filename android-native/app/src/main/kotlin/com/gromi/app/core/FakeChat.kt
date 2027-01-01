@@ -8,6 +8,7 @@ import com.gromi.app.model.Channel
 import com.gromi.app.model.ChatWindow
 import com.gromi.app.model.CustomEmoji
 import com.gromi.app.model.Delivery
+import com.gromi.app.model.DmFailure
 import com.gromi.app.model.DmImage
 import com.gromi.app.model.DmImageStatus
 import com.gromi.app.model.EmojiGroup
@@ -24,6 +25,7 @@ import com.gromi.app.model.PollAnswer
 import com.gromi.app.model.PollDuration
 import com.gromi.app.model.PollRules
 import com.gromi.app.model.Rank
+import com.gromi.app.model.RelayFailure
 import com.gromi.app.model.ReactionChip
 import com.gromi.app.model.ReplyPreview
 import com.gromi.app.model.SavedGroup
@@ -372,6 +374,24 @@ internal class FakeChat(
             delay(SETTLE)
             update(channelId, messageId) { it.copy(row = it.row.copy(delivery = null)) }
         }
+    }
+
+    fun dmFailure(messageId: String): DmFailure? = channelOf(messageId)?.let {
+        DmFailure(
+            summary = "None of the relays this person receives messages on accepted it.",
+            clockHint = null,
+            relays = listOf(
+                RelayFailure("nos.lol", "refused it: rate-limited: slow down"),
+                RelayFailure("relay.damus.io", "did not answer"),
+            ),
+            code = "K7QF-2MXP",
+            report = listOf("code: K7QF-2MXP", "os: android", "relay_1: nos.lol refused: rate-limited: slow down", "relay_2: relay.damus.io no answer"),
+        )
+    }
+
+    suspend fun sendDmReport(): Result<Unit> {
+        delay(SETTLE)
+        return Result.success(Unit)
     }
 
     fun markRead(channelId: String) {
@@ -831,6 +851,7 @@ internal class FakeChat(
         card = card,
         pinned = pinned,
         delivery = delivery,
+        failureKnown = delivery == Delivery.Failed,
         editPending = false,
         expiresAtMillis = expires,
         canEdit = false,

@@ -28,6 +28,7 @@ import com.gromi.app.ffi.ChatWindow as FfiChatWindow
 import com.gromi.app.ffi.Delivery as FfiDelivery
 import com.gromi.app.ffi.DividerStyle as FfiDividerStyle
 import com.gromi.app.ffi.DmCall as FfiDmCall
+import com.gromi.app.ffi.DmFailure as FfiDmFailure
 import com.gromi.app.ffi.DmImage as FfiDmImage
 import com.gromi.app.ffi.DmImageStatus as FfiDmImageStatus
 import com.gromi.app.ffi.DmLast as FfiDmLast
@@ -46,6 +47,7 @@ import com.gromi.app.ffi.MessageRow as FfiMessageRow
 import com.gromi.app.ffi.NodeKind as FfiNodeKind
 import com.gromi.app.ffi.RailState as FfiRailState
 import com.gromi.app.ffi.ReactionChip as FfiReactionChip
+import com.gromi.app.ffi.RelayFailure as FfiRelayFailure
 import com.gromi.app.ffi.ServerReach as FfiServerReach
 import com.gromi.app.ffi.TrackStats as FfiTrackStats
 import com.gromi.app.ffi.Video as FfiVideo
@@ -118,6 +120,7 @@ class MappingTest {
         voiceInviteCard = null,
         pinned = true,
         delivery = delivery,
+        failureKnown = delivery == FfiDelivery.FAILED,
         editPending = false,
         expiresAtMillis = null,
         mine = mine,
@@ -143,6 +146,17 @@ class MappingTest {
         assertEquals(Delivery.Pending, mapped.delivery)
         assertTrue(mapped.pinned && mapped.canBookmark)
         assertNull(mapped.call)
+    }
+
+    @Test
+    fun aFailedDmKeepsWhyAndTheWholeReport() {
+        assertTrue(messageRow(row(delivery = FfiDelivery.FAILED)).failureKnown)
+        val report = listOf("code: K7QF-2MXP", "relay_1: nos.lol no answer")
+        val mapped = dmFailure(FfiDmFailure("None took it.", "Clock is off.", listOf(FfiRelayFailure("nos.lol", "did not answer")), "K7QF-2MXP", report))
+        assertEquals("Clock is off.", mapped.clockHint)
+        assertEquals("did not answer", mapped.relays.single().said)
+        assertEquals("K7QF-2MXP", mapped.code)
+        assertEquals(report, mapped.report)
     }
 
     @Test

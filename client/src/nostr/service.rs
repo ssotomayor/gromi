@@ -848,7 +848,11 @@ pub fn spawn_nostr(
                 _ = delivery_tick.tick(), if outbox.queued() => {
                     for (id, wraps) in outbox.dispatch(gromi_rt::clock::Instant::now()) {
                         show(&mut state, &outbox, id);
-                        let delivery = senders.publish_dm(wraps.theirs, routes.targets(&wraps.peer, &relays));
+                        let delivery = senders.publish_dm(
+                            wraps.theirs,
+                            routes.targets(&wraps.peer, &relays),
+                            routes.knows(&wraps.peer),
+                        );
                         let result_tx = delivery_tx.clone();
                         pool.publish(wraps.ours);
                         spawn(async move {
@@ -868,13 +872,11 @@ pub fn spawn_nostr(
                     }
                 }
                 result = delivery_rx.recv() => {
-                    if let Some((id, status)) = result {
-                        let answer = Input::Answer { accepted: status == super::delivery::Delivery::Accepted };
-                        if advance(&mut state, &mut outbox, id, answer).is_some_and(|change| change.effect == Effect::Accepted)
-                            && let Err(error) = super::delivery::persist(&our_pubkey, &outbox).await
-                        {
-                            state.write().error_toast = Some(format!("Could not update pending messages: {error}"));
-                        }
+                    if let Some((id, sent)) = result
+                        && answered(&mut state, &mut outbox, id, sent)
+                        && let Err(error) = super::delivery::persist(&our_pubkey, &outbox).await
+                    {
+                        state.write().error_toast = Some(format!("Could not update pending messages: {error}"));
                     }
                 }
                 _ = &mut first_wait, if started.elapsed() < REPLAY_PATIENCE => {}
@@ -1096,7 +1098,7 @@ pub fn spawn_nostr(
                     Some(RelayEvent::Disconnected { relay, why }) => {
                         // Pool retries automatically; this is the only source
                         // of the disconnect reason for status.
-                        eprintln!("[nostr] {relay}: disconnected ({why}), retrying");
+                        tracing::warn!(%relay, %why, "DM relay disconnected, retrying");
                         replay.disconnected(&relay);
                         state.write().nostr_relays_up.remove(&relay);
                         if let Some(done) = history.disconnected(&relay) {
@@ -1114,16 +1116,10 @@ pub fn spawn_nostr(
                         // rejection is not a failure but is the only signal of
                         // partial delivery.
                         if !accepted {
-                            eprintln!(
-                                "[nostr] {relay}: rejected event {id}{}",
-                                if message.is_empty() {
-                                    String::new()
-                                } else {
-                                    format!(" ({message})")
-                                }
-                            );
+                            tracing::warn!(%relay, %id, %message, "Relay refused an event");
                         }
                     }
+                    Some(RelayEvent::Clock { .. }) => {}
                     Some(RelayEvent::EndOfStored { relay, subscription, count }) => {
                         if subscription == SUB_DM_CATCH_UP {
                             if catch_up.finished(&relay, count, &state.peek().nostr_relays_up, gromi_rt::clock::Instant::now()) {
@@ -1533,6 +1529,7 @@ fn mark(
         }
     }
     let mut s = state.write();
+    s.dm_failures.remove(&id);
     match mark {
         Some(mark) => {
             s.dm_delivery.insert(id, mark);
@@ -1553,6 +1550,25 @@ fn advance(
     let change = outbox.apply(id, input, gromi_rt::clock::Instant::now())?;
     mark(state, outbox, id, change.mark);
     Some(change)
+}
+
+/// Settles a publication, keeping why it failed for its row; true once it left the outbox.
+fn answered(
+    state: &mut Store<AppState>,
+    outbox: &mut Outbox,
+    id: Id,
+    sent: Result<(), super::failure::Failure>,
+) -> bool {
+    let accepted = sent.is_ok();
+    let Some(change) = advance(state, outbox, id, Input::Answer { accepted }) else {
+        return false;
+    };
+    if let Err(failure) = sent
+        && change.mark == Some(super::delivery::Delivery::Failed)
+    {
+        state.write().dm_failures.insert(id, failure);
+    }
+    change.effect == Effect::Accepted
 }
 
 /// Takes a held row away: its message was wrapped, or its image went out or was cancelled.
@@ -2432,6 +2448,47 @@ mod tests {
             state.write().error_toast = None;
             refuse_emoji(&mut state, &mut outbox, "upload");
             assert!(state.read().error_toast.is_none());
+        });
+    }
+
+    #[test]
+    fn a_failed_send_keeps_its_reason_until_it_is_retried() {
+        use super::super::failure::{Attempt, Cause, Failure};
+        use super::super::outbox::{Kind, Wraps};
+        use dioxus::prelude::*;
+        let mut dom = VirtualDom::new(|| rsx! {});
+        dom.rebuild_checked();
+        dom.in_scope(ScopeId::ROOT, || {
+            let secret = secp256k1::SecretKey::from_slice(&[3; 32]).unwrap();
+            let (me, peer) = (event::xonly_hex(&secret), key('b'));
+            let mut state = Signal::new(AppState::empty());
+            let mut outbox = Outbox::default();
+            let now = gromi_rt::clock::Instant::now();
+            let failure = || {
+                let said = Cause::Refused("rate-limited: slow down".into());
+                let relays = Attempt::from([("wss://a.example".to_string(), said)]);
+                Failure::new(relays, true, std::time::Duration::from_secs(8), None)
+            };
+            let wrapped = event::sign_with(&secret, 1, 1059, vec![], me);
+            let mut sent = |id: u128, kind: Kind, outbox: &mut Outbox| {
+                let wraps = Wraps {
+                    peer: peer.clone(),
+                    theirs: wrapped.clone(),
+                    ours: wrapped.clone(),
+                };
+                outbox.queue(Id::from_u128(id), wraps, kind, now, false);
+                outbox.dispatch(now);
+                answered(&mut state, outbox, Id::from_u128(id), Err(failure()))
+            };
+            assert!(!sent(1, Kind::Chat, &mut outbox));
+            // An edit retries on its own and has no row to explain.
+            assert!(!sent(2, Kind::System { attempts: 0 }, &mut outbox));
+            let id = Id::from_u128(1);
+            assert_eq!(state.read().dm_failures.len(), 1);
+            assert!(state.read().dm_failures.contains_key(&id));
+
+            advance(&mut state, &mut outbox, id, Input::Retry);
+            assert!(state.read().dm_failures.is_empty());
         });
     }
 

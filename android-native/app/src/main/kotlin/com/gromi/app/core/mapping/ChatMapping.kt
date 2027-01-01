@@ -7,6 +7,7 @@ import com.gromi.app.model.AttachmentDraft
 import com.gromi.app.model.ChatWindow
 import com.gromi.app.model.CustomEmoji
 import com.gromi.app.model.Delivery
+import com.gromi.app.model.DmFailure
 import com.gromi.app.model.DmImage
 import com.gromi.app.model.DmImageStatus
 import com.gromi.app.model.EmojiGroup
@@ -18,6 +19,7 @@ import com.gromi.app.model.MessageCard
 import com.gromi.app.model.MessageRow
 import com.gromi.app.model.Rank
 import com.gromi.app.model.ReactionChip
+import com.gromi.app.model.RelayFailure
 import com.gromi.app.model.ReplyPreview
 import com.gromi.app.model.Sticker
 import com.gromi.app.model.StickerShelf
@@ -27,6 +29,7 @@ import com.gromi.app.ffi.AttachmentDraft as FfiAttachmentDraft
 import com.gromi.app.ffi.ChatWindow as FfiChatWindow
 import com.gromi.app.ffi.CustomEmoji as FfiCustomEmoji
 import com.gromi.app.ffi.Delivery as FfiDelivery
+import com.gromi.app.ffi.DmFailure as FfiDmFailure
 import com.gromi.app.ffi.DmImage as FfiDmImage
 import com.gromi.app.ffi.DmImageStatus as FfiDmImageStatus
 import com.gromi.app.ffi.EmojiGroup as FfiEmojiGroup
@@ -71,6 +74,8 @@ fun delivery(d: FfiDelivery): Delivery = when (d) {
     FfiDelivery.ACCEPTED -> Delivery.Accepted
     FfiDelivery.FAILED -> Delivery.Failed
 }
+
+fun dmFailure(f: FfiDmFailure) = DmFailure(f.summary, f.clockHint, f.relays.map { RelayFailure(it.relay, it.said) }, f.code, f.report)
 
 fun dmImageStatus(s: FfiDmImageStatus) = when (s) {
     FfiDmImageStatus.UPLOADING -> DmImageStatus.Uploading
@@ -127,6 +132,7 @@ fun messageRow(r: FfiMessageRow, avatars: Map<String, String>): MessageRow = Mes
     },
     pinned = r.pinned,
     delivery = r.delivery?.let(::delivery),
+    failureKnown = r.failureKnown,
     editPending = r.editPending,
     expiresAtMillis = r.expiresAtMillis,
     canEdit = r.canEdit,

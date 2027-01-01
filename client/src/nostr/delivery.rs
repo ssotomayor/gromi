@@ -1,10 +1,12 @@
 use gromi_rt::clock::Instant;
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::sync::broadcast;
 
 use super::event::Event;
+use super::failure::{Attempt, Cause, Failure};
 use super::relay::{RelayEvent, RelayPool};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +53,10 @@ impl Routes {
         self.1.contains(peer)
     }
 
+    pub fn knows(&self, peer: &str) -> bool {
+        self.0.contains_key(peer)
+    }
+
     pub fn targets(&self, peer: &str, fallback: &[String]) -> Vec<String> {
         self.0
             .get(peer)
@@ -87,7 +93,22 @@ const ANSWER_DEADLINE: Duration = Duration::from_secs(15);
 struct Answer {
     relay: String,
     id: String,
-    accepted: bool,
+    /// What the relay said when it refused.
+    refused: Option<String>,
+}
+
+/// What the sockets say of themselves, for a relay that never answers.
+#[derive(Default)]
+struct Links {
+    /// Why each relay is down; absent while it is up.
+    down: HashMap<String, String>,
+    clock_ahead: Option<i64>,
+}
+
+type SharedLinks = Arc<Mutex<Links>>;
+
+fn locked(links: &SharedLinks) -> std::sync::MutexGuard<'_, Links> {
+    links.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The connections to the relays recipients listen on, kept for the session.
@@ -98,6 +119,7 @@ struct Answer {
 pub struct Senders {
     pools: HashMap<String, (RelayPool, Instant)>,
     answers: broadcast::Sender<Answer>,
+    links: SharedLinks,
 }
 
 impl Default for Senders {
@@ -114,6 +136,7 @@ impl Senders {
         Self {
             pools: HashMap::new(),
             answers,
+            links: SharedLinks::default(),
         }
     }
 
@@ -134,25 +157,39 @@ impl Senders {
         }
         let (pool, mut events) =
             RelayPool::connect_with_wakeups(vec![url.to_string()], super::wakeups());
+        locked(&self.links)
+            .down
+            .insert(url.to_string(), "still connecting".into());
         let answers = self.answers.clone();
+        let links = self.links.clone();
         gromi_rt::spawn(async move {
             while let Some(event) = events.recv().await {
-                if let RelayEvent::Published {
-                    relay,
-                    id,
-                    accepted,
-                    message,
-                } = event
-                {
-                    let accepted = accepted || message.starts_with("duplicate:");
-                    if !accepted {
-                        eprintln!("[nostr] {relay}: rejected event {id} ({message})");
-                    }
-                    let _ = answers.send(Answer {
+                match event {
+                    RelayEvent::Published {
                         relay,
                         id,
                         accepted,
-                    });
+                        message,
+                    } => {
+                        let accepted = accepted || message.starts_with("duplicate:");
+                        if !accepted {
+                            tracing::warn!(%relay, %id, %message, "Relay refused an event");
+                        }
+                        let _ = answers.send(Answer {
+                            relay,
+                            id,
+                            refused: (!accepted).then_some(message),
+                        });
+                    }
+                    RelayEvent::Connected(relay) => {
+                        locked(&links).down.remove(&relay);
+                    }
+                    RelayEvent::Disconnected { relay, why } => {
+                        tracing::warn!(%relay, %why, "Delivery relay disconnected");
+                        locked(&links).down.insert(relay, why);
+                    }
+                    RelayEvent::Clock { ahead, .. } => locked(&links).clock_ahead = Some(ahead),
+                    RelayEvent::Event { .. } | RelayEvent::EndOfStored { .. } => {}
                 }
             }
         });
@@ -172,33 +209,52 @@ impl Senders {
         for url in &expected {
             self.pool(url).publish(event.clone());
         }
-        await_answers(answers, event.id, expected, ANSWER_DEADLINE)
+        let answer = await_answers(answers, event.id, expected, ANSWER_DEADLINE);
+        async move { delivery(&answer.await) }
     }
 
+    /// `listed`: `urls` are the recipient's own, not our guess at them.
     pub fn publish_dm(
         &mut self,
         event: Event,
         urls: Vec<String>,
-    ) -> impl Future<Output = Delivery> + use<> {
+        listed: bool,
+    ) -> impl Future<Output = Result<(), Failure>> + use<> {
         let expected: HashSet<String> = urls.into_iter().collect();
         let pools: Vec<_> = expected.iter().map(|url| self.pool(url)).collect();
-        let has_targets = !pools.is_empty();
         let answers = self.answers.clone();
-        retry_dm(
-            move || {
-                let receiver = answers.subscribe();
-                for pool in &pools {
-                    pool.publish(event.clone());
-                }
-                await_answers(
-                    receiver,
-                    event.id.clone(),
-                    expected.clone(),
-                    ANSWER_DEADLINE,
-                )
-            },
-            has_targets,
-        )
+        let links = self.links.clone();
+        let started = Instant::now();
+        async move {
+            let tried = retry_dm(
+                || {
+                    let receiver = answers.subscribe();
+                    for pool in &pools {
+                        pool.publish(event.clone());
+                    }
+                    let answer = await_answers(
+                        receiver,
+                        event.id.clone(),
+                        expected.clone(),
+                        ANSWER_DEADLINE,
+                    );
+                    let (expected, links) = (&expected, &links);
+                    async move {
+                        answer
+                            .await
+                            .map_err(|refused| causes(expected, refused, &locked(links).down))
+                    }
+                },
+                !pools.is_empty(),
+            )
+            .await;
+            tried.map_err(|attempt| {
+                let ahead = locked(&links).clock_ahead;
+                let failure = Failure::new(attempt, listed, started.elapsed(), ahead);
+                failure.log();
+                failure
+            })
+        }
     }
 
     /// Publish an expiring signal to every relay, retrying each once, for as long
@@ -226,8 +282,9 @@ impl Senders {
                         let answers = answers.subscribe();
                         pool.publish(event.clone());
                         let expected = HashSet::from([url.clone()]);
-                        if await_answers(answers, event.id.clone(), expected, deadline).await
-                            == Delivery::Accepted
+                        if await_answers(answers, event.id.clone(), expected, deadline)
+                            .await
+                            .is_ok()
                         {
                             return Delivery::Accepted;
                         }
@@ -252,47 +309,75 @@ impl Senders {
     }
 }
 
-async fn retry_dm<F: Future<Output = Delivery>>(
+fn delivery<E>(result: &Result<(), E>) -> Delivery {
+    match result {
+        Ok(()) => Delivery::Accepted,
+        Err(_) => Delivery::Failed,
+    }
+}
+
+fn causes(
+    expected: &HashSet<String>,
+    mut refused: HashMap<String, String>,
+    down: &HashMap<String, String>,
+) -> Attempt {
+    expected
+        .iter()
+        .map(|relay| {
+            let cause = match (refused.remove(relay), down.get(relay)) {
+                (Some(said), _) => Cause::Refused(said),
+                (None, Some(why)) => Cause::Unreachable(why.clone()),
+                (None, None) => Cause::Silent,
+            };
+            (relay.clone(), cause)
+        })
+        .collect()
+}
+
+async fn retry_dm<F: Future<Output = Result<(), Attempt>>>(
     mut attempt: impl FnMut() -> F,
     has_targets: bool,
-) -> Delivery {
+) -> Result<(), Attempt> {
+    let mut known = Attempt::new();
     if !has_targets {
-        return Delivery::Failed;
+        return Err(known);
     }
     for delay in [0, 2, 6] {
         if delay != 0 {
             gromi_rt::time::sleep(Duration::from_secs(delay)).await;
         }
-        if attempt().await == Delivery::Accepted {
-            return Delivery::Accepted;
+        match attempt().await {
+            Ok(()) => return Ok(()),
+            Err(causes) => super::failure::merge(&mut known, causes),
         }
     }
-    Delivery::Failed
+    Err(known)
 }
 
+/// The error is what each relay that answered said in refusing.
 async fn await_answers(
     mut answers: broadcast::Receiver<Answer>,
     id: String,
     expected: HashSet<String>,
     deadline: Duration,
-) -> Delivery {
+) -> Result<(), HashMap<String, String>> {
+    let mut refused = HashMap::new();
     if expected.is_empty() {
-        return Delivery::Failed;
+        return Err(refused);
     }
-    let mut rejected = HashSet::new();
     let deadline = gromi_rt::time::sleep(deadline);
     tokio::pin!(deadline);
     loop {
         tokio::select! {
-            _ = &mut deadline => return Delivery::Failed,
+            _ = &mut deadline => return Err(refused),
             answer = answers.recv() => match answer {
                 Ok(answer) if answer.id == id && expected.contains(&answer.relay) => {
-                    if answer.accepted { return Delivery::Accepted; }
-                    rejected.insert(answer.relay);
-                    if rejected.len() == expected.len() { return Delivery::Failed; }
+                    let Some(said) = answer.refused else { return Ok(()); };
+                    refused.insert(answer.relay, said);
+                    if refused.len() == expected.len() { return Err(refused); }
                 }
                 Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
-                Err(broadcast::error::RecvError::Closed) => return Delivery::Failed,
+                Err(broadcast::error::RecvError::Closed) => return Err(refused),
             }
         }
     }
@@ -390,23 +475,77 @@ mod tests {
 
     #[tokio::test]
     async fn dm_publication_retries_until_a_relay_accepts() {
-        let mut attempts = [Delivery::Failed, Delivery::Accepted].into_iter();
+        let mut attempts = [Err(Attempt::new()), Ok(())].into_iter();
         assert_eq!(
             retry_dm(|| std::future::ready(attempts.next().unwrap()), true).await,
-            Delivery::Accepted
+            Ok(())
         );
 
         let mut attempts = 0;
         let result = retry_dm(
             || {
                 attempts += 1;
-                std::future::ready(Delivery::Failed)
+                std::future::ready(Err(Attempt::new()))
             },
             true,
         )
         .await;
-        assert_eq!(result, Delivery::Failed);
+        assert_eq!(result, Err(Attempt::new()));
         assert_eq!(attempts, 3);
+    }
+
+    #[test]
+    fn each_relay_that_took_nothing_has_its_own_cause() {
+        let urls = [
+            "wss://no.example",
+            "wss://down.example",
+            "wss://quiet.example",
+        ];
+        let pair = |url: &str, said: &str| HashMap::from([(url.to_string(), said.to_string())]);
+        assert_eq!(
+            causes(
+                &urls.iter().map(|url| url.to_string()).collect(),
+                pair(urls[0], "blocked: no"),
+                &pair(urls[1], "dns error"),
+            ),
+            Attempt::from([
+                (urls[0].to_string(), Cause::Refused("blocked: no".into())),
+                (urls[1].to_string(), Cause::Unreachable("dns error".into())),
+                (urls[2].to_string(), Cause::Silent),
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_dm_no_relay_took_says_what_the_relay_said() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+        let secret = secp256k1::SecretKey::from_slice(&[7; 32]).unwrap();
+        let event = event::sign_with(&secret, 123, 1059, vec![], "test".into());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let relay = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+            for _ in 0..3 {
+                let raw = socket.next().await.unwrap().unwrap().into_text().unwrap();
+                let frame: serde_json::Value = serde_json::from_str(&raw).unwrap();
+                let no = serde_json::json!(["OK", frame[1]["id"], false, "blocked: not you"]);
+                socket.send(Message::Text(no.to_string())).await.unwrap();
+            }
+        });
+        let mut senders = Senders::new();
+        let failure = senders
+            .publish_dm(event.clone(), vec![url.clone()], false)
+            .await
+            .unwrap_err();
+        relay.await.unwrap();
+        let said = Cause::Refused("blocked: not you".into());
+        assert_eq!(failure.relays, Attempt::from([(url, said)]));
+        assert!(!failure.listed);
+
+        let nowhere = senders.publish_dm(event, vec![], true).await.unwrap_err();
+        assert!(nowhere.relays.is_empty());
     }
 
     #[test]
@@ -644,9 +783,9 @@ mod tests {
         let mut senders = Senders::new();
         assert_eq!(
             senders
-                .publish_dm(event.clone(), vec![rejected, accepted])
+                .publish_dm(event.clone(), vec![rejected, accepted], true)
                 .await,
-            Delivery::Accepted
+            Ok(())
         );
         task1.await.unwrap();
         task2.await.unwrap();

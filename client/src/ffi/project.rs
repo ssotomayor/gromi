@@ -448,6 +448,8 @@ pub struct MessageRow {
     pub pinned: bool,
     /// An outgoing DM's relay state.
     pub delivery: Option<Delivery>,
+    /// `dm_failure` can say why this DM was not sent.
+    pub failure_known: bool,
     pub edit_pending: bool,
     /// A voice invite's end: the row goes then.
     pub expires_at_millis: Option<i64>,
@@ -1679,6 +1681,7 @@ pub(crate) fn message_row(
             crate::nostr::delivery::Delivery::Accepted => Delivery::Accepted,
             crate::nostr::delivery::Delivery::Failed => Delivery::Failed,
         }),
+        failure_known: s.dm_failures.contains_key(&m.id),
         edit_pending: s.pending_edits.contains(&m.id),
         expires_at_millis: crate::features::message_expiry(m).map(|at| at * 1000),
         mine: powers.mine,

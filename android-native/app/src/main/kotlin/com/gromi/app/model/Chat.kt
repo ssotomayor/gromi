@@ -51,6 +51,20 @@ data class ChatWindow(
     val files: Boolean get() = isDm || stickers
 }
 
+/** Why a DM was not sent, and the report that would go out on a press: [report] is all of it. */
+@Immutable
+data class DmFailure(
+    val summary: String,
+    /** This phone's clock is far enough off for relays to refuse what it dates. */
+    val clockHint: String?,
+    val relays: List<RelayFailure>,
+    val code: String,
+    val report: List<String>,
+)
+
+@Immutable
+data class RelayFailure(val relay: String, val said: String)
+
 @Immutable
 data class MessageRow(
     val id: String,
@@ -87,6 +101,8 @@ data class MessageRow(
     val pinned: Boolean,
     /** An outgoing DM's relay state (`dm_delivery`); null when there is none to show. */
     val delivery: Delivery?,
+    /** `Core.dmFailure` can say why this DM was not sent. */
+    val failureKnown: Boolean = false,
     /** An edit sent and not yet confirmed (`pending_edits`). */
     val editPending: Boolean,
     /** A voice invite's end: the row disappears then. */

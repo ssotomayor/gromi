@@ -131,6 +131,7 @@ private fun Conversation(window: ChatWindow, vm: ChatViewModel, nav: ChatNav, mo
     var origin by remember { mutableStateOf(Offset.Zero) }
     var reactAnchor by remember { mutableStateOf<Rect?>(null) }
     var sheet by rememberSaveable { mutableStateOf(false) }
+    var failureOf by rememberSaveable { mutableStateOf<String?>(null) }
     BackEntry(BackPriority.OVERLAY, enabled = overlay != null) { overlay = null }
     BackEntry(BackPriority.OVERLAY, enabled = vm.panel != null) { vm.showPanel(null) }
     BackEntry(BackPriority.OVERLAY, enabled = vm.reacting != null) { vm.closeReactions() }
@@ -161,6 +162,7 @@ private fun Conversation(window: ChatWindow, vm: ChatViewModel, nav: ChatNav, mo
             onJump = vm::jumpToQuoted,
             onLink = onLink,
             onRetry = vm::retry,
+            onFailure = { failureOf = it.id },
             onAuthor = vm::openProfile,
             onEditChange = vm::onEditChange,
             onEditSave = vm::saveEdit,
@@ -354,6 +356,7 @@ private fun Conversation(window: ChatWindow, vm: ChatViewModel, nav: ChatNav, mo
                     onClose = { sheet = false },
                 )
             }
+            failureOf?.let { id -> DmFailureSheet(id, vm) { failureOf = null } }
             when (val shown = overlay) {
                 null -> Unit
                 is RowOverlay.Menu -> {

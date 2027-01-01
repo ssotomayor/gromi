@@ -18,6 +18,7 @@ import com.gromi.app.model.CropShape
 import com.gromi.app.model.DirectoryAnswer
 import com.gromi.app.model.DividerStyle
 import com.gromi.app.model.DmCall
+import com.gromi.app.model.DmFailure
 import com.gromi.app.model.DiscordImport
 import com.gromi.app.model.DmRow
 import com.gromi.app.model.DraftState
@@ -185,6 +186,12 @@ interface Core : SettingsCore, AppsCore {
 
     /** `NostrCmd::Retry` for a DM the relays did not accept. */
     fun retry(messageId: String)
+
+    /** Null once the message has gone, or when it failed before this launch. */
+    suspend fun dmFailure(messageId: String): DmFailure?
+
+    /** Posts [DmFailure.report]; only ever on the person's own press. */
+    suspend fun sendDmReport(messageId: String): Result<Unit>
     fun setTyping(channelId: String)
     fun markRead(channelId: String)
 
