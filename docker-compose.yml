@@ -73,6 +73,24 @@ services:
       # A host path in .env; unset mounts nothing real and the relay only logs its sends.
       - ${GROMI_PUSH_FCM_CREDENTIALS:-/dev/null}:/run/secrets/fcm-service-account.json:ro
 
+  # Failure reports people choose to send; only for whoever runs the address the app posts to.
+  reports:
+    profiles: [reports]
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    restart: unless-stopped
+    command: --config /etc/collector.yaml
+    # Root, to write a volume Docker makes root's, and so without any capability.
+    user: "0:0"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    mem_limit: 256m
+    ports:
+      - "127.0.0.1:4318:4318"
+    volumes:
+      - ./deploy/reports/collector.yaml:/etc/collector.yaml:ro
+      - reports-data:/data
+
   livekit:
     image: livekit/livekit-server:latest
     restart: unless-stopped
@@ -87,3 +105,4 @@ volumes:
   gromi-data:
   rendezvous-data:
   push-relay-data:
+  reports-data:

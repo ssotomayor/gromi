@@ -628,6 +628,8 @@ class FakeCore private constructor(
     override fun pin(channelId: String, messageId: String, pinned: Boolean) = fakeChat.pin(channelId, messageId, pinned)
     override fun toggleBookmark(channelId: String, messageId: String) = fakeChat.toggleBookmark(channelId, messageId)
     override fun retry(messageId: String) = fakeChat.retry(messageId)
+    override suspend fun dmFailure(messageId: String) = fakeChat.dmFailure(messageId)
+    override suspend fun sendDmReport(messageId: String): Result<Unit> = fakeChat.sendDmReport()
     override fun setTyping(channelId: String) = Unit
     override fun markRead(channelId: String) {
         fakeChat.markRead(channelId)

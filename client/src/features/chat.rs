@@ -1517,6 +1517,8 @@ fn PersonRow(message: Message, grouped: bool, on_jump: Option<EventHandler<()>>)
     };
 
     let nostr_retry = nostr.clone();
+    let failure_shown = try_use_context::<super::dm_failure::FailureShown>()
+        .filter(|_| state.read().dm_failures.contains_key(&message_id));
     let (mark, sending_dim) = delivery_look(delivery, false);
     let delivery_mark = (mark != DeliveryMark::None).then(move || {
         let icon = "inline-block w-3 h-3 align-[-1px] text-[var(--text-dim)]";
@@ -1535,6 +1537,10 @@ fn PersonRow(message: Message, grouped: bool, on_jump: Option<EventHandler<()>>)
             DeliveryMark::Failed => rsx! {
                 span { class: "text-[10px] text-[var(--danger)]",
                     {crate::i18n::text("Not sent · ", &[])}
+                    if let Some(super::dm_failure::FailureShown(mut shown)) = failure_shown {
+                        button { class: "underline", onclick: move |_| shown.set(Some(message_id)), {crate::i18n::text("Why?", &[])} }
+                        " · "
+                    }
                     button { class: "underline", onclick: move |_| nostr_retry.send(crate::nostr::service::NostrCmd::Retry { message_id }), {crate::i18n::text("Retry", &[])} }
                 }
             },

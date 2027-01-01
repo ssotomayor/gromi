@@ -113,6 +113,7 @@ peer's IP, and a proxy makes every host the same peer.
 | `GROMI_RENDEZVOUS_URL` | `ws://rendezvous.usegromi.xyz:7700` | presets the rendezvous; plain `ws://`, since most run without TLS. An `https://` page asks a `ws://<host>:7700` rendezvous at `https://<host>` instead |
 | `GROMI_DM_ICE_SERVERS` | `[{"urls":["stun:stun.cloudflare.com:3478"]}]` | JSON list of STUN/TURN servers for private DM calls; each entry accepts `urls`, `username`, `password`. Credentials stay local and are never sent through Nostr |
 | `GROMI_DM_RELAY_ONLY` | off | `1` requires a configured TURN server and excludes direct media connections |
+| `GROMI_REPORT_URL` | `https://reports.usegromi.xyz/v1/logs` | where "Send report" on a DM that was not sent posts, and only on that press: an OTLP/HTTP log endpoint. Read at compile time and overridden at run time |
 | `GIPHY_API_KEY` | the build's | GIF picker key. Read at compile time (CI secret `GIPHY_API_KEY`) and overridden at run time; unset in both hides the GIF button. A job reads secrets when it starts, so a run already going when the secret is set ships without it; CI has no manual trigger, the next push to master builds it in. Searches go from the client to GIPHY; readers fetch the GIF from GIPHY too |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | the build's | Google Drive backup and "Sign in with Google" on desktop. Android needs neither: Play services matches the APK to the Cloud project's Android OAuth client by package and signing SHA-1, so a debug APK signed by an unregistered keystore gets a sign-in error. Read at compile time (CI secrets of the same names) and overridden at run time; either unset hides both. The Desktop-app OAuth client of the Google Cloud project, scope `drive.appdata` only. Same rule as `GIPHY_API_KEY`: a run started before the secret existed ships without it |
 | `FIREBASE_APP_ID`, `FIREBASE_APP_ID_DEBUG`, `FIREBASE_API_KEY`, `FIREBASE_SENDER_ID`, `FIREBASE_PROJECT_ID` | the build's | Android push. The `android-native` Gradle build reads them from the environment or `-P` properties and writes them as string resources (`resValue`), never into the repo; Firebase reads them when the process starts. Google matches the app by package and app id: `FIREBASE_APP_ID` is `com.gromi.app`'s, `FIREBASE_APP_ID_DEBUG` is `com.gromi.app.debug`'s, and a debug build without its own id has no push rather than borrowing the release one. Client identifiers, not signing material: CI passes the secrets of the same names to PR builds too. Any of the four for a package unset: the APK still builds, Firebase never starts, no device is registered and the setting describes alerts only while the app runs. Not overridable at run time. Same rule as `GIPHY_API_KEY`: a run started before the secret existed ships without it |
@@ -285,6 +286,18 @@ Android also writes every line to logcat under the tag `Gromi`, since a
 release APK's private storage cannot be read: `adb logcat -s Gromi`, or a
 bug report taken from Developer options while the app is frozen.
 
+**Failure reports.** `docker compose --profile reports up -d reports` runs an
+OpenTelemetry Collector that appends what people choose to send to the
+`reports-data` volume: ten 10 MB files at most, none older than 30 days
+(`deploy/reports/collector.yaml`). Anyone can post to it, so a flood can push
+real reports out; nginx's per-address limit only slows one. To read one by the
+code the person gives you:
+
+```bash
+grep -h K7QF-2MXP "$(docker volume inspect -f '{{.Mountpoint}}' gromi_reports-data)"/*.jsonl |
+  jq '.resourceLogs[].scopeLogs[].logRecords[].attributes | map({(.key): .value.stringValue}) | add'
+```
+
 The workspace shows separate Server and Voice indicators on hosts and guests.
 Server follows the selected QUIC path, including relay-to-direct changes.
 Voice uses selected WebRTC candidate-pair stats for send/receive, independently
@@ -377,6 +390,7 @@ toolchain and cannot build, so `out/` is produced elsewhere and synced in.
 | `app.usegromi.xyz` | `wss://` gateway proxy to 127.0.0.1:9000 | nginx vhost `app.usegromi.xyz`, WebSocket upgrade, 1 h timeouts, `X-Forwarded-For` set; the gateway runs with `GROMI_TRUSTED_PROXIES=127.0.0.1` |
 | `rendezvous.usegromi.xyz` | plain `ws://…:7700` for the apps and hosts; `wss://` on 443 for web pages | 7700 is direct, no proxy, so the rendezvous sees real peer addresses; 443 is an nginx vhost to `127.0.0.1:7703` (`GROMI_RENDEZVOUS_PROXY_ADDR`), `X-Forwarded-For` set, WebSocket upgrade |
 | `push.usegromi.xyz` | the push relay, HTTPS | nginx vhost to 127.0.0.1:7720, `X-Forwarded-For` set; the relay trusts the bridge gateway it arrives from |
+| `reports.usegromi.xyz` | failure reports, HTTPS | nginx vhost from `deploy/reports/nginx.conf` to the collector on 127.0.0.1:4318; neither keeps an address |
 
 DNS is Cloudflare, every record **DNS only**: a proxied record breaks the rendezvous, QUIC and the `wss://` login.
 

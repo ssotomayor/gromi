@@ -10,6 +10,7 @@ gromi-protocol = { workspace = true }
 futures-util = { workspace = true, features = ["sink"] }
 gromi-rt = { workspace = true }
 tokio = { workspace = true, features = ["macros", "sync"] }
+chrono = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 secp256k1 = { workspace = true }

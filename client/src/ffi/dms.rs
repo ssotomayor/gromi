@@ -13,6 +13,38 @@ pub(super) fn received_id<'a>(s: &'a AppState, m: &crate::protocol::Message) -> 
     s.nostr_event_ids.get(&m.id)
 }
 
+/// What the phone says of itself, for a report.
+#[derive(uniffi::Record)]
+pub struct ReportDevice {
+    pub model: Option<String>,
+    pub os_version: Option<String>,
+}
+
+impl From<ReportDevice> for crate::report::Device {
+    fn from(device: ReportDevice) -> Self {
+        Self {
+            model: device.model,
+            os_version: device.os_version,
+        }
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct RelayFailure {
+    pub relay: String,
+    pub said: String,
+}
+
+#[derive(uniffi::Record)]
+pub struct DmFailure {
+    pub summary: String,
+    pub clock_hint: Option<String>,
+    pub relays: Vec<RelayFailure>,
+    pub code: String,
+    /// Every line of the report, as it is sent.
+    pub report: Vec<String>,
+}
+
 #[uniffi::export]
 impl Core {
     /// The Inbox, most recent first.
@@ -133,6 +165,50 @@ impl Core {
     pub async fn retry(&self, message_id: String) -> Answer<()> {
         let message_id = id(&message_id)?;
         self.nostr(NostrCmd::Retry { message_id }).await
+    }
+
+    /// Why a DM was not sent, and the report `send_dm_report` would send of it; `None` when
+    /// it has since gone, or failed before this launch.
+    pub async fn dm_failure(
+        &self,
+        message_id: String,
+        device: ReportDevice,
+    ) -> Answer<Option<DmFailure>> {
+        let message_id = id(&message_id)?;
+        self.read(None, move |s, _| {
+            let failure = s.dm_failures.get(&message_id)?;
+            Some(DmFailure {
+                summary: failure.summary(),
+                clock_hint: failure.clock_hint(),
+                relays: failure
+                    .lines()
+                    .into_iter()
+                    .map(|(relay, said)| RelayFailure { relay, said })
+                    .collect(),
+                code: failure.code.clone(),
+                report: crate::report::Report::dm(failure, &device.into()).preview(),
+            })
+        })
+        .await
+    }
+
+    /// Posts what `dm_failure` showed. Only ever on the person's own press.
+    pub async fn send_dm_report(&self, message_id: String, device: ReportDevice) -> Answer<()> {
+        let message_id = id(&message_id)?;
+        self.run(move |inner| async move {
+            let report = inner
+                .state()?
+                .peek()
+                .dm_failures
+                .get(&message_id)
+                .map(|failure| crate::report::Report::dm(failure, &device.into()));
+            let report = report.ok_or("This message is no longer waiting to be sent.")?;
+            report
+                .send()
+                .await
+                .map_err(|why| CoreError::from(crate::i18n::label(&why)))
+        })
+        .await
     }
 
     /// The DM home: DM mode on, the preferred conversation selected, as a phone's rail does.

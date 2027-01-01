@@ -95,6 +95,11 @@ pub enum RelayEvent {
         accepted: bool,
         message: String,
     },
+    /// How many seconds our clock runs ahead of a relay's, from its handshake.
+    Clock {
+        relay: String,
+        ahead: i64,
+    },
     /// Connection state, for a status line rather than for logic.
     Connected(String),
     Disconnected {
@@ -319,6 +324,11 @@ fn unix_now() -> i64 {
     gromi_rt::clock::SystemTime::now()
         .duration_since(gromi_rt::clock::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
+}
+
+fn clock_ahead(date: &str, now: i64) -> Option<i64> {
+    let theirs = chrono::DateTime::parse_from_rfc2822(date).ok()?;
+    Some(now - theirs.timestamp())
 }
 
 /// Standing subscriptions, by the id the relay knows them under.
@@ -571,6 +581,12 @@ async fn run_relay(
         match attempt {
             Ok(Ok(stream)) => {
                 backoff = RECONNECT_MIN;
+                if let Some(ahead) = stream.date().and_then(|date| clock_ahead(date, unix_now())) {
+                    let _ = out.send(RelayEvent::Clock {
+                        relay: url.clone(),
+                        ahead,
+                    });
+                }
                 let _ = out.send(RelayEvent::Connected(url.clone()));
                 let why = tokio::select! {
                     request = refresh.changed() => {
@@ -859,6 +875,15 @@ async fn read_relay_message(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_relay_date_says_how_far_ahead_our_clock_runs() {
+        let date = "Fri, 01 Jan 2027 21:18:52 GMT";
+        let theirs = 1_798_838_332;
+        assert_eq!(clock_ahead(date, theirs + 7_200), Some(7_200));
+        assert_eq!(clock_ahead(date, theirs - 60), Some(-60));
+        assert_eq!(clock_ahead("yesterday", theirs), None);
+    }
 
     #[tokio::test]
     async fn refresh_replaces_a_live_socket_and_reissues_its_subscriptions() {

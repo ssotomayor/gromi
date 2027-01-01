@@ -593,7 +593,7 @@ impl State {
                 tracing::debug!(%relay, %why, "DM watcher disconnected");
                 Vec::new()
             }
-            RelayEvent::Published { .. } => Vec::new(),
+            RelayEvent::Published { .. } | RelayEvent::Clock { .. } => Vec::new(),
         }
     }
 

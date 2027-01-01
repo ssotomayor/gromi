@@ -614,6 +614,8 @@ class ChatViewModel(
     fun pin(row: MessageRow) = core.pin(row.channelId, row.id, !row.pinned)
     fun bookmark(row: MessageRow) = core.toggleBookmark(row.channelId, row.id)
     fun retry(row: MessageRow) = core.retry(row.id)
+    suspend fun dmFailure(messageId: String) = core.dmFailure(messageId)
+    suspend fun sendDmReport(messageId: String) = core.sendDmReport(messageId)
     fun watchDmImage(messageId: String, watching: Boolean) = core.watchDmImage(messageId, watching)
     fun retryDmImage(row: MessageRow) = core.retryDmImage(row.id)
     fun retryPreview(id: String) = core.retryDmImage(id)

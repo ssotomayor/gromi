@@ -12,11 +12,20 @@ use super::{CloseFrame, Error, Message};
 type Tcp = tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>;
 
 /// Over TCP from `connect`, or over any byte stream the caller already holds (`client`).
-pub struct Socket<S = Tcp>(WebSocketStream<S>);
+pub struct Socket<S = Tcp>(WebSocketStream<S>, Option<String>);
+
+impl<S> Socket<S> {
+    /// The handshake answer's `Date`; `None` when the server sent none.
+    pub fn date(&self) -> Option<&str> {
+        self.1.as_deref()
+    }
+}
 
 pub async fn connect(url: &str) -> Result<Socket, Error> {
-    let (stream, _) = tokio_tungstenite::connect_async(url).await?;
-    Ok(Socket(stream))
+    let (stream, answer) = tokio_tungstenite::connect_async(url).await?;
+    let date = answer.headers().get("date");
+    let date = date.and_then(|date| date.to_str().ok()).map(str::to_owned);
+    Ok(Socket(stream, date))
 }
 
 /// The client handshake for `url` over `io`: a QUIC stream, or one end of a test's duplex.
@@ -25,12 +34,12 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let (stream, _) = tokio_tungstenite::client_async(url, io).await?;
-    Ok(Socket(stream))
+    Ok(Socket(stream, None))
 }
 
 impl<S> From<WebSocketStream<S>> for Socket<S> {
     fn from(stream: WebSocketStream<S>) -> Self {
-        Socket(stream)
+        Socket(stream, None)
     }
 }
 

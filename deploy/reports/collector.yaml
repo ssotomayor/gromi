@@ -1,0 +1,27 @@
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+        max_request_body_size: 65536
+        cors:
+          allowed_origins: ["https://web.usegromi.xyz"]
+          allowed_headers: ["content-type"]
+
+exporters:
+  file:
+    path: /data/reports.jsonl
+    # The file being written and 9 old ones: 100 MB at most, and nothing older than 30 days.
+    rotation:
+      max_megabytes: 10
+      max_backups: 9
+      max_days: 30
+
+service:
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    logs:
+      receivers: [otlp]
+      exporters: [file]

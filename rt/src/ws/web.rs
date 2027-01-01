@@ -27,6 +27,13 @@ pub struct Socket {
     _on_close: Closure<dyn FnMut(CloseEvent)>,
 }
 
+impl Socket {
+    /// A page never sees the handshake's headers.
+    pub fn date(&self) -> Option<&str> {
+        None
+    }
+}
+
 fn thrown(value: wasm_bindgen::JsValue) -> Error {
     let text = value
         .dyn_ref::<js_sys::Error>()

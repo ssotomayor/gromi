@@ -106,6 +106,8 @@ class RowActions(
     val onJump: (MessageRow) -> Unit,
     val onLink: (String) -> Unit,
     val onRetry: (MessageRow) -> Unit,
+    /** "Why?" on a DM that was not sent. */
+    val onFailure: (MessageRow) -> Unit = {},
     /** The avatar opens the author's profile card, as `chat.rs` does; a mention opens nothing. */
     val onAuthor: (String) -> Unit,
     val onEditChange: (String) -> Unit,
@@ -481,10 +483,10 @@ private fun Body(row: MessageRow, customEmoji: Set<String>, zone: ZoneId, action
                     MessageContent(row, customEmoji, suffix, actions.onLink)
                 }
             }
-            if (failed) FailedMark { actions.onRetry(row) }
+            if (failed) FailedMark(row, actions)
         }
     } else if (failed) {
-        Box(Modifier.fillMaxWidth().padding(top = 2.dp), contentAlignment = Alignment.CenterEnd) { FailedMark { actions.onRetry(row) } }
+        Box(Modifier.fillMaxWidth().padding(top = 2.dp), contentAlignment = Alignment.CenterEnd) { FailedMark(row, actions) }
     }
     when (row.card) {
         MessageCard.Poll -> row.poll?.let { poll -> PollCard(row.content, poll, onVote = { actions.onVote(row, it) }, onEnd = { actions.onEndPoll(row) }) }
@@ -523,18 +525,27 @@ private fun editedSuffix(row: MessageRow, edited: String, dim: Color): Annotated
 }
 
 @Composable
-private fun FailedMark(onRetry: () -> Unit) {
+private fun FailedMark(row: MessageRow, actions: RowActions) {
     val colors = Gromi.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(t("Not sent · "), color = colors.danger, fontSize = 10.sp)
-        Text(
-            t("Retry"),
-            color = colors.danger,
-            fontSize = 10.sp,
-            textDecoration = TextDecoration.Underline,
-            modifier = Modifier.clickable(role = Role.Button, onClick = onRetry),
-        )
+        if (row.failureKnown) {
+            FailedAction(t("Why?")) { actions.onFailure(row) }
+            Text(" · ", color = colors.danger, fontSize = 10.sp)
+        }
+        FailedAction(t("Retry")) { actions.onRetry(row) }
     }
+}
+
+@Composable
+private fun FailedAction(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        color = Gromi.colors.danger,
+        fontSize = 10.sp,
+        textDecoration = TextDecoration.Underline,
+        modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

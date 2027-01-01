@@ -3,6 +3,7 @@ package com.gromi.app.core
 import com.gromi.app.ffi.rulesPreview as ffiRulesPreview
 import com.gromi.app.core.mapping.markdownOf
 import com.gromi.app.model.Node
+import android.os.Build
 import android.util.Log
 import com.gromi.app.core.mapping.NOT_YET
 import com.gromi.app.core.mapping.appSettings
@@ -29,6 +30,7 @@ import com.gromi.app.core.mapping.dataUrl
 import com.gromi.app.core.mapping.dataUrlOf
 import com.gromi.app.core.mapping.directoryAnswer
 import com.gromi.app.core.mapping.dmCall as dmCallOf
+import com.gromi.app.core.mapping.dmFailure as dmFailureOf
 import com.gromi.app.core.mapping.dmRow
 import com.gromi.app.core.mapping.draftState as draftStateOf
 import com.gromi.app.core.mapping.eventFormChoices as eventFormChoicesOf
@@ -160,6 +162,7 @@ import com.gromi.app.model.CustomEmoji
 import com.gromi.app.model.DirectoryAnswer
 import com.gromi.app.model.DividerStyle
 import com.gromi.app.model.DmCall
+import com.gromi.app.model.DmFailure
 import com.gromi.app.model.DmRow
 import com.gromi.app.model.DraftState
 import com.gromi.app.model.EventForm
@@ -240,6 +243,7 @@ import com.gromi.app.ffi.agentDisclosed as ffiAgentDisclosed
 import com.gromi.app.ffi.agentGnomes as ffiAgentGnomes
 import com.gromi.app.ffi.agentInstructionChips as ffiAgentInstructionChips
 import com.gromi.app.ffi.Platform as FfiPlatform
+import com.gromi.app.ffi.ReportDevice
 import kotlinx.coroutines.channels.Channel as Mailbox
 
 /**
@@ -475,6 +479,8 @@ class RealCore(private val scope: CoroutineScope, ffiPlatform: FfiPlatform, priv
         }
     }
 
+    private fun reportDevice() = ReportDevice("${Build.MANUFACTURER} ${Build.MODEL}", Build.VERSION.RELEASE)
+
     private fun fail(message: String) {
         commandError = message
         pulls.trySend(Unit)
@@ -568,6 +574,9 @@ class RealCore(private val scope: CoroutineScope, ffiPlatform: FfiPlatform, priv
     override fun pin(channelId: String, messageId: String, pinned: Boolean) = command { it.pin(messageId, pinned) }
     override fun toggleBookmark(channelId: String, messageId: String) = command { it.toggleBookmark(messageId) }
     override fun retry(messageId: String) = command { it.retry(messageId) }
+    override suspend fun dmFailure(messageId: String): DmFailure? =
+        call { it.dmFailure(messageId, reportDevice())?.let(::dmFailureOf) }.getOrNull()
+    override suspend fun sendDmReport(messageId: String): Result<Unit> = call { it.sendDmReport(messageId, reportDevice()) }
     override fun setTyping(channelId: String) = command { it.setTyping(channelId) }
     override fun markRead(channelId: String) = command { it.markRead(channelId) }
     override fun noteEmojiUsed(emoji: String) = command { it.noteEmojiUsed(emoji) }

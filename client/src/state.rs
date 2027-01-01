@@ -415,6 +415,8 @@ pub struct AppState {
     pub dm_reactions: crate::nostr::reactions::Reactions,
     pub pending_dm_deletions: HashSet<(String, String)>,
     pub dm_delivery: HashMap<Id, crate::nostr::delivery::Delivery>,
+    /// Why each `Delivery::Failed` failed; absent for one that failed before this launch.
+    pub dm_failures: HashMap<Id, crate::nostr::failure::Failure>,
     /// `nostr::outbox::Outbox::pending`, for the composer's cap.
     pub dm_pending: usize,
     pub dm_images: HashMap<Id, crate::nostr::dm_image::Image>,
@@ -706,6 +708,7 @@ impl AppState {
             dm_reactions: Default::default(),
             pending_dm_deletions: HashSet::new(),
             dm_delivery: HashMap::new(),
+            dm_failures: HashMap::new(),
             dm_pending: 0,
             dm_images: HashMap::new(),
             dm_call_history: HashMap::new(),
@@ -937,6 +940,7 @@ impl AppState {
             dm_reactions,
             pending_dm_deletions,
             dm_delivery,
+            dm_failures,
             dm_pending,
             dm_images,
             dm_call_history,
@@ -1253,6 +1257,7 @@ impl AppState {
             dm_reactions: _,
             pending_dm_deletions: _,
             dm_delivery: _,
+            dm_failures: _,
             dm_pending: _,
             dm_images: _,
             dm_call_history: _,
@@ -2269,6 +2274,7 @@ impl AppState {
             self.pending_dm_deletions.retain(|(id, _)| id != &rumor_id);
         }
         self.dm_delivery.remove(&message_id);
+        self.dm_failures.remove(&message_id);
         self.dm_emoji.remove(&message_id);
         self.pending_edits.remove(&message_id);
         if self
@@ -3344,7 +3350,7 @@ mod tests {
                 unread_from, dms, dm_emoji, saved_emoji, dm_unread, dm_cleared_at,
                 dm_read_at, dm_clock_offset, nostr_event_ids, dm_deleted_ids,
                 pending_dm_edits, dm_edit_versions, dm_reactions, pending_dm_deletions, dm_delivery,
-                dm_pending, dm_images, dm_call_history, dm_call, contacts, mutes,
+                dm_failures, dm_pending, dm_images, dm_call_history, dm_call, contacts, mutes,
                 dm_choices, dm_strangers, nostr_relays_up, dm_older, dm_syncing, nostr_names, relay_app_manifests,
                 relay_blocklists, global_xp, dm_pane_open, app_foreground, at_desk,
                 dm_notification_open, dm_opened_by_tap, mention_tap, error_toast, agents_open,

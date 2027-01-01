@@ -34,6 +34,7 @@ pub mod calls;
 pub mod delivery;
 pub mod dm_image;
 pub(crate) mod dm_preview;
+pub mod failure;
 pub mod metadata;
 pub mod nip02;
 pub mod nip17;
